@@ -14,6 +14,8 @@ import { estClientEtablissement, nouveauJetonDevis } from "@/lib/devis-reponse";
 import { avertissementModification, etatApresModification, peutModifierDevis } from "./devis-modification";
 import { paramsPdfDevis } from "./devis-pdf";
 import { facturePdfEnBase64 } from "@/lib/download-invoice";
+import RelanceDevis from "./RelanceDevis";
+import { peutRelancer } from "@/lib/devis-relance";
 import {
   emailLayout, emailPanneau, emailTitre, emailParagraphe as P,
   emailSignature, emailCouleurs as CE, emailButton,
@@ -61,6 +63,8 @@ interface Devis {
   createdAt?: any;
   sentAt?: any;
   validUntil?: string;
+  /** Relances envoyées (RelanceDevis). */
+  relances?: { le?: string; objet?: string }[];
 }
 
 /**
@@ -92,6 +96,7 @@ export default function DevisPage() {
   const [enEdition, setEnEdition] = useState<Devis | null>(null);
   const [saving, setSaving] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [relanceDe, setRelanceDe] = useState<Devis | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>("all");
 
@@ -781,6 +786,11 @@ export default function DevisPage() {
                     {d.validUntil && new Date(d.validUntil) < new Date() && d.status !== "converted" && (
                       <span className="font-body text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded">Expiré</span>
                     )}
+                    {d.status === "sent" && (d.relances?.length || 0) > 0 && (
+                      <span className="font-body text-[10px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded">
+                        Relancé {d.relances!.length} fois · le {new Date(d.relances![d.relances!.length - 1].le || "").toLocaleDateString("fr-FR")}
+                      </span>
+                    )}
                     {(d as any).decidedBy === "famille" && (d.status === "accepted" || d.status === "refused") && (
                       <span className="font-body text-[10px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded" title="La famille a répondu depuis son espace en ligne">
                         Réponse en ligne
@@ -829,6 +839,12 @@ export default function DevisPage() {
                     {d.status === "sent" ? "Renvoyer" : "Envoyer"}
                   </button>
                 )}
+                {peutRelancer(d.status) && (
+                  <button type="button" onClick={() => setRelanceDe(d)}
+                    className="flex items-center gap-1.5 font-body text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 px-3 py-2 rounded-lg border-none cursor-pointer">
+                    🔔 Relancer
+                  </button>
+                )}
                 {(d.status === "sent" || d.status === "accepted") && (
                   contientForfait(d) ? (
                     <div className="flex items-center gap-1.5 font-body text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
@@ -869,6 +885,10 @@ export default function DevisPage() {
             </Card>
           ))}
         </div>
+      )}
+      {relanceDe && (
+        <RelanceDevis devis={relanceDe} onFerme={() => setRelanceDe(null)}
+          onEnvoye={async () => { setRelanceDe(null); await fetchData(); }} />
       )}
     </div>
   );
