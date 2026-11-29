@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { DEBUT_DEPENSES_APPLICATION } from "../../src/lib/estimation-exercice-dates";
 import { DEBUT_ACHATS_APPLICATION } from "../../src/lib/fec-achats-banque";
-import { BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
+import { PREVISIONS_2026_2027, BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -102,6 +102,21 @@ test("avec le Grand-Livre : tendance = CA HT réalisé / mêmes mois de l'an der
   // Dépenses à venir : même mois de l'an dernier × écart constaté sur août-octobre.
   const ratio = (10_100 + 9_200 + 8_300) / (11_900 + 6_473 + 9_785);
   assert.ok(Math.abs(r.mois.find(m => m.mois === "2026-11")!.depenses - 18_565 * ratio) <= 1);
+});
+
+test("comparatif : chaque trimestre et chaque mois portent les chiffres de l'an dernier", () => {
+  const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026 }));
+  assert.deepEqual(r.trimestres[0].n1, { ca: 45_759 + 33_954 + 52_351, depenses: 12_594 + 11_900 + 6_473, personnel: 10_300 + 10_619 + 2_473,
+    solde: (45_759 + 33_954 + 52_351) - (12_594 + 11_900 + 6_473) - (10_300 + 10_619 + 2_473) });
+  assert.equal(r.mois[3].n1?.ca, 21_522);
+  assert.equal(estimerExercice(base()).trimestres[0].n1, undefined, "sans Grand-Livre, pas de comparatif");
+});
+
+test("amortissements et intérêts de l'exercice en cours : ceux des tableaux du bilan (23 375 €, 3 097 €), pas ceux de l'an dernier", () => {
+  const r = estimerExercice(base({ previsions: PREVISIONS_2026_2027 }));
+  assert.equal(r.lignes.find(l => l.libelle === "Amortissements")!.montant, -23_375);
+  assert.equal(r.lignes.find(l => /Intérêts/.test(l.libelle))!.montant, -(3_097 + 278));
+  assert.equal(estimerExercice(base()).lignes.find(l => l.libelle === "Amortissements")!.montant, -29_205);
 });
 
 console.log(`\n✅ ${passes} tests passés`);

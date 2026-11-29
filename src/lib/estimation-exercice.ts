@@ -90,6 +90,15 @@ export const REFERENCE_MENSUELLE_2025_2026: ReferenceMois[] = [
   { mois: "2026-06", ca: 24061, depenses: 10608, personnel: 27896 },
 ];
 
+/**
+ * Charges déjà connues pour l'exercice suivant, d'après les tableaux du
+ * bilan 2025-2026 : « Simul. des amorts sur 6 ans » (colonne 2027 :
+ * 23 374,99 € contre 29 205,38 €, des biens finissent d'être amortis) et
+ * « Simulation des charges 5 ans » (intérêts des emprunts, colonne 06/2027 :
+ * 3 097,45 €). Les achats immobilisés de l'exercice en cours n'y sont pas.
+ */
+export const PREVISIONS_2026_2027 = { libelle: "tableaux d'amortissement du bilan 2025-2026", amortissements: 23_375, interets: 3_097 };
+
 export interface MoisApplication {
   mois: string;
   /** Encaissé TTC (caisse + CA repris de Céleris). */
@@ -118,11 +127,15 @@ export interface EntreesEstimation {
   aidesEmploi?: number;
   /** L'exercice précédent mois par mois (Grand-Livre) : prime sur `encaisseN1` quand il couvre les mêmes mois. */
   referenceMensuelle?: ReferenceMois[];
+  /** Amortissements et intérêts prévus pour CET exercice (sinon ceux du dernier bilan). */
+  previsions?: { libelle: string; amortissements: number; interets: number };
 }
 
 export type Statut = "realise" | "estime";
-export interface MoisEstime { mois: string; ca: number; depenses: number; personnel: number; statutCa: Statut; statutDepenses: Statut; statutPersonnel: Statut }
-export interface Trimestre { numero: 1 | 2 | 3 | 4; libelle: string; mois: string[]; ca: number; depenses: number; personnel: number; solde: number; realise: boolean; partiel: boolean }
+/** Les mêmes chiffres, un an plus tôt (Grand-Livre), pour le comparatif. */
+export interface ChiffresN1 { ca: number; depenses: number; personnel: number; solde: number }
+export interface MoisEstime { mois: string; ca: number; depenses: number; personnel: number; statutCa: Statut; statutDepenses: Statut; statutPersonnel: Statut; n1?: ChiffresN1 }
+export interface Trimestre { numero: 1 | 2 | 3 | 4; libelle: string; mois: string[]; ca: number; depenses: number; personnel: number; solde: number; realise: boolean; partiel: boolean; n1?: ChiffresN1 }
 
 const r0 = (n: number) => Math.round(n);
 const MOIS_EXERCICE = ["07", "08", "09", "10", "11", "12", "01", "02", "03", "04", "05", "06"];
@@ -200,15 +213,22 @@ export function estimerExercice(e: EntreesEstimation) {
       statutCa: (passe ? "realise" : "estime") as Statut,
       statutDepenses: (passe && depensesConnues(m) ? "realise" : "estime") as Statut,
       statutPersonnel: (passe && masse > 0 ? "realise" : "estime") as Statut,
+      ...(refN1.has(moisN1(m)) ? { n1: chiffresN1([refN1.get(moisN1(m))!]) } : {}),
     };
   });
 
+  function chiffresN1(liste: ReferenceMois[]): ChiffresN1 {
+    const ca = liste.reduce((s, x) => s + x.ca, 0), depenses = liste.reduce((s, x) => s + x.depenses, 0), personnel = liste.reduce((s, x) => s + x.personnel, 0);
+    return { ca, depenses, personnel, solde: ca - depenses - personnel };
+  }
   const libellesT = ["juillet à septembre", "octobre à décembre", "janvier à mars", "avril à juin"];
   const trimestres: Trimestre[] = [0, 1, 2, 3].map((t) => {
     const ms = mois.slice(t * 3, t * 3 + 3);
     const ca = ms.reduce((s, x) => s + x.ca, 0), depenses = ms.reduce((s, x) => s + x.depenses, 0), personnel = ms.reduce((s, x) => s + x.personnel, 0);
     const reels = ms.filter((x) => x.statutCa === "realise").length;
-    return { numero: (t + 1) as Trimestre["numero"], libelle: libellesT[t], mois: ms.map((x) => x.mois), ca, depenses, personnel, solde: ca - depenses - personnel, realise: reels === 3, partiel: reels > 0 && reels < 3 };
+    const refs = ms.map((x) => refN1.get(moisN1(x.mois))).filter((x): x is ReferenceMois => !!x);
+    return { numero: (t + 1) as Trimestre["numero"], libelle: libellesT[t], mois: ms.map((x) => x.mois), ca, depenses, personnel, solde: ca - depenses - personnel, realise: reels === 3, partiel: reels > 0 && reels < 3,
+      ...(refs.length === ms.length ? { n1: chiffresN1(refs) } : {}) };
   });
 
   // ── Compte de résultat estimé ─────────────────────────────────────────
@@ -223,8 +243,8 @@ export function estimerExercice(e: EntreesEstimation) {
     { libelle: "Salaires et charges des salariés", montant: -somme("personnel") },
     { libelle: "Rémunération de l'exploitant", montant: -ref.remunerationExploitant, source: "bilan" },
     { libelle: "Cotisations MSA de l'exploitant", montant: -cotisations, source: e.cotisationsExploitant !== undefined ? "prévision MSA" : "bilan" },
-    { libelle: "Amortissements", montant: -ref.amortissements, source: "bilan" },
-    { libelle: "Intérêts d'emprunts et autres charges", montant: -(ref.chargesFinancieres + ref.autresCharges), source: "bilan" },
+    { libelle: "Amortissements", montant: -(e.previsions?.amortissements ?? ref.amortissements), source: e.previsions ? "tableau d'amortissement" : "bilan" },
+    { libelle: "Intérêts d'emprunts et autres charges", montant: -((e.previsions?.interets ?? ref.chargesFinancieres) + ref.autresCharges), source: e.previsions ? "échéanciers des emprunts" : "bilan" },
   ].map((l) => ({ ...l, montant: r0(l.montant) }));
   const resultatComptable = lignes.reduce((s, l) => s + l.montant, 0);
   const resultatFiscal = resultatComptable + ref.remunerationReintegree + ref.autresReintegrations;

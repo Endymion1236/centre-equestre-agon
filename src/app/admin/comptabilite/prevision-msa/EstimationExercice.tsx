@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "@/lib/auth-fetch";
-import { BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
+import { BILAN_2025_2026, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
 import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
 import type { ParametresMsa } from "@/lib/prevision-msa-donnees";
 
@@ -19,6 +19,53 @@ function moisParis(d = new Date()): string {
 function moisPrecedent(m: string): string {
   const [y, mm] = m.split("-").map(Number);
   return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`;
+}
+
+type LigneComparee = { cle: string; titre: React.ReactNode; ca: number; depenses: number; personnel: number; solde: number; statut: "realise" | "partiel" | "estime"; n1?: { ca: number; depenses: number; personnel: number; solde: number } };
+
+/** Écart en % avec l'an dernier ; rien si l'an dernier vaut 0. */
+function ecart(n: number, n1: number): string {
+  if (!n1) return "";
+  const p = Math.round(((n - n1) / Math.abs(n1)) * 100);
+  return `${p >= 0 ? "+" : ""}${p} %`;
+}
+
+/** Chaque case : le chiffre de l'exercice, et en dessous celui de l'an dernier avec l'écart. */
+function Case({ valeur, n1, gras, inverse }: { valeur: number; n1?: number; gras?: boolean; inverse?: boolean }) {
+  const e = n1 !== undefined ? ecart(valeur, n1) : "";
+  const mieux = n1 !== undefined && (inverse ? valeur <= n1 : valeur >= n1);
+  return (
+    <td className="py-1.5 text-right align-top">
+      <div className={gras ? "font-semibold" : ""}>{euros(valeur)}</div>
+      {n1 !== undefined && (
+        <div className="text-[11px] text-gray-400 whitespace-nowrap">
+          {euros(n1)}{e && <span className={mieux ? "text-green-700" : "text-red-700"}> {e}</span>}
+        </div>
+      )}
+    </td>
+  );
+}
+
+function TableauComparatif({ lignes }: { lignes: LigneComparee[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-gray-500"><th className="py-1"></th><th className="py-1 text-right">CA HT</th><th className="py-1 text-right">Dépenses</th><th className="py-1 text-right">Salaires</th><th className="py-1 text-right">Solde</th><th className="py-1"></th></tr></thead>
+        <tbody>
+          {lignes.map((l) => (
+            <tr key={l.cle} className={`border-t border-gray-100 ${l.statut === "realise" ? "" : "text-gray-500"}`}>
+              <td className="py-1.5 align-top">{l.titre}{l.n1 && <div className="text-[11px] text-gray-400">2025-2026</div>}</td>
+              <Case valeur={l.ca} n1={l.n1?.ca} />
+              <Case valeur={l.depenses} n1={l.n1?.depenses} inverse />
+              <Case valeur={l.personnel} n1={l.n1?.personnel} inverse />
+              <Case valeur={l.solde} n1={l.n1?.solde} gras />
+              <td className="py-1.5 pl-2 align-top text-xs">{l.statut === "realise" ? <span className="text-green-700">réalisé</span> : l.statut === "partiel" ? <span className="text-amber-700">en partie estimé</span> : "estimé"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 interface Props {
@@ -65,6 +112,7 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
   const estimation = useMemo(() => donnees && estimerExercice({
     exercice, dernierMoisClos, donnees, encaisseN1, reference: BILAN_2025_2026, depensesDepuis: DEBUT_DEPENSES_APPLICATION,
     cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0), referenceMensuelle: REFERENCE_MENSUELLE_2025_2026,
+    previsions: exercice === "2026-2027" ? PREVISIONS_2026_2027 : undefined,
   }), [donnees, encaisseN1, exercice, dernierMoisClos, cotisationsExploitant, aides]);
 
   const reporter = () => {
@@ -89,23 +137,12 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
       {!estimation && !erreur && <p className="text-sm text-gray-500">Calcul en cours…</p>}
       {estimation && (
         <>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Trimestre</th><th className="py-1 text-right">CA HT</th><th className="py-1 text-right">Dépenses</th><th className="py-1 text-right">Salaires</th><th className="py-1 text-right">Solde</th><th className="py-1"></th></tr></thead>
-              <tbody>
-                {estimation.trimestres.map((t) => (
-                  <tr key={t.numero} className={`border-t border-gray-100 ${t.realise ? "" : "text-gray-500"}`}>
-                    <td className="py-1">T{t.numero} <span className="text-xs">({t.libelle})</span></td>
-                    <td className="py-1 text-right">{euros(t.ca)}</td>
-                    <td className="py-1 text-right">{euros(t.depenses)}</td>
-                    <td className="py-1 text-right">{euros(t.personnel)}</td>
-                    <td className="py-1 text-right font-semibold">{euros(t.solde)}</td>
-                    <td className="py-1 pl-2 text-xs">{t.realise ? <span className="text-green-700">réalisé</span> : t.partiel ? <span className="text-amber-700">en partie estimé</span> : "estimé"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TableauComparatif lignes={estimation.trimestres.map((t) => ({ cle: `T${t.numero}`, titre: <>T{t.numero} <span className="text-xs">({t.libelle})</span></>, ...t, statut: t.realise ? "realise" : t.partiel ? "partiel" : "estime" }))} />
+          <details className="text-sm">
+            <summary className="cursor-pointer text-blue-700">Détail mois par mois</summary>
+            <TableauComparatif lignes={estimation.mois.map((m) => ({ cle: m.mois, titre: <>{nomMois(m.mois)}</>, ...m, solde: m.ca - m.depenses - m.personnel,
+              statut: m.statutCa === "realise" && m.statutDepenses === "realise" ? "realise" : m.statutCa === "realise" ? "partiel" : "estime" }))} />
+          </details>
           <p className="text-xs text-gray-500">
             {estimation.tendance !== null
               ? <>Ventes des mois écoulés : {estimation.tendance >= 1 ? "+" : ""}{Math.round((estimation.tendance - 1) * 100)} % par rapport aux mêmes mois de l&apos;an dernier ({estimation.source === "grand-livre" ? "Grand-Livre 2025-2026 du cabinet" : "historique Céleris"}), appliqués à chaque mois restant{estimation.source === "grand-livre" ? <> ; dépenses : {estimation.ratioDepenses >= 1 ? "+" : ""}{Math.round((estimation.ratioDepenses - 1) * 100)} % par rapport aux mêmes mois</> : null}.</>
