@@ -11,6 +11,7 @@ import {
   assietteDeLAnnee, assietteMsa, complementAPrevoir, cotisationsMsa, revenuProfessionnel, BAREME_MSA_2026, type ExerciceMsa,
 } from "@/lib/prevision-msa";
 import { PARAMETRES_MSA_DEFAUT, type ParametresMsa } from "@/lib/prevision-msa-donnees";
+import { EstimationExercice } from "./EstimationExercice";
 
 const endpoint = "/api/admin/msa-prevision";
 const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -66,6 +67,14 @@ export default function PrevisionMsaPage() {
     return a ? cotisationsMsa(a.assiette).total : null;
   }, [p, anneeCible]);
   const controle = cotisationsMsa(26_192);
+  // Cotisations de l'exploitant sur l'exercice en cours (juillet → juin) : la moitié de chaque année civile.
+  const cotisationsExercice = useMemo(() => {
+    const now = new Date();
+    const anneeFin = now.getMonth() + 1 >= 7 ? now.getFullYear() + 1 : now.getFullYear();
+    const calc = (annee: number) => { const a = assietteDeLAnnee(p.exercices, annee, p.option); return a ? cotisationsMsa(a.assiette).total : null; };
+    const debut = calc(anneeFin - 1), fin = calc(anneeFin);
+    return debut !== null && fin !== null ? Math.round((debut + fin) / 2) : undefined;
+  }, [p]);
 
   // Ce que la MSA prélève dans l'année : par défaut, les cotisations de l'année d'avant.
   const anneePrecedente = anneeCible ? anneeCible - 1 : null;
@@ -177,6 +186,8 @@ export default function PrevisionMsaPage() {
           )}
         </section>
       )}
+
+      <EstimationExercice parametres={p} setParametres={setP} cotisationsExploitant={cotisationsExercice} />
 
       {dernier && p.option === "annuelle" && (
         <section className={carte}>

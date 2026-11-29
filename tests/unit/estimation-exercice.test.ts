@@ -1,0 +1,88 @@
+/**
+ * tests/unit/estimation-exercice.test.ts — résultat estimé de l'exercice en cours (29/11/2026).
+ *   npx tsx tests/unit/estimation-exercice.test.ts
+ */
+import assert from "node:assert/strict";
+import { DEBUT_DEPENSES_APPLICATION } from "../../src/lib/estimation-exercice-dates";
+import { DEBUT_ACHATS_APPLICATION } from "../../src/lib/fec-achats-banque";
+import { BILAN_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
+
+let passes = 0;
+function test(nom: string, fn: () => void) {
+  try { fn(); passes++; console.log(`  ✅ ${nom}`); }
+  catch (e: any) { console.error(`  ❌ ${nom}\n     ${e.message}`); process.exitCode = 1; }
+}
+const base = (patch: Partial<EntreesEstimation> = {}): EntreesEstimation => ({
+  exercice: "2026-2027", dernierMoisClos: "2026-10", depensesDepuis: "2026-08", reference: BILAN_2025_2026, encaisseN1: [],
+  donnees: [
+    { mois: "2026-07", encaisseTTC: 50_000, tvaCollectee: 2_600, depensesTTC: 0, tvaDeductible: 0, masse: 7_000 },
+    { mois: "2026-08", encaisseTTC: 45_000, tvaCollectee: 2_400, depensesTTC: 11_000, tvaDeductible: 900, masse: 7_000 },
+    { mois: "2026-09", encaisseTTC: 40_000, tvaCollectee: 2_100, depensesTTC: 10_000, tvaDeductible: 800, masse: 6_000 },
+    { mois: "2026-10", encaisseTTC: 20_000, tvaCollectee: 1_000, depensesTTC: 9_000, tvaDeductible: 700, masse: 6_000 },
+  ],
+  ...patch,
+});
+
+test("12 mois de juillet à juin", () => {
+  assert.deepEqual(moisDeLExercice("2026-2027").slice(0, 2), ["2026-07", "2026-08"]);
+  assert.equal(moisDeLExercice("2026-2027")[11], "2027-06");
+});
+
+test("mois écoulés réels (CA HT = encaissé − TVA collectée), juillet au rythme du bilan pour les dépenses", () => {
+  const r = estimerExercice(base());
+  assert.equal(r.mois[0].ca, 47_400); assert.equal(r.mois[0].statutCa, "realise");
+  assert.equal(r.mois[0].statutDepenses, "estime"); assert.equal(r.mois[0].depenses, Math.round(BILAN_2025_2026.depenses / 12));
+  assert.equal(r.mois[1].depenses, 10_100); assert.equal(r.mois[1].statutDepenses, "realise");
+  assert.equal(r.caRealise, 47_400 + 42_600 + 37_900 + 19_000);
+  assert.ok(r.avertissements.some(a => /cabinet/.test(a)));
+});
+
+test("sans historique de l'an dernier : CA de l'exercice = CA du bilan, avertissement", () => {
+  const r = estimerExercice(base());
+  assert.equal(r.tendance, null);
+  assert.equal(r.caAnnuel, 298_084);
+  assert.ok(Math.abs(r.mois.reduce((s, m) => s + m.ca, 0) - 298_084) <= 12);
+});
+
+test("avec l'an dernier : tendance des mois écoulés appliquée, mois à venir répartis comme l'an dernier", () => {
+  const encaisseN1 = [["2025-07", 50_000], ["2025-08", 45_000], ["2025-09", 40_000], ["2025-10", 20_000],
+    ["2025-11", 10_000], ["2025-12", 10_000], ["2026-01", 10_000], ["2026-02", 20_000], ["2026-03", 10_000], ["2026-04", 30_000], ["2026-05", 10_000], ["2026-06", 20_000]]
+    .map(([mois, encaisseTTC]) => ({ mois: mois as string, encaisseTTC: encaisseTTC as number }));
+  const r = estimerExercice(base({ encaisseN1, donnees: base().donnees.map(d => ({ ...d, encaisseTTC: d.encaisseTTC * 1.1 })) }));
+  assert.equal(r.tendance, 1.1);
+  assert.equal(r.caAnnuel, Math.round(298_084 * 1.1));
+  const avril = r.mois.find(m => m.mois === "2027-04")!, mai = r.mois.find(m => m.mois === "2027-05")!;
+  assert.ok(Math.abs(avril.ca - 3 * mai.ca) <= 2, "avril pèse 3 fois mai, comme l'an dernier");
+});
+
+test("mois à venir : charges et salaires au rythme des mois réels (≥ 3 mois)", () => {
+  const r = estimerExercice(base());
+  const dec = r.mois.find(m => m.mois === "2026-12")!;
+  assert.equal(dec.depenses, Math.round((10_100 + 9_200 + 8_300) / 3));
+  assert.equal(dec.personnel, Math.round((7_000 + 7_000 + 6_000 + 6_000) / 4));
+});
+
+test("trimestres : T1 réalisé, T2 partiel, T3-T4 estimés", () => {
+  const r = estimerExercice(base());
+  assert.deepEqual(r.trimestres.map(t => [t.realise, t.partiel]), [[true, false], [false, true], [false, false], [false, false]]);
+  assert.equal(r.trimestres[0].solde, r.trimestres[0].ca - r.trimestres[0].depenses - r.trimestres[0].personnel);
+});
+
+test("résultat fiscal = comptable + rémunération réintégrée + autres réintégrations ; cotisations de la prévision MSA prises", () => {
+  const r = estimerExercice(base({ cotisationsExploitant: 11_140 }));
+  assert.equal(r.resultatFiscal, r.resultatComptable + 24_000 + 5_099);
+  assert.equal(r.lignes.find(l => /Cotisations MSA/.test(l.libelle))!.montant, -11_140);
+  // Sans aide à l'apprentissage par défaut (prudent).
+  assert.equal(r.lignes.find(l => /Aides/.test(l.libelle))!.montant, 0);
+});
+
+test("le bilan 2025-2026 se retrouve : charges de personnel 91 615 € une fois l'aide déduite", () => {
+  const b = BILAN_2025_2026;
+  assert.ok(Math.abs(b.personnelSalaries + b.remunerationExploitant + b.cotisationsExploitant - b.aidesEmploi - 91_615) <= 3);
+});
+
+test("même date de début des dépenses que le FEC", () => {
+  assert.equal(DEBUT_DEPENSES_APPLICATION, DEBUT_ACHATS_APPLICATION.slice(0, 7));
+});
+
+console.log(`\n✅ ${passes} tests passés`);
