@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "@/lib/auth-fetch";
-import { BILAN_2025_2026, ETES_PRECEDENTS, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2024_2025, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
+import { BILAN_2025_2026, ETES_PRECEDENTS, FORFAITS_ANNUELS, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2024_2025, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
 import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
 import type { ParametresMsa } from "@/lib/prevision-msa-donnees";
 
@@ -183,6 +183,10 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
       {estimation && (
         <>
           <TableauComparatif lignes={estimation.trimestres.map((t) => ({ cle: `T${t.numero}`, titre: <>T{t.numero} <span className="text-xs">({t.libelle})</span></>, ...t, statut: t.realise ? "realise" : t.partiel ? "partiel" : "estime" }))} />
+          <p className="text-xs text-gray-500">
+            Années précédentes : les forfaits annuels, que Céleris facturait en une fois en septembre-octobre, sont étalés de septembre à juin
+            pour être comparables aux prélèvements mensuels d&apos;aujourd&apos;hui (2025-2026 : {euros((FORFAITS_ANNUELS["2025-2026"].septembre + FORFAITS_ANNUELS["2025-2026"].octobre - 2 * FORFAITS_ANNUELS["2025-2026"].niveauHabituel))} répartis).
+          </p>
           <EteCompare juilletAout={estimation.mois.slice(0, 2).reduce((s, m) => s + m.ca, 0)} exercice={exercice} />
           <details className="text-sm">
             <summary className="cursor-pointer text-blue-700">Détail mois par mois</summary>

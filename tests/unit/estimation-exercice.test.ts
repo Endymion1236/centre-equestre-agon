@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { DEBUT_DEPENSES_APPLICATION } from "../../src/lib/estimation-exercice-dates";
 import { DEBUT_ACHATS_APPLICATION } from "../../src/lib/fec-achats-banque";
-import { ETES_PRECEDENTS, REFERENCE_MENSUELLE_2024_2025, PREVISIONS_2026_2027, BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
+import { GRAND_LIVRE_2025_2026, GRAND_LIVRE_2024_2025, FORFAITS_ANNUELS, etalerForfaits, ETES_PRECEDENTS, REFERENCE_MENSUELLE_2024_2025, PREVISIONS_2026_2027, BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -86,30 +86,41 @@ test("même date de début des dépenses que le FEC", () => {
 });
 
 test("Grand-Livre 2025-2026 : ventes 274 855 € au journal des ventes, 12 mois", () => {
-  assert.equal(REFERENCE_MENSUELLE_2025_2026.length, 12);
-  assert.equal(REFERENCE_MENSUELLE_2025_2026.reduce((s, m) => s + m.ca, 0), 274_855);
+  assert.equal(GRAND_LIVRE_2025_2026.length, 12);
+  assert.equal(GRAND_LIVRE_2025_2026.reduce((s, m) => s + m.ca, 0), 274_855);
 });
 
 test("avec le Grand-Livre : tendance = CA HT réalisé / mêmes mois de l'an dernier, mois à venir = même mois × tendance", () => {
-  const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026 }));
-  const refEcoules = 45_759 + 33_954 + 52_351 + 21_522;
+  const ref = REFERENCE_MENSUELLE_2025_2026, ca = (i: number) => ref[i].ca, dep = (i: number) => ref[i].depenses;
+  const r = estimerExercice(base({ referenceMensuelle: ref }));
+  const realise = 47_400 + 42_600 + 37_900 + 19_000, refEcoules = ca(0) + ca(1) + ca(2) + ca(3);
   assert.equal(r.source, "grand-livre");
-  assert.equal(r.tendance, Math.round(((47_400 + 42_600 + 37_900 + 19_000) / refEcoules) * 1000) / 1000);
-  const avril = r.mois.find(m => m.mois === "2027-04")!;
-  assert.ok(Math.abs(avril.ca - 28_417 * ((47_400 + 42_600 + 37_900 + 19_000) / refEcoules)) <= 1);
+  assert.equal(r.tendance, Math.round((realise / refEcoules) * 1000) / 1000);
+  assert.ok(Math.abs(r.mois.find(m => m.mois === "2027-04")!.ca - ca(9) * (realise / refEcoules)) <= 1);
   // Juillet (dépenses tenues par le cabinet) : celles de juillet 2025.
-  assert.equal(r.mois[0].depenses, 12_594);
-  // Dépenses à venir : même mois de l'an dernier × écart constaté sur août-octobre.
-  const ratio = (10_100 + 9_200 + 8_300) / (11_900 + 6_473 + 9_785);
-  assert.ok(Math.abs(r.mois.find(m => m.mois === "2026-11")!.depenses - 18_565 * ratio) <= 1);
+  assert.equal(r.mois[0].depenses, dep(0));
+  const ratio = (10_100 + 9_200 + 8_300) / (dep(1) + dep(2) + dep(3));
+  assert.ok(Math.abs(r.mois.find(m => m.mois === "2026-11")!.depenses - dep(4) * ratio) <= 1);
 });
 
 test("comparatif : chaque trimestre et chaque mois portent les chiffres de l'an dernier", () => {
-  const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026 }));
-  assert.deepEqual(r.trimestres[0].n1, { ca: 45_759 + 33_954 + 52_351, depenses: 12_594 + 11_900 + 6_473, personnel: 10_300 + 10_619 + 2_473,
-    solde: (45_759 + 33_954 + 52_351) - (12_594 + 11_900 + 6_473) - (10_300 + 10_619 + 2_473) });
-  assert.equal(r.mois[3].n1?.ca, 21_522);
+  const ref = REFERENCE_MENSUELLE_2025_2026;
+  const r = estimerExercice(base({ referenceMensuelle: ref }));
+  const t = ref.slice(0, 3);
+  assert.deepEqual(r.trimestres[0].n1, { ca: t.reduce((s, m) => s + m.ca, 0), depenses: t.reduce((s, m) => s + m.depenses, 0), personnel: t.reduce((s, m) => s + m.personnel, 0),
+    solde: t.reduce((s, m) => s + m.ca - m.depenses - m.personnel, 0) });
+  assert.equal(r.mois[3].n1?.ca, ref[3].ca);
   assert.equal(estimerExercice(base()).trimestres[0].n1, undefined, "sans Grand-Livre, pas de comparatif");
+});
+
+test("forfaits annuels facturés en septembre (Céleris) étalés de septembre à juin : septembre 2025 ne vaut plus 52 351 €", () => {
+  const f = FORFAITS_ANNUELS["2025-2026"];
+  const part = (f.septembre - f.niveauHabituel) + (f.octobre - f.niveauHabituel);
+  const ref = etalerForfaits(GRAND_LIVRE_2025_2026, f);
+  assert.equal(ref[2].ca, Math.round(52_351 - (f.septembre - f.niveauHabituel) + part / 10));
+  assert.equal(ref[0].ca, 45_759, "juillet-août inchangés");
+  assert.equal(ref[11].ca, Math.round(24_061 + part / 10));
+  assert.ok(Math.abs(ref.reduce((s, m) => s + m.ca, 0) - 274_855) <= 3, "total de l'année inchangé");
 });
 
 test("amortissements et intérêts de l'exercice en cours : ceux des tableaux du bilan (23 375 €, 3 097 €), pas ceux de l'an dernier", () => {
@@ -121,10 +132,10 @@ test("amortissements et intérêts de l'exercice en cours : ceux des tableaux du
 
 test("deux ans : 2024-2025 retombe sur le bilan 2025 (ventes + payé d'avance repris), et s'affiche en N-2", () => {
   // Ventes + payé d'avance repris − payé d'avance constaté + 750 € passés au journal d'achats = 277 162 € du bilan.
-  assert.ok(Math.abs(REFERENCE_MENSUELLE_2024_2025.reduce((s, m) => s + m.ca, 0) + ETES_PRECEDENTS[0].pcaReprisEnJuillet - ETES_PRECEDENTS[0].pcaConstateAuJuin + 750 - 277_162) <= 3, "arrondis mensuels");
+  assert.ok(Math.abs(GRAND_LIVRE_2024_2025.reduce((s, m) => s + m.ca, 0) + ETES_PRECEDENTS[0].pcaReprisEnJuillet - ETES_PRECEDENTS[0].pcaConstateAuJuin + 750 - 277_162) <= 3, "arrondis mensuels");
   const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026, referenceMensuelleN2: REFERENCE_MENSUELLE_2024_2025 }));
   assert.equal(r.mois[0].n2?.ca, 53_697);
-  assert.equal(r.trimestres[0].n2?.ca, 53_697 + 38_143 + 36_371);
+  assert.equal(r.trimestres[0].n2?.ca, REFERENCE_MENSUELLE_2024_2025.slice(0, 3).reduce((s, m) => s + m.ca, 0));
 });
 
 console.log(`\n✅ ${passes} tests passés`);

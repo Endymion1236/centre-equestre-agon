@@ -75,7 +75,7 @@ export interface ReferenceMois { mois: string; ca: number; depenses: number; per
  * (64), sans les extournes d'inventaire. Ventes 274 855 € (+ ajustements
  * = 298 084 € du bilan), charges 117 499 €.
  */
-export const REFERENCE_MENSUELLE_2025_2026: ReferenceMois[] = [
+export const GRAND_LIVRE_2025_2026: ReferenceMois[] = [
   { mois: "2025-07", ca: 45759, depenses: 12594, personnel: 10300 },
   { mois: "2025-08", ca: 33954, depenses: 11900, personnel: 10619 },
   { mois: "2025-09", ca: 52351, depenses: 6473, personnel: 2473 },
@@ -96,7 +96,7 @@ export const REFERENCE_MENSUELLE_2025_2026: ReferenceMois[] = [
  * constatés d'avance repris = 277 162,63 € du bilan 2025, vérifié au centime ;
  * aucune écriture « CA manquant » cette année-là).
  */
-export const REFERENCE_MENSUELLE_2024_2025: ReferenceMois[] = [
+export const GRAND_LIVRE_2024_2025: ReferenceMois[] = [
   { mois: "2024-07", ca: 53697, depenses: 12499, personnel: 9750 },
   { mois: "2024-08", ca: 38143, depenses: 13788, personnel: 14512 },
   { mois: "2024-09", ca: 36371, depenses: 15925, personnel: 7858 },
@@ -110,6 +110,38 @@ export const REFERENCE_MENSUELLE_2024_2025: ReferenceMois[] = [
   { mois: "2025-05", ca: 22596, depenses: 12567, personnel: 4501 },
   { mois: "2025-06", ca: 21967, depenses: 16091, personnel: 29339 },
 ];
+
+/**
+ * Forfaits annuels : Céleris les facturait en une fois en septembre-octobre
+ * (compte 70619900 « Droit d'accès installations » : 41 718 € en septembre
+ * 2025), alors que l'application compte l'argent à chaque prélèvement
+ * mensuel. Septembre 2025 affichait 52 351 € de ventes face aux 13 429 €
+ * encaissés en septembre 2026 (« −74 % ») sans qu'aucune vente n'ait
+ * manqué (Nicolas, 29/11/2026). Pour comparer ce qui est comparable, la
+ * part « forfaits » de septembre-octobre — ce qui dépasse le niveau
+ * habituel du compte, sa médiane de novembre à juin — est étalée sur les
+ * dix mois de la saison, de septembre à juin.
+ */
+export const FORFAITS_ANNUELS = {
+  "2025-2026": { septembre: 41_718, octobre: 12_934, niveauHabituel: 2_300 },
+  "2024-2025": { septembre: 20_926, octobre: 17_964, niveauHabituel: 6_210 },
+} as const;
+
+/** Étale la part forfaits de septembre-octobre sur septembre → juin (mois 3 à 12 de l'exercice). */
+export function etalerForfaits(mois: ReferenceMois[], f: { septembre: number; octobre: number; niveauHabituel: number }): ReferenceMois[] {
+  const part = Math.max(0, f.septembre - f.niveauHabituel) + Math.max(0, f.octobre - f.niveauHabituel);
+  const parMois = part / 10;
+  return mois.map((m, i) => {
+    const mm = m.mois.slice(5, 7);
+    const retire = mm === "09" ? Math.max(0, f.septembre - f.niveauHabituel) : mm === "10" ? Math.max(0, f.octobre - f.niveauHabituel) : 0;
+    const ajoute = i >= 2 ? parMois : 0;
+    return { ...m, ca: Math.round(m.ca - retire + ajoute) };
+  });
+}
+
+/** Chaque exercice, forfaits annuels étalés : c'est la référence des comparaisons. */
+export const REFERENCE_MENSUELLE_2025_2026 = etalerForfaits(GRAND_LIVRE_2025_2026, FORFAITS_ANNUELS["2025-2026"]);
+export const REFERENCE_MENSUELLE_2024_2025 = etalerForfaits(GRAND_LIVRE_2024_2025, FORFAITS_ANNUELS["2024-2025"]);
 
 /**
  * L'été de chaque exercice : stages payés d'avance et comptés en produits
