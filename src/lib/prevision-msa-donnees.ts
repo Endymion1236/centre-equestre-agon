@@ -1,0 +1,47 @@
+/**
+ * src/lib/prevision-msa-donnees.ts — les chiffres saisis pour la prévision
+ * MSA (exercices, option d'assiette, prélèvements), lus et nettoyés.
+ * Pur, sans import d'écran ni de serveur (tests/unit/prevision-msa.test.ts).
+ */
+import type { ExerciceMsa } from "./prevision-msa";
+
+export interface ParametresMsa {
+  option: "annuelle" | "triennale";
+  exercices: ExerciceMsa[];
+  /** Prélèvements mensuels prévus par la MSA pour une année (total de l'année), quand on les connaît. */
+  prelevements: Record<string, number>;
+}
+
+/** Les deux bilans lus le 29/11/2026 (liasse fiscale, imprimé 2151, lignes XB et XP). */
+export const PARAMETRES_MSA_DEFAUT: ParametresMsa = {
+  option: "annuelle",
+  exercices: [
+    { annee: 2025, resultatFiscal: 35_394, epargnePrecaution: 0, definitif: true, source: "Bilan au 30/06/2025, signé le 02/12/2025" },
+    { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 46_387, definitif: false, source: "Bilan au 30/06/2026, version du 23/11/2026" },
+  ],
+  prelevements: {},
+};
+
+const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : Number.isFinite(Number(v)) && String(v).trim() !== "" ? Math.round(Number(v)) : null);
+
+export function lireParametresMsa(v: unknown): ParametresMsa {
+  const d = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const exercices: ExerciceMsa[] = [];
+  for (const e of Array.isArray(d.exercices) ? d.exercices.slice(0, 20) : []) {
+    const x = (e && typeof e === "object" ? e : {}) as Record<string, unknown>;
+    const annee = nombre(x.annee), resultat = nombre(x.resultatFiscal);
+    if (annee === null || annee < 2000 || annee > 2100 || resultat === null || Math.abs(resultat) > 10_000_000) continue;
+    if (exercices.some((y) => y.annee === annee)) continue;
+    exercices.push({ annee, resultatFiscal: resultat, epargnePrecaution: Math.max(0, nombre(x.epargnePrecaution) ?? 0),
+      definitif: x.definitif === true, source: typeof x.source === "string" ? x.source.slice(0, 160) : "" });
+  }
+  exercices.sort((a, b) => a.annee - b.annee);
+  const prelevements: Record<string, number> = {};
+  if (d.prelevements && typeof d.prelevements === "object") {
+    for (const [k, val] of Object.entries(d.prelevements as Record<string, unknown>)) {
+      const n = nombre(val);
+      if (/^\d{4}$/.test(k) && n !== null && n >= 0 && n < 1_000_000) prelevements[k] = n;
+    }
+  }
+  return { option: d.option === "triennale" ? "triennale" : "annuelle", exercices, prelevements };
+}

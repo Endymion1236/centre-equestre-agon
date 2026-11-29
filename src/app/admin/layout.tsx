@@ -155,6 +155,8 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/comptabilite/depenses", icon: FileSpreadsheet, label: "Dépenses et justificatifs" },
       { href: "/admin/comptabilite/documents", icon: FileSpreadsheet, label: "Documents comptables" },
       { href: "/admin/comptabilite/celeris", icon: FileSpreadsheet, label: "Historique Céleris" },
+      // Cotisations MSA de l'exploitant, prévues avant l'appel de novembre (lib/prevision-msa).
+      { href: "/admin/comptabilite/prevision-msa", icon: TrendingUp, label: "Prévision MSA" },
       { href: "/admin/statistiques", icon: TrendingUp, label: "Statistiques" },
       { href: "/admin/reinscriptions", icon: UserMinus, label: "Réinscriptions" },
       { href: "/admin/satisfaction", icon: MessageSquare, label: "Satisfaction" },
