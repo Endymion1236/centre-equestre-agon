@@ -94,3 +94,8 @@ test("la chaîne complète mène au compte du cabinet", () => {
     assert.equal(ventilerDepense({ poste, fournisseur: libelle }).compte, compte, `${libelle} → ${poste}`);
   }
 });
+
+test("Assurance d'un prêt : Assurances, pas Emprunts ; l'échéance du prêt reste un emprunt (11/2026)", () => {
+  assert.equal(proposerPosteBancaire("Règlement ASSU. CAAE PRET PROFESSION.11/26"), "Assurances");
+  assert.equal(proposerPosteBancaire("Remboursement de prêt 10003232830 15/11/26 CAPITAL"), "Emprunts");
+});

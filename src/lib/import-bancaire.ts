@@ -68,7 +68,11 @@ export function proposerPosteBancaire(libelle: string) {
   // L'ordre compte : « Station U » est un plein de carburant, « U Express »
   // une course. Le plus spécifique passe donc avant le plus général.
   const regles: [RegExp, string][] = [
-    [/\b(salaire|paie)\b/, "Salaires"], [/\b(msa|urssaf)\b/, "Cotisations sociales"], [/\b(pret|emprunt)\b/, "Emprunts"],
+    [/\b(salaire|paie)\b/, "Salaires"], [/\b(msa|urssaf)\b/, "Cotisations sociales"],
+    // Assurance d'un prêt (« ASSU. CAAE PRET PROFESSION ») : une assurance, pas
+    // une échéance d'emprunt à ventiler capital / intérêts (novembre 2026).
+    [/\b(assu|assur|assurance)\b.*\b(pret|emprunt)\b/, "Assurances"],
+    [/\b(pret|emprunt)\b/, "Emprunts"],
     // Argent rendu à une famille (septembre 2026 : « remboursement promenade non effectuee »).
     [/\bremboursement (promenade|balade|stage|cours|seance|inscription|forfait|anniversaire)\b/, CATEGORIE_REMBOURSEMENT_FAMILLE],
     [/\b(agrial|nutrea|lamaison|lacolley|picotin|foin|paille|granules|copeaux|litiere|point vert)\b/, "Aliments, litières, paille"],
