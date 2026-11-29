@@ -64,6 +64,32 @@ export const BILAN_2025_2026: ReferenceBilan = {
   autresReintegrations: 2_039 + 2_880 + 180,
 };
 
+/** Un mois de l'exercice précédent, d'après le Grand-Livre du cabinet (HT). */
+export interface ReferenceMois { mois: string; ca: number; depenses: number; personnel: number }
+
+/**
+ * Exercice 2025-2026 mois par mois, tiré du Grand-Livre du cabinet (lu le
+ * 29/11/2026) : ventes du journal des ventes (comptes 70, sans les écritures
+ * d'inventaire du 30/06 : « CA manquant » 24 929 € et produits constatés
+ * d'avance), achats et charges externes, impôts et taxes (60 à 63), personnel
+ * (64), sans les extournes d'inventaire. Ventes 274 855 € (+ ajustements
+ * = 298 084 € du bilan), charges 117 499 €.
+ */
+export const REFERENCE_MENSUELLE_2025_2026: ReferenceMois[] = [
+  { mois: "2025-07", ca: 45759, depenses: 12594, personnel: 10300 },
+  { mois: "2025-08", ca: 33954, depenses: 11900, personnel: 10619 },
+  { mois: "2025-09", ca: 52351, depenses: 6473, personnel: 2473 },
+  { mois: "2025-10", ca: 21522, depenses: 9785, personnel: 5259 },
+  { mois: "2025-11", ca: 11054, depenses: 18565, personnel: 10864 },
+  { mois: "2025-12", ca: 11527, depenses: 6253, personnel: 2955 },
+  { mois: "2026-01", ca: 7027, depenses: 8846, personnel: 5321 },
+  { mois: "2026-02", ca: 6055, depenses: 9461, personnel: 1747 },
+  { mois: "2026-03", ca: 11115, depenses: 9400, personnel: 3905 },
+  { mois: "2026-04", ca: 28417, depenses: 7098, personnel: 5564 },
+  { mois: "2026-05", ca: 22013, depenses: 6516, personnel: 4006 },
+  { mois: "2026-06", ca: 24061, depenses: 10608, personnel: 27896 },
+];
+
 export interface MoisApplication {
   mois: string;
   /** Encaissé TTC (caisse + CA repris de Céleris). */
@@ -90,6 +116,8 @@ export interface EntreesEstimation {
   cotisationsExploitant?: number;
   /** Aides à l'emploi attendues sur l'exercice (0 par défaut : prudent). */
   aidesEmploi?: number;
+  /** L'exercice précédent mois par mois (Grand-Livre) : prime sur `encaisseN1` quand il couvre les mêmes mois. */
+  referenceMensuelle?: ReferenceMois[];
 }
 
 export type Statut = "realise" | "estime";
@@ -118,17 +146,26 @@ export function estimerExercice(e: EntreesEstimation) {
   // ── Chiffre d'affaires ────────────────────────────────────────────────
   const caHT = (m: string) => { const d = parMois.get(m); return d ? d.encaisseTTC - d.tvaCollectee : 0; };
   const caRealise = ecoules.reduce((s, m) => s + caHT(m), 0);
+  // Exercice précédent mois par mois (Grand-Livre) : ventes et dépenses HT des mêmes mois.
+  const refN1 = new Map((e.referenceMensuelle ?? []).map((x) => [x.mois, x]));
+  const avecReference = ecoules.some((m) => refN1.has(moisN1(m))) && avenir.every((m) => refN1.has(moisN1(m)));
   // Tendance : encaissé TTC des mois écoulés face aux mêmes mois de l'an dernier.
   const n1 = new Map(e.encaisseN1.map((x) => [x.mois, x.encaisseTTC]));
   const comparables = ecoules.filter((m) => (n1.get(moisN1(m)) ?? 0) > 0 && parMois.has(m));
-  const tendance = comparables.length
+  const comparablesRef = ecoules.filter((m) => (refN1.get(moisN1(m))?.ca ?? 0) > 0 && parMois.has(m));
+  const tendance = avecReference && comparablesRef.length
+    ? comparablesRef.reduce((s, m) => s + caHT(m), 0) / comparablesRef.reduce((s, m) => s + refN1.get(moisN1(m))!.ca, 0)
+    : comparables.length
     ? comparables.reduce((s, m) => s + parMois.get(m)!.encaisseTTC, 0) / comparables.reduce((s, m) => s + n1.get(moisN1(m))!, 0)
     : null;
-  if (tendance === null) avertissements.push("Pas de comparaison avec l'an dernier (historique Céleris des mêmes mois non importé) : le chiffre d'affaires de l'exercice est supposé égal à celui du dernier bilan.");
-  const caAnnuel = ref.ca * (tendance ?? 1);
-  const caAVenir = Math.max(0, caAnnuel - caRealise);
+  if (tendance === null) avertissements.push("Pas de comparaison avec l'an dernier (Grand-Livre ou historique Céleris des mêmes mois) : le chiffre d'affaires de l'exercice est supposé égal à celui du dernier bilan.");
+  // Avec le Grand-Livre : chaque mois à venir = le même mois de l'an dernier × la tendance.
+  const caAVenir = avecReference
+    ? avenir.reduce((s, m) => s + refN1.get(moisN1(m))!.ca * (tendance ?? 1), 0)
+    : Math.max(0, ref.ca * (tendance ?? 1) - caRealise);
+  const caAnnuel = avecReference ? caRealise + caAVenir : ref.ca * (tendance ?? 1);
   // Répartition des mois à venir : comme l'an dernier si on le sait, sinon à parts égales.
-  const poidsN1 = avenir.map((m) => n1.get(moisN1(m)) ?? 0);
+  const poidsN1 = avenir.map((m) => refN1.get(moisN1(m))?.ca ?? n1.get(moisN1(m)) ?? 0);
   const totalPoids = poidsN1.reduce((s, x) => s + x, 0);
   const caMoisAVenir = (i: number) => (totalPoids > 0 ? (caAVenir * poidsN1[i]) / totalPoids : caAVenir / Math.max(1, avenir.length));
 
@@ -137,7 +174,14 @@ export function estimerExercice(e: EntreesEstimation) {
   const depensesHT = (m: string) => { const d = parMois.get(m)!; return Math.max(0, d.depensesTTC - d.tvaDeductible); };
   const moisDepReels = ecoules.filter(depensesConnues);
   const rythmeDepenses = moisDepReels.length >= 3 ? moisDepReels.reduce((s, m) => s + depensesHT(m), 0) / moisDepReels.length : ref.depenses / 12;
-  if (ecoules.some((m) => !depensesConnues(m))) avertissements.push(`Dépenses des mois tenus par le cabinet (avant ${e.depensesDepuis.split("-").reverse().join("/")}) : au rythme du dernier bilan.`);
+  // Avec le Grand-Livre : dépenses du même mois de l'an dernier (achats de foin, assurances…), corrigées de l'écart constaté.
+  const refDep = (m: string) => refN1.get(moisN1(m))?.depenses ?? ref.depenses / 12;
+  const ratioDepenses = avecReference && moisDepReels.length >= 3
+    ? moisDepReels.reduce((s, m) => s + depensesHT(m), 0) / Math.max(1, moisDepReels.reduce((s, m) => s + refDep(m), 0))
+    : 1;
+  const depenseAVenir = (m: string) => (avecReference ? refDep(m) * ratioDepenses : rythmeDepenses);
+  const depenseNonTenue = (m: string) => (avecReference ? refDep(m) : ref.depenses / 12);
+  if (ecoules.some((m) => !depensesConnues(m))) avertissements.push(`Dépenses des mois tenus par le cabinet (avant ${e.depensesDepuis.split("-").reverse().join("/")}) : ${avecReference ? "celles du même mois de l'an dernier (Grand-Livre)" : "au rythme du dernier bilan"}.`);
 
   // ── Salaires ──────────────────────────────────────────────────────────
   const moisMasse = ecoules.filter((m) => (parMois.get(m)?.masse ?? 0) > 0);
@@ -151,7 +195,7 @@ export function estimerExercice(e: EntreesEstimation) {
     return {
       mois: m,
       ca: r0(passe ? caHT(m) : caMoisAVenir(iAvenir)),
-      depenses: r0(passe && depensesConnues(m) ? depensesHT(m) : passe ? ref.depenses / 12 : rythmeDepenses),
+      depenses: r0(passe && depensesConnues(m) ? depensesHT(m) : passe ? depenseNonTenue(m) : depenseAVenir(m)),
       personnel: r0(passe && masse > 0 ? masse : passe ? ref.personnelSalaries / 12 : rythmeMasse),
       statutCa: (passe ? "realise" : "estime") as Statut,
       statutDepenses: (passe && depensesConnues(m) ? "realise" : "estime") as Statut,
@@ -186,6 +230,7 @@ export function estimerExercice(e: EntreesEstimation) {
   const resultatFiscal = resultatComptable + ref.remunerationReintegree + ref.autresReintegrations;
   const partRealisee = ecoules.length / 12;
 
-  return { mois, trimestres, tendance: tendance === null ? null : Math.round(tendance * 1000) / 1000, caRealise: r0(caRealise), caAnnuel: r0(caAnnuel),
+  return { mois, trimestres, tendance: tendance === null ? null : Math.round(tendance * 1000) / 1000, source: avecReference ? "grand-livre" as const : tendance !== null ? "celeris" as const : null,
+    ratioDepenses: Math.round(ratioDepenses * 1000) / 1000, caRealise: r0(caRealise), caAnnuel: r0(caAnnuel),
     lignes, resultatComptable, resultatFiscal: r0(resultatFiscal), partRealisee, avertissements };
 }

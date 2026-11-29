@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { DEBUT_DEPENSES_APPLICATION } from "../../src/lib/estimation-exercice-dates";
 import { DEBUT_ACHATS_APPLICATION } from "../../src/lib/fec-achats-banque";
-import { BILAN_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
+import { BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -83,6 +83,25 @@ test("le bilan 2025-2026 se retrouve : charges de personnel 91 615 € une fois 
 
 test("même date de début des dépenses que le FEC", () => {
   assert.equal(DEBUT_DEPENSES_APPLICATION, DEBUT_ACHATS_APPLICATION.slice(0, 7));
+});
+
+test("Grand-Livre 2025-2026 : ventes 274 855 € au journal des ventes, 12 mois", () => {
+  assert.equal(REFERENCE_MENSUELLE_2025_2026.length, 12);
+  assert.equal(REFERENCE_MENSUELLE_2025_2026.reduce((s, m) => s + m.ca, 0), 274_855);
+});
+
+test("avec le Grand-Livre : tendance = CA HT réalisé / mêmes mois de l'an dernier, mois à venir = même mois × tendance", () => {
+  const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026 }));
+  const refEcoules = 45_759 + 33_954 + 52_351 + 21_522;
+  assert.equal(r.source, "grand-livre");
+  assert.equal(r.tendance, Math.round(((47_400 + 42_600 + 37_900 + 19_000) / refEcoules) * 1000) / 1000);
+  const avril = r.mois.find(m => m.mois === "2027-04")!;
+  assert.ok(Math.abs(avril.ca - 28_417 * ((47_400 + 42_600 + 37_900 + 19_000) / refEcoules)) <= 1);
+  // Juillet (dépenses tenues par le cabinet) : celles de juillet 2025.
+  assert.equal(r.mois[0].depenses, 12_594);
+  // Dépenses à venir : même mois de l'an dernier × écart constaté sur août-octobre.
+  const ratio = (10_100 + 9_200 + 8_300) / (11_900 + 6_473 + 9_785);
+  assert.ok(Math.abs(r.mois.find(m => m.mois === "2026-11")!.depenses - 18_565 * ratio) <= 1);
 });
 
 console.log(`\n✅ ${passes} tests passés`);

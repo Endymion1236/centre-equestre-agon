@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "@/lib/auth-fetch";
-import { BILAN_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
+import { BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
 import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
 import type { ParametresMsa } from "@/lib/prevision-msa-donnees";
 
@@ -64,7 +64,7 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
 
   const estimation = useMemo(() => donnees && estimerExercice({
     exercice, dernierMoisClos, donnees, encaisseN1, reference: BILAN_2025_2026, depensesDepuis: DEBUT_DEPENSES_APPLICATION,
-    cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0),
+    cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0), referenceMensuelle: REFERENCE_MENSUELLE_2025_2026,
   }), [donnees, encaisseN1, exercice, dernierMoisClos, cotisationsExploitant, aides]);
 
   const reporter = () => {
@@ -108,7 +108,7 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
           </div>
           <p className="text-xs text-gray-500">
             {estimation.tendance !== null
-              ? <>Encaissements des mois écoulés : {estimation.tendance >= 1 ? "+" : ""}{Math.round((estimation.tendance - 1) * 100)} % par rapport aux mêmes mois de l&apos;an dernier, appliqués au reste de l&apos;exercice.</>
+              ? <>Ventes des mois écoulés : {estimation.tendance >= 1 ? "+" : ""}{Math.round((estimation.tendance - 1) * 100)} % par rapport aux mêmes mois de l&apos;an dernier ({estimation.source === "grand-livre" ? "Grand-Livre 2025-2026 du cabinet" : "historique Céleris"}), appliqués à chaque mois restant{estimation.source === "grand-livre" ? <> ; dépenses : {estimation.ratioDepenses >= 1 ? "+" : ""}{Math.round((estimation.ratioDepenses - 1) * 100)} % par rapport aux mêmes mois</> : null}.</>
               : <>Chiffre d&apos;affaires de l&apos;exercice supposé égal à celui du dernier bilan ({euros(BILAN_2025_2026.ca)}).</>}
           </p>
 
