@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { authFetch } from "@/lib/auth-fetch";
-import { BILAN_2025_2026, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
+import { BILAN_2025_2026, ETES_PRECEDENTS, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2024_2025, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
 import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
 import type { ParametresMsa } from "@/lib/prevision-msa-donnees";
 
@@ -21,7 +21,8 @@ function moisPrecedent(m: string): string {
   return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`;
 }
 
-type LigneComparee = { cle: string; titre: React.ReactNode; ca: number; depenses: number; personnel: number; solde: number; statut: "realise" | "partiel" | "estime"; n1?: { ca: number; depenses: number; personnel: number; solde: number } };
+type Chiffres = { ca: number; depenses: number; personnel: number; solde: number };
+type LigneComparee = { cle: string; titre: React.ReactNode; ca: number; depenses: number; personnel: number; solde: number; statut: "realise" | "partiel" | "estime"; n1?: Chiffres; n2?: Chiffres };
 
 /** Écart en % avec l'an dernier ; rien si l'an dernier vaut 0. */
 function ecart(n: number, n1: number): string {
@@ -31,17 +32,22 @@ function ecart(n: number, n1: number): string {
 }
 
 /** Chaque case : le chiffre de l'exercice, et en dessous celui de l'an dernier avec l'écart. */
-function Case({ valeur, n1, gras, inverse }: { valeur: number; n1?: number; gras?: boolean; inverse?: boolean }) {
-  const e = n1 !== undefined ? ecart(valeur, n1) : "";
-  const mieux = n1 !== undefined && (inverse ? valeur <= n1 : valeur >= n1);
+function Rappel({ valeur, ref, inverse }: { valeur: number; ref: number; inverse?: boolean }) {
+  const e = ecart(valeur, ref);
+  const mieux = inverse ? valeur <= ref : valeur >= ref;
+  return (
+    <div className="text-[11px] text-gray-400 whitespace-nowrap">
+      {euros(ref)}{e && <span className={mieux ? "text-green-700" : "text-red-700"}> {e}</span>}
+    </div>
+  );
+}
+
+function Case({ valeur, n1, n2, gras, inverse }: { valeur: number; n1?: number; n2?: number; gras?: boolean; inverse?: boolean }) {
   return (
     <td className="py-1.5 text-right align-top">
       <div className={gras ? "font-semibold" : ""}>{euros(valeur)}</div>
-      {n1 !== undefined && (
-        <div className="text-[11px] text-gray-400 whitespace-nowrap">
-          {euros(n1)}{e && <span className={mieux ? "text-green-700" : "text-red-700"}> {e}</span>}
-        </div>
-      )}
+      {n1 !== undefined && <Rappel valeur={valeur} ref={n1} inverse={inverse} />}
+      {n2 !== undefined && <Rappel valeur={valeur} ref={n2} inverse={inverse} />}
     </td>
   );
 }
@@ -54,17 +60,56 @@ function TableauComparatif({ lignes }: { lignes: LigneComparee[] }) {
         <tbody>
           {lignes.map((l) => (
             <tr key={l.cle} className={`border-t border-gray-100 ${l.statut === "realise" ? "" : "text-gray-500"}`}>
-              <td className="py-1.5 align-top">{l.titre}{l.n1 && <div className="text-[11px] text-gray-400">2025-2026</div>}</td>
-              <Case valeur={l.ca} n1={l.n1?.ca} />
-              <Case valeur={l.depenses} n1={l.n1?.depenses} inverse />
-              <Case valeur={l.personnel} n1={l.n1?.personnel} inverse />
-              <Case valeur={l.solde} n1={l.n1?.solde} gras />
+              <td className="py-1.5 align-top">{l.titre}{l.n1 && <div className="text-[11px] text-gray-400">2025-2026</div>}{l.n2 && <div className="text-[11px] text-gray-400">2024-2025</div>}</td>
+              <Case valeur={l.ca} n1={l.n1?.ca} n2={l.n2?.ca} />
+              <Case valeur={l.depenses} n1={l.n1?.depenses} n2={l.n2?.depenses} inverse />
+              <Case valeur={l.personnel} n1={l.n1?.personnel} n2={l.n2?.personnel} inverse />
+              <Case valeur={l.solde} n1={l.n1?.solde} n2={l.n2?.solde} gras />
               <td className="py-1.5 pl-2 align-top text-xs">{l.statut === "realise" ? <span className="text-green-700">réalisé</span> : l.statut === "partiel" ? <span className="text-amber-700">en partie estimé</span> : "estimé"}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * L'été sur trois exercices : ventes de juillet-août, stages payés d'avance
+ * repris en juillet (produits constatés d'avance du 30 juin précédent) et
+ * « CA manquant » passé par le cabinet en fin d'exercice.
+ */
+function EteCompare({ juilletAout, exercice }: { juilletAout: number; exercice: string }) {
+  const lignes = [
+    { ...ETES_PRECEDENTS[0], ventes: REFERENCE_MENSUELLE_2024_2025.slice(0, 2).reduce((s, m) => s + m.ca, 0) },
+    { ...ETES_PRECEDENTS[1], ventes: REFERENCE_MENSUELLE_2025_2026.slice(0, 2).reduce((s, m) => s + m.ca, 0) },
+    { exercice, ventes: juilletAout, pcaReprisEnJuillet: ETES_PRECEDENTS[1].pcaConstateAuJuin, pcaConstateAuJuin: null as number | null, caManquantFinExercice: null as number | null },
+  ];
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-blue-700">L&apos;été sur trois ans (juillet-août, stages payés d&apos;avance)</summary>
+      <div className="overflow-x-auto">
+        <table className="mt-2 w-full text-sm">
+          <thead><tr className="text-left text-xs text-gray-500"><th className="py-1">Exercice</th><th className="py-1 text-right">Ventes juil.-août</th><th className="py-1 text-right">Payé d&apos;avance, repris en juillet</th><th className="py-1 text-right">Été total</th><th className="py-1 text-right">Payé d&apos;avance au 30 juin</th><th className="py-1 text-right">« CA manquant » fin d&apos;exercice</th></tr></thead>
+          <tbody>
+            {lignes.map((l) => (
+              <tr key={l.exercice} className="border-t border-gray-100">
+                <td className="py-1">{l.exercice}</td>
+                <td className="py-1 text-right">{euros(l.ventes)}</td>
+                <td className="py-1 text-right">{euros(l.pcaReprisEnJuillet)}</td>
+                <td className="py-1 text-right font-semibold">{euros(l.ventes + l.pcaReprisEnJuillet)}</td>
+                <td className="py-1 text-right">{l.pcaConstateAuJuin === null ? "—" : euros(l.pcaConstateAuJuin)}</td>
+                <td className={`py-1 text-right ${l.caManquantFinExercice ? "font-semibold text-red-700" : ""}`}>{l.caManquantFinExercice === null ? "—" : euros(l.caManquantFinExercice)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-xs text-gray-500">
+        Grand-Livre du cabinet pour 2024-2025 et 2025-2026 (ventes au journal des ventes, à la date de facture) ; application pour {exercice} (encaissé hors TVA).
+        Les stages d&apos;été payés avant le 30 juin sont comptés par le cabinet en « produits constatés d&apos;avance » puis repris en juillet : à comparer sur la colonne « Été total ».
+      </p>
+    </details>
   );
 }
 
@@ -111,7 +156,7 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
 
   const estimation = useMemo(() => donnees && estimerExercice({
     exercice, dernierMoisClos, donnees, encaisseN1, reference: BILAN_2025_2026, depensesDepuis: DEBUT_DEPENSES_APPLICATION,
-    cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0), referenceMensuelle: REFERENCE_MENSUELLE_2025_2026,
+    cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0), referenceMensuelle: REFERENCE_MENSUELLE_2025_2026, referenceMensuelleN2: REFERENCE_MENSUELLE_2024_2025,
     previsions: exercice === "2026-2027" ? PREVISIONS_2026_2027 : undefined,
   }), [donnees, encaisseN1, exercice, dernierMoisClos, cotisationsExploitant, aides]);
 
@@ -138,6 +183,7 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
       {estimation && (
         <>
           <TableauComparatif lignes={estimation.trimestres.map((t) => ({ cle: `T${t.numero}`, titre: <>T{t.numero} <span className="text-xs">({t.libelle})</span></>, ...t, statut: t.realise ? "realise" : t.partiel ? "partiel" : "estime" }))} />
+          <EteCompare juilletAout={estimation.mois.slice(0, 2).reduce((s, m) => s + m.ca, 0)} exercice={exercice} />
           <details className="text-sm">
             <summary className="cursor-pointer text-blue-700">Détail mois par mois</summary>
             <TableauComparatif lignes={estimation.mois.map((m) => ({ cle: m.mois, titre: <>{nomMois(m.mois)}</>, ...m, solde: m.ca - m.depenses - m.personnel,

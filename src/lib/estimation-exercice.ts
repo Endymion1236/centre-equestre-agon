@@ -91,6 +91,38 @@ export const REFERENCE_MENSUELLE_2025_2026: ReferenceMois[] = [
 ];
 
 /**
+ * Exercice 2024-2025 mois par mois, même lecture du Grand-Livre (clos au
+ * 30/06/2025, ventes 272 059 € au journal des ventes + 43 888 € de produits
+ * constatés d'avance repris = 277 162,63 € du bilan 2025, vérifié au centime ;
+ * aucune écriture « CA manquant » cette année-là).
+ */
+export const REFERENCE_MENSUELLE_2024_2025: ReferenceMois[] = [
+  { mois: "2024-07", ca: 53697, depenses: 12499, personnel: 9750 },
+  { mois: "2024-08", ca: 38143, depenses: 13788, personnel: 14512 },
+  { mois: "2024-09", ca: 36371, depenses: 15925, personnel: 7858 },
+  { mois: "2024-10", ca: 27080, depenses: 11126, personnel: 5248 },
+  { mois: "2024-11", ca: 4585, depenses: 7820, personnel: 5493 },
+  { mois: "2024-12", ca: 4072, depenses: 8593, personnel: 2738 },
+  { mois: "2025-01", ca: 6670, depenses: 17207, personnel: 13102 },
+  { mois: "2025-02", ca: 10496, depenses: 11500, personnel: 4193 },
+  { mois: "2025-03", ca: 13788, depenses: 10746, personnel: 2539 },
+  { mois: "2025-04", ca: 32596, depenses: 9494, personnel: 3772 },
+  { mois: "2025-05", ca: 22596, depenses: 12567, personnel: 4501 },
+  { mois: "2025-06", ca: 21967, depenses: 16091, personnel: 29339 },
+];
+
+/**
+ * L'été de chaque exercice : stages payés d'avance et comptés en produits
+ * constatés d'avance au 30 juin, repris en juillet (écriture « PRESTA ÉTÉ »
+ * du cabinet), et « CA manquant » passé en fin d'exercice. Pour juger si un
+ * écart vient de ce décalage d'un exercice à l'autre.
+ */
+export const ETES_PRECEDENTS = [
+  { exercice: "2024-2025", pcaReprisEnJuillet: 43_888, pcaConstateAuJuin: 39_535, caManquantFinExercice: 0 },
+  { exercice: "2025-2026", pcaReprisEnJuillet: 39_535, pcaConstateAuJuin: 40_442, caManquantFinExercice: 28_581 },
+] as const;
+
+/**
  * Charges déjà connues pour l'exercice suivant, d'après les tableaux du
  * bilan 2025-2026 : « Simul. des amorts sur 6 ans » (colonne 2027 :
  * 23 374,99 € contre 29 205,38 €, des biens finissent d'être amortis) et
@@ -127,6 +159,8 @@ export interface EntreesEstimation {
   aidesEmploi?: number;
   /** L'exercice précédent mois par mois (Grand-Livre) : prime sur `encaisseN1` quand il couvre les mêmes mois. */
   referenceMensuelle?: ReferenceMois[];
+  /** L'exercice d'il y a deux ans, mois par mois : affiché en comparaison seulement. */
+  referenceMensuelleN2?: ReferenceMois[];
   /** Amortissements et intérêts prévus pour CET exercice (sinon ceux du dernier bilan). */
   previsions?: { libelle: string; amortissements: number; interets: number };
 }
@@ -134,8 +168,8 @@ export interface EntreesEstimation {
 export type Statut = "realise" | "estime";
 /** Les mêmes chiffres, un an plus tôt (Grand-Livre), pour le comparatif. */
 export interface ChiffresN1 { ca: number; depenses: number; personnel: number; solde: number }
-export interface MoisEstime { mois: string; ca: number; depenses: number; personnel: number; statutCa: Statut; statutDepenses: Statut; statutPersonnel: Statut; n1?: ChiffresN1 }
-export interface Trimestre { numero: 1 | 2 | 3 | 4; libelle: string; mois: string[]; ca: number; depenses: number; personnel: number; solde: number; realise: boolean; partiel: boolean; n1?: ChiffresN1 }
+export interface MoisEstime { mois: string; ca: number; depenses: number; personnel: number; statutCa: Statut; statutDepenses: Statut; statutPersonnel: Statut; n1?: ChiffresN1; n2?: ChiffresN1 }
+export interface Trimestre { numero: 1 | 2 | 3 | 4; libelle: string; mois: string[]; ca: number; depenses: number; personnel: number; solde: number; realise: boolean; partiel: boolean; n1?: ChiffresN1; n2?: ChiffresN1 }
 
 const r0 = (n: number) => Math.round(n);
 const MOIS_EXERCICE = ["07", "08", "09", "10", "11", "12", "01", "02", "03", "04", "05", "06"];
@@ -161,6 +195,8 @@ export function estimerExercice(e: EntreesEstimation) {
   const caRealise = ecoules.reduce((s, m) => s + caHT(m), 0);
   // Exercice précédent mois par mois (Grand-Livre) : ventes et dépenses HT des mêmes mois.
   const refN1 = new Map((e.referenceMensuelle ?? []).map((x) => [x.mois, x]));
+  const refN2 = new Map((e.referenceMensuelleN2 ?? []).map((x) => [x.mois, x]));
+  const moisN2 = (m: string) => `${Number(m.slice(0, 4)) - 2}${m.slice(4)}`;
   const avecReference = ecoules.some((m) => refN1.has(moisN1(m))) && avenir.every((m) => refN1.has(moisN1(m)));
   // Tendance : encaissé TTC des mois écoulés face aux mêmes mois de l'an dernier.
   const n1 = new Map(e.encaisseN1.map((x) => [x.mois, x.encaisseTTC]));
@@ -214,6 +250,7 @@ export function estimerExercice(e: EntreesEstimation) {
       statutDepenses: (passe && depensesConnues(m) ? "realise" : "estime") as Statut,
       statutPersonnel: (passe && masse > 0 ? "realise" : "estime") as Statut,
       ...(refN1.has(moisN1(m)) ? { n1: chiffresN1([refN1.get(moisN1(m))!]) } : {}),
+      ...(refN2.has(moisN2(m)) ? { n2: chiffresN1([refN2.get(moisN2(m))!]) } : {}),
     };
   });
 
@@ -227,8 +264,10 @@ export function estimerExercice(e: EntreesEstimation) {
     const ca = ms.reduce((s, x) => s + x.ca, 0), depenses = ms.reduce((s, x) => s + x.depenses, 0), personnel = ms.reduce((s, x) => s + x.personnel, 0);
     const reels = ms.filter((x) => x.statutCa === "realise").length;
     const refs = ms.map((x) => refN1.get(moisN1(x.mois))).filter((x): x is ReferenceMois => !!x);
+    const refs2 = ms.map((x) => refN2.get(moisN2(x.mois))).filter((x): x is ReferenceMois => !!x);
     return { numero: (t + 1) as Trimestre["numero"], libelle: libellesT[t], mois: ms.map((x) => x.mois), ca, depenses, personnel, solde: ca - depenses - personnel, realise: reels === 3, partiel: reels > 0 && reels < 3,
-      ...(refs.length === ms.length ? { n1: chiffresN1(refs) } : {}) };
+      ...(refs.length === ms.length ? { n1: chiffresN1(refs) } : {}),
+      ...(refs2.length === ms.length ? { n2: chiffresN1(refs2) } : {}) };
   });
 
   // ── Compte de résultat estimé ─────────────────────────────────────────

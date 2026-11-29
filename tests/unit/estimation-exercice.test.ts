@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { DEBUT_DEPENSES_APPLICATION } from "../../src/lib/estimation-exercice-dates";
 import { DEBUT_ACHATS_APPLICATION } from "../../src/lib/fec-achats-banque";
-import { PREVISIONS_2026_2027, BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
+import { ETES_PRECEDENTS, REFERENCE_MENSUELLE_2024_2025, PREVISIONS_2026_2027, BILAN_2025_2026, REFERENCE_MENSUELLE_2025_2026, estimerExercice, moisDeLExercice, type EntreesEstimation } from "../../src/lib/estimation-exercice";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -117,6 +117,14 @@ test("amortissements et intérêts de l'exercice en cours : ceux des tableaux du
   assert.equal(r.lignes.find(l => l.libelle === "Amortissements")!.montant, -23_375);
   assert.equal(r.lignes.find(l => /Intérêts/.test(l.libelle))!.montant, -(3_097 + 278));
   assert.equal(estimerExercice(base()).lignes.find(l => l.libelle === "Amortissements")!.montant, -29_205);
+});
+
+test("deux ans : 2024-2025 retombe sur le bilan 2025 (ventes + payé d'avance repris), et s'affiche en N-2", () => {
+  // Ventes + payé d'avance repris − payé d'avance constaté + 750 € passés au journal d'achats = 277 162 € du bilan.
+  assert.ok(Math.abs(REFERENCE_MENSUELLE_2024_2025.reduce((s, m) => s + m.ca, 0) + ETES_PRECEDENTS[0].pcaReprisEnJuillet - ETES_PRECEDENTS[0].pcaConstateAuJuin + 750 - 277_162) <= 3, "arrondis mensuels");
+  const r = estimerExercice(base({ referenceMensuelle: REFERENCE_MENSUELLE_2025_2026, referenceMensuelleN2: REFERENCE_MENSUELLE_2024_2025 }));
+  assert.equal(r.mois[0].n2?.ca, 53_697);
+  assert.equal(r.trimestres[0].n2?.ca, 53_697 + 38_143 + 36_371);
 });
 
 console.log(`\n✅ ${passes} tests passés`);
