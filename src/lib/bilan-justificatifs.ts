@@ -19,7 +19,7 @@ import { COMPTE_REPAS_SANS_TVA, ventilerDepense } from "./plan-comptable-achats"
 /** Repas seul (625600) : TVA jamais déduite, règle du cabinet du 05/11/2026. */
 export const tvaExclueParNature = (l: LigneMois) => ventilerDepense(l as any).compte === COMPTE_REPAS_SANS_TVA;
 
-export interface ExtractionMin {
+export interface ExtractionMin { naturesAliments?: unknown;
   typeDocument?: string | null; devise?: string | null; numero?: string | null; date?: string | null;
   ht?: number | null; tva?: number | null; ttc?: number | null;
 }
@@ -27,6 +27,8 @@ export interface LigneMois {
   id: string;
   dateOperation?: string; mois?: string; fournisseur?: string; poste?: string; montant: number; source?: string; compte?: string; note?: string; compteBanqueConfirme?: string | null;
   suivie?: boolean; rapprochementExclu?: boolean; depensePersonnelle?: boolean; immobilisation?: boolean; avanceFfe?: boolean;
+  /** Foin, paille, copeaux, aliments : choisi à la main dans Dépenses (aliments-natures). */
+  natureAliment?: string | null;
   statutTVA?: string; justificatifReleve?: boolean; referenceJustificatifReleve?: string | null;
   /** Pièce déclarée perdue par le gérant, relevé conservé : le cas est traité, pas justifié. */
   piecePerdue?: { motif: string; declareeLe?: string } | null;

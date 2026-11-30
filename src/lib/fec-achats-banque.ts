@@ -41,6 +41,7 @@
  * Module pur, testé seul (tests/unit/fec-achats-banque.test.ts).
  */
 import { ventilerDepense, compteFournisseur, COMPTES } from "./plan-comptable-achats";
+import { repartirCentimes } from "./aliments-natures";
 import { banqueDepense } from "./banque-depense";
 import { tvaJustifiee, type LigneMois } from "./bilan-justificatifs";
 import { COMPTES_REGLEMENT, COMPTE_ATTENTE, euros, ligneFec, propre, type CompteFec } from "./fec-complet";
@@ -325,7 +326,13 @@ export function construireAchatsBanque(params: {
       else if (montantAchat < montant) anomalies.push(`${fournisseurTexte} : ${euros(montant)} € payés pour une facture de ${euros(montantAchat)} € ; seule la facture est passée en achat. Les ${euros(montant - montantAchat)} € de plus règlent une facture antérieure : réclamez-la au fournisseur pour la comptabiliser (en attendant, au débit du compte ${fournisseur.compte}).`);
       if (l.poste === "Repas à plusieurs (invités, 2 repas et plus)") anomalies.push(`${fournisseurTexte} (${euros(montant)} €) : repas à plusieurs, TVA déduite ; notez le nom des invités sur le justificatif.`);
       const tva = Math.min(cents(tvaJustifiee(l) ?? 0), montantAchat - 1);
-      lignesHa.push(ligneFec({ journal: JOURNAL_ACHATS, numero, date: dateAchat, compte: imputation, piece, libelle, debit: montantAchat - Math.max(tva, 0) }));
+      // Facture d'aliments mêlant foin, paille, copeaux ou granulés : le HT
+      // est réparti entre les comptes au prorata du détail de la facture,
+      // au centime près (aliments-natures, 29/11/2026).
+      const htAchat = montantAchat - Math.max(tva, 0);
+      const parts = v.repartition && v.repartition.length > 1 ? repartirCentimes(htAchat, v.repartition) : [];
+      if (parts.length > 1) for (const r of parts) lignesHa.push(ligneFec({ journal: JOURNAL_ACHATS, numero, date: dateAchat, compte: { compte: r.compte, libelle: COMPTES[r.compte] || r.compte }, piece, libelle, debit: r.centimes }));
+      else lignesHa.push(ligneFec({ journal: JOURNAL_ACHATS, numero, date: dateAchat, compte: imputation, piece, libelle, debit: htAchat }));
       if (tva > 0) lignesHa.push(ligneFec({ journal: JOURNAL_ACHATS, numero, date: dateAchat, compte: { compte: /^2/.test(imputation.compte) ? "44562000" : "44566000", libelle: COMPTES[/^2/.test(imputation.compte) ? "44562000" : "44566000"] }, piece, libelle, debit: tva }));
       lignesHa.push(ligneFec({ journal: JOURNAL_ACHATS, numero, date: dateAchat, compte: fournisseur, piece, libelle, credit: montantAchat, ...lettrage, ...tiers }));
       enAttente(imputation, montantAchat);

@@ -27,14 +27,21 @@
  * le compte FFE du club est un compte de trésorerie (51730000).
  */
 
+import { compteDeNature, naturesDeLaLigne, POSTE_ALIMENTS, type NatureAliment } from "./aliments-natures";
+
 export interface CompteAchat { compte: string; libelle: string }
-export interface Ventilation extends CompteAchat { source: "categorie" | "mot-cle" | "nature" | "a-ventiler"; note?: string }
+export interface Ventilation extends CompteAchat {
+  source: "categorie" | "mot-cle" | "nature" | "a-ventiler";
+  note?: string;
+  /** Facture d'aliments qui mêle plusieurs natures : parts de chaque compte (aliments-natures). */
+  repartition?: { nature: NatureAliment; compte: string; libelle: string; part: number }[];
+}
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Comptes de charges et assimilés utilisés par le cabinet en 2024-25 (extrait). */
 export const COMPTES: Record<string, string> = {
-  "60141000": "Aliments concentrés", "60142000": "Litières copeaux", "60143000": "Aliments grossiers", "60150000": "Produits vétérinaires chevaux", "60278100": "Paille",
+  "60141000": "Aliments concentrés", "60142000": "Litières (copeaux)", "60143000": "Foin et aliments grossiers", "60150000": "Produits vétérinaires chevaux", "60278100": "Paille",
   "60544000": "Maréchalerie", "60560000": "Travail des chevaux", "60580000": "Prestations diverses", "61100000": "Sous-traitance générale",
   "60610000": "Eau", "60630000": "Électricité", "60640000": "Carburants lubrifiants",
   "60660000": "Fournitures d'entretien et petit équipement", "60660100": "Matériel de sellerie", "60662000": "Fournitures administratives",
@@ -154,13 +161,29 @@ const COMPTES_DU_CABINET: [RegExp, string][] = [
 export const COMPTE_REPAS_SANS_TVA = "62560000";
 
 /** Compte de charge (ou assimilé) d'une ligne du tableau. */
-export function ventilerDepense(l: { poste?: string; fournisseur?: string; immobilisation?: boolean; depensePersonnelle?: boolean; avanceFfe?: boolean }): Ventilation {
+export function ventilerDepense(l: { poste?: string; fournisseur?: string; immobilisation?: boolean; depensePersonnelle?: boolean; avanceFfe?: boolean; natureAliment?: string | null; piece?: { extraction?: { naturesAliments?: unknown } | null } | null }): Ventilation {
   const poste = l.poste || "";
   // Un choix de nature explicite prime toujours sur un libellé de fournisseur.
   if (l.depensePersonnelle || poste === "Personnel — hors charges") return { compte: "45511000", libelle: COMPTES["45511000"], source: "nature" };
   if (l.avanceFfe || poste === "Compte FFE (avance licences & engagements)") return { compte: "51730000", libelle: COMPTES["51730000"], source: "nature" };
   const immobilisation = l.immobilisation || poste === "Immobilisation — à amortir";
   const texte = norm(l.fournisseur);
+  // Foin, paille, copeaux, aliments : choix de la ligne, puis détail de la
+  // facture, puis mot du libellé (aliments-natures, demande du 29/11/2026).
+  if (!immobilisation && poste === POSTE_ALIMENTS) {
+    const { parts, origine } = naturesDeLaLigne(l);
+    if (parts.length) {
+      const tri = [...parts].sort((a, b) => b.part - a.part);
+      const compte = compteDeNature(tri[0].nature);
+      const source = origine === "choix" ? "nature" : "mot-cle";
+      if (tri.length === 1) return { compte, libelle: COMPTES[compte] || "", source };
+      return {
+        compte, libelle: COMPTES[compte] || "", source,
+        repartition: tri.map((p) => ({ nature: p.nature, compte: compteDeNature(p.nature), libelle: COMPTES[compteDeNature(p.nature)] || "", part: p.part })),
+        note: "Facture répartie entre plusieurs comptes d'après son détail.",
+      };
+    }
+  }
   if (!immobilisation) for (const [re, compte] of COMPTES_DU_CABINET) if (re.test(texte)) return { compte, libelle: COMPTES[compte] || "", source: "mot-cle" };
   const regles = MOTS_CLES[immobilisation ? "Immobilisation — à amortir" : poste] || [];
   for (const [re, compte] of regles) if (re.test(texte)) return { compte, libelle: COMPTES[compte] || "", source: "mot-cle" };

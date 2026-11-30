@@ -1,3 +1,4 @@
+import { nettoyerNatures, type PartNature } from "./aliments-natures";
 /** Matching indicatif : aucune décision comptable ni écriture de paiement. */
 export interface PieceExtraite {
   devise?: string;
@@ -32,6 +33,11 @@ export interface PieceExtraite {
    * chacune ; les montants ci-dessus en sont la somme.
    */
   factures?: { fournisseur: string; numero: string; date: string; ht: number | null; tva: number | null; ttc: number | null }[];
+  /**
+   * Facture d'alimentation ou de litière : HT par nature (foin, paille,
+   * copeaux, aliments), lu sur les lignes de la facture (aliments-natures).
+   */
+  naturesAliments?: PartNature[];
 }
 export interface DepenseCandidate {
   id: string;
@@ -66,7 +72,8 @@ export function nettoyerPiece(v: Record<string, unknown>): PieceExtraite {
     fournisseur: texte(v.fournisseur), numero: texte(v.numero), date: dateValide(v.date),
     debutPeriode: dateValide(v.debutPeriode), finPeriode: dateValide(v.finPeriode),
     ht: paie ? null : montant(v.ht), tva: paie ? null : montant(v.tva), ttc: paie ? null : montant(v.ttc),
-    ttcEscompte: paie ? null : ttcEscompteValide(montant(v.ttcEscompte), montant(v.ttc)) };
+    ttcEscompte: paie ? null : ttcEscompteValide(montant(v.ttcEscompte), montant(v.ttc)),
+    ...(!paie && nettoyerNatures(v.naturesAliments).length ? { naturesAliments: nettoyerNatures(v.naturesAliments) } : {}) };
 }
 /**
  * Plusieurs factures lues dans un seul fichier → une pièce, somme des montants.
@@ -104,6 +111,7 @@ export function reunirFactures(liste: unknown[]): PieceExtraite | string {
     debutPeriode: debuts.every(Boolean) ? [...debuts].sort()[0] : "", finPeriode: fins.every(Boolean) ? [...fins].sort()[fins.length - 1] : "",
     ht: somme("ht"), tva: somme("tva"), ttc: somme("ttc"), ttcEscompte: null,
     factures: utiles.map(p => ({ fournisseur: p.fournisseur, numero: p.numero, date: p.date, ht: p.ht, tva: p.tva, ttc: p.ttc })),
+    ...(nettoyerNatures(utiles.flatMap(p => p.naturesAliments || [])).length ? { naturesAliments: nettoyerNatures(utiles.flatMap(p => p.naturesAliments || [])) } : {}),
   };
 }
 /** Un TTC escompte déduit n'a de sens que positif et inférieur au TTC. */

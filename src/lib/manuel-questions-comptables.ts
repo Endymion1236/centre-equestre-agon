@@ -272,6 +272,15 @@ export const CHAPITRE_QUESTIONS_COMPTABLES: ManualChapter = {
       href: "/admin/comptabilite/depenses",
     },
     {
+      id: "foin-paille-copeaux",
+      title: "Foin, paille, copeaux, aliments : comment l'application les sépare ?",
+      text: `
+        <p>Chaque nature a son compte : <strong>foin</strong> 60143000, <strong>paille</strong> 60278100, <strong>copeaux et litière</strong> 60142000, <strong>aliments</strong> (granulés, floconnés, orge…) 60141000. Une dépense en catégorie « Aliments, litières, paille » prend sa nature, dans l'ordre : du choix fait sur la ligne dans <strong>Dépenses</strong> (menu sous la catégorie), du détail lu sur la facture (une facture Agrial paille + granulés est répartie entre les deux comptes), d'un mot du libellé (« foin », « paille »…), sinon du fournisseur.</p>
+        <p>En haut de Dépenses, le total du mois par nature sert au suivi. Une ligne « nature à préciser » attend ton choix. Avant novembre 2026, le cabinet rangeait tout d'après le fournisseur : la paille 2025-2026 est comptée avec le foin dans son bilan.</p>
+      `,
+      href: "/admin/comptabilite/depenses",
+    },
+    {
       id: "comptes-cabinet",
       title: "Quel compte pour Orange, HelloAsso, Avem, Equiclic… ?",
       text: `

@@ -1,3 +1,4 @@
+import { estNatureAliment, POSTE_ALIMENTS } from "@/lib/aliments-natures";
 import { NextRequest, NextResponse } from "next/server";
 import { CATEGORIE_REMBOURSEMENT_FAMILLE } from "@/lib/remboursement-famille";
 import { createHash } from "node:crypto";
@@ -94,7 +95,14 @@ export async function POST(req: NextRequest) {
       const dep = adminDb.collection("depenses").doc(b.id), mov = mouvements().doc(b.id);
       const [ds, ms] = await tx.getAll(dep, mov); const d = ds.exists ? ds : ms; const ref = ds.exists ? dep : mov;
       if (!d.exists) throw new Error("Ligne absente : actualisez le tableau");
-      if (b.action === "compte-banque") {
+      if (b.action === "nature-aliment") {
+        // Foin, paille, copeaux ou aliments : choisi à la main, il prime sur
+        // le détail lu de la facture (aliments-natures). null = automatique.
+        if (d.data()!.poste !== POSTE_ALIMENTS) throw new Error("La nature ne se choisit que sur une ligne « Aliments, litières, paille ».");
+        if (b.natureAliment !== null && !estNatureAliment(b.natureAliment)) throw new Error("Nature inconnue.");
+        tx.update(ref, { natureAliment: b.natureAliment, updatedAt: FieldValue.serverTimestamp() });
+        if (ds.exists && ms.exists) tx.update(mov, { natureAliment: b.natureAliment });
+      } else if (b.action === "compte-banque") {
         const compteBanqueConfirme = verifierChoixBanque(d.data()!, b.compteBanqueConfirme, b.avantCompteBanque);
         tx.update(ref, { compteBanqueConfirme, compteBanqueConfirmePar: auth.uid, compteBanqueConfirmeLe: FieldValue.serverTimestamp() });
         // Une dépense promue conserve aussi le choix sur son mouvement source.
@@ -223,7 +231,7 @@ export async function POST(req: NextRequest) {
           associationTropPaye: association.nature === "trop-paye" && "tropPaye" in association ? { montant: association.tropPaye } : null });
         tx.create(pr.collection("historique").doc(), { action: "associer-tableau", apres: b.id, ...association, uid: auth.uid, at: FieldValue.serverTimestamp() });
       } else throw new Error("Action inconnue");
-      tx.create(adminDb.collection("tableau-depenses-historique").doc(), { action: b.action, id: b.id, ...(b.action === "compte-banque" ? { avantCompteBanque: d.data()!.compteBanqueConfirme || null, apresCompteBanque: b.compteBanqueConfirme } : {}), avantJustificatifReleve: !!d.data()!.justificatifReleve, apresJustificatifReleve: b.action === "justifier-releve" ? b.confirme : null, avantPiecePerdue: d.data()!.piecePerdue?.motif || null, apresPiecePerdue: b.action === "piece-perdue" ? (b.confirme ? String(b.motif).trim().slice(0, 300) : false) : null, avantTVA: d.data()!.statutTVA || "a-verifier", apresTVA: b.action === "tva" ? b.statutTVA : null, avantCategorie: d.data()!.poste || null, apresCategorie: b.poste || null, promueEnDepense: b.action === "categorie" && !ds.exists && (POSTES_DEPENSES.some(p => p.nom === b.poste) || b.poste === CATEGORIE_IMMOBILISATION), exclue: b.exclue ?? null, uid: auth.uid, at: FieldValue.serverTimestamp() });
+      tx.create(adminDb.collection("tableau-depenses-historique").doc(), { action: b.action, id: b.id, ...(b.action === "compte-banque" ? { avantCompteBanque: d.data()!.compteBanqueConfirme || null, apresCompteBanque: b.compteBanqueConfirme } : {}), avantJustificatifReleve: !!d.data()!.justificatifReleve, apresJustificatifReleve: b.action === "justifier-releve" ? b.confirme : null, avantPiecePerdue: d.data()!.piecePerdue?.motif || null, apresPiecePerdue: b.action === "piece-perdue" ? (b.confirme ? String(b.motif).trim().slice(0, 300) : false) : null, avantTVA: d.data()!.statutTVA || "a-verifier", apresTVA: b.action === "tva" ? b.statutTVA : null, avantCategorie: d.data()!.poste || null, apresCategorie: b.poste || null, ...(b.action === "nature-aliment" ? { avantNature: d.data()!.natureAliment ?? null, apresNature: b.natureAliment } : {}), promueEnDepense: b.action === "categorie" && !ds.exists && (POSTES_DEPENSES.some(p => p.nom === b.poste) || b.poste === CATEGORIE_IMMOBILISATION), exclue: b.exclue ?? null, uid: auth.uid, at: FieldValue.serverTimestamp() });
     });
     return NextResponse.json({ ok: true });
   } catch (e) {
