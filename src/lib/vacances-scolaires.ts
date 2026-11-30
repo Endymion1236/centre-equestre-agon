@@ -18,6 +18,13 @@
 export type Zone = "A" | "B" | "C";
 /** Zone du club : académie de Caen. */
 export const ZONE_DU_CLUB: Zone = "B";
+/**
+ * Zones affichées sur le planning (Nicolas, 30/11/2026 : « surtout la zone de
+ * Paris et la zone B ; le sud, je m'en fiche un peu »). La zone A n'est pas
+ * montrée ; elle reste dans le calendrier.
+ */
+export const ZONES_SUIVIES: Zone[] = ["B", "C"];
+export const NOM_ZONE: Record<Zone, string> = { A: "Zone A", B: "Zone B (nous)", C: "Zone C (Paris)" };
 
 export interface PeriodeScolaire {
   nom: string;
@@ -74,11 +81,11 @@ const jourAvant = (d: string) => { const t = new Date(`${d}T12:00:00Z`); t.setUT
 const ecartJours = (de: string, a: string) => Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000);
 const fr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
-/** Zones en vacances un jour donné (AAAA-MM-JJ). */
-export function zonesEnVacances(jour: string, calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE): Zone[] {
+/** Zones suivies en vacances un jour donné (AAAA-MM-JJ). */
+export function zonesEnVacances(jour: string, calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE, zonesSuivies: Zone[] = ZONES_SUIVIES): Zone[] {
   const z = new Set<Zone>();
   for (const p of calendrier) if (jour >= p.debut && jour < p.reprise) p.zones.forEach((x) => z.add(x));
-  return (["A", "B", "C"] as Zone[]).filter((x) => z.has(x));
+  return (["A", "B", "C"] as Zone[]).filter((x) => z.has(x) && zonesSuivies.includes(x));
 }
 
 export interface VacancesSemaine {
@@ -94,33 +101,36 @@ export interface VacancesSemaine {
   libelle: string;
 }
 
-const listeZones = (z: Zone[]) => z.length === 3 ? "Toutes les zones" : z.length === 1 ? `Zone ${z[0]}` : `Zones ${z.slice(0, -1).join(", ")} et ${z[z.length - 1]}`;
+/** Libellé des zones d'une période ; « Toutes les zones » quand elle les couvre toutes. */
+const listeZones = (z: Zone[], toutes: boolean) => toutes ? "Toutes les zones" : z.map((x) => NOM_ZONE[x]).join(" et ");
+/** Zones suivies d'une période (vide : période à ne pas montrer). */
+const suiviesDe = (p: PeriodeScolaire, zonesSuivies: Zone[]) => p.zones.filter((z) => zonesSuivies.includes(z));
 
 /**
  * Périodes qui touchent la semaine (sept jours, AAAA-MM-JJ, lundi → dimanche),
  * les zones d'une même période regroupées quand leurs dates sont identiques.
  */
-export function vacancesDeLaSemaine(jours: string[], calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE): VacancesSemaine[] {
+export function vacancesDeLaSemaine(jours: string[], calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE, zonesSuivies: Zone[] = ZONES_SUIVIES): VacancesSemaine[] {
   const premier = jours[0], dernier = jours[jours.length - 1];
   return calendrier
-    .filter((p) => p.debut <= dernier && jourAvant(p.reprise) >= premier)
+    .filter((p) => p.debut <= dernier && jourAvant(p.reprise) >= premier && suiviesDe(p, zonesSuivies).length > 0)
     .sort((a, b) => a.debut.localeCompare(b.debut) || a.zones.join().localeCompare(b.zones.join()))
     .map((p) => {
       const fin = jourAvant(p.reprise);
       const couverts = jours.filter((j) => j >= p.debut && j <= fin).length;
       return {
-        nom: p.nom, zones: p.zones, debut: p.debut, fin, joursDansLaSemaine: couverts, aConfirmer: !!p.aConfirmer,
-        libelle: `${listeZones(p.zones)} · ${p.nom} du ${fr(p.debut)} au ${fr(fin)}${p.aConfirmer ? " (à confirmer)" : ""}`,
+        nom: p.nom, zones: suiviesDe(p, zonesSuivies), debut: p.debut, fin, joursDansLaSemaine: couverts, aConfirmer: !!p.aConfirmer,
+        libelle: `${listeZones(suiviesDe(p, zonesSuivies), p.zones.length === 3)} · ${p.nom} du ${fr(p.debut)} au ${fr(fin)}${p.aConfirmer ? " (à confirmer)" : ""}`,
       };
     });
 }
 
-/** Prochaines vacances après `jour` (pour une semaine sans vacances) : la plus proche, toutes zones confondues. */
-export function prochainesVacances(jour: string, calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE, depuis = jour) {
-  const suivantes = calendrier.filter((p) => p.debut > jour).sort((a, b) => a.debut.localeCompare(b.debut));
+/** Prochaines vacances après `jour` (pour une semaine sans vacances) : la plus proche d'une zone suivie. */
+export function prochainesVacances(jour: string, calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE, depuis = jour, zonesSuivies: Zone[] = ZONES_SUIVIES) {
+  const suivantes = calendrier.filter((p) => p.debut > jour && suiviesDe(p, zonesSuivies).length > 0).sort((a, b) => a.debut.localeCompare(b.debut));
   if (!suivantes.length) return null;
   const p = suivantes[0];
   // Délai compté depuis `depuis` (le lundi de la semaine affichée).
   const semaines = Math.round(ecartJours(depuis, p.debut) / 7);
-  return { nom: p.nom, zones: p.zones, debut: p.debut, semaines, libelle: `${listeZones(p.zones)} · ${p.nom} à partir du ${fr(p.debut)}${semaines >= 1 ? ` (dans ${semaines} semaine${semaines > 1 ? "s" : ""})` : ""}` };
+  return { nom: p.nom, zones: suiviesDe(p, zonesSuivies), debut: p.debut, semaines, libelle: `${listeZones(suiviesDe(p, zonesSuivies), p.zones.length === 3)} · ${p.nom} à partir du ${fr(p.debut)}${semaines >= 1 ? ` (dans ${semaines} semaine${semaines > 1 ? "s" : ""})` : ""}` };
 }

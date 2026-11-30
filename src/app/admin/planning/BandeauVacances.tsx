@@ -3,7 +3,7 @@
  * Zones en vacances scolaires sur la semaine affichée (30/11/2026), pour
  * organiser les stages. Règles et calendrier : lib/vacances-scolaires.
  */
-import { prochainesVacances, vacancesDeLaSemaine, ZONE_DU_CLUB, CALENDRIER_CONNU_JUSQUA, type Zone } from "@/lib/vacances-scolaires";
+import { prochainesVacances, vacancesDeLaSemaine, CALENDRIER_CONNU_JUSQUA, NOM_ZONE, type Zone } from "@/lib/vacances-scolaires";
 
 export const COULEUR_ZONE: Record<Zone, string> = {
   A: "bg-amber-100 text-amber-900 border-amber-300",
@@ -16,7 +16,7 @@ export function PastillesZones({ zones }: { zones: Zone[] }) {
   return (
     <div className="mt-1 flex justify-center gap-0.5">
       {zones.map((z) => (
-        <span key={z} title={`Zone ${z} en vacances${z === ZONE_DU_CLUB ? " (notre zone)" : ""}`}
+        <span key={z} title={`${NOM_ZONE[z]} en vacances`}
           className={`rounded border px-1 text-[9px] font-bold leading-tight ${COULEUR_ZONE[z]}`}>{z}</span>
       ))}
     </div>
@@ -32,7 +32,7 @@ export default function BandeauVacances({ jours }: { jours: string[] }) {
     const p = prochainesVacances(jours[6], undefined, jours[0]);
     return (
       <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 font-body text-xs text-slate-600">
-        🏫 Aucune zone en vacances cette semaine{p ? <> · prochaines : <b>{p.libelle}</b></> : null}
+        🏫 Ni la zone B ni Paris en vacances cette semaine{p ? <> · prochaines : <b>{p.libelle}</b></> : null}
       </p>
     );
   }
@@ -40,9 +40,8 @@ export default function BandeauVacances({ jours }: { jours: string[] }) {
     <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2 font-body text-xs">
       <span className="font-semibold text-slate-700">🏖️ Vacances scolaires :</span>
       {periodes.map((p) => (
-        <span key={`${p.nom}-${p.zones.join()}-${p.debut}`} className={`rounded-lg border px-2 py-1 ${p.zones.length === 3 ? "border-blue-200 bg-blue-50 text-blue-900" : COULEUR_ZONE[p.zones[0]]}`}>
+        <span key={`${p.nom}-${p.zones.join()}-${p.debut}`} className={`rounded-lg border px-2 py-1 ${p.zones.length > 1 ? "border-blue-200 bg-blue-50 text-blue-900" : COULEUR_ZONE[p.zones[0]]}`}>
           <b>{p.libelle}</b>{p.joursDansLaSemaine < 7 ? ` — ${p.joursDansLaSemaine} j cette semaine` : ""}
-          {p.zones.includes(ZONE_DU_CLUB) && p.zones.length < 3 ? " · notre zone" : ""}
         </span>
       ))}
     </div>

@@ -17,17 +17,30 @@ test("calendrier cohérent : chaque période finit après son début", () => {
 });
 
 test("zones en vacances un jour donné ; le jour de reprise n'en fait plus partie", () => {
-  assert.deepEqual(zonesEnVacances("2027-02-15"), ["A", "C"]);
-  assert.deepEqual(zonesEnVacances("2027-02-22"), ["A", "B"]); // C reprend le 22, B est parti le 20
-  assert.deepEqual(zonesEnVacances("2026-12-25"), ["A", "B", "C"]);
+  assert.deepEqual(zonesEnVacances("2027-02-15", undefined, ["A", "B", "C"]), ["A", "C"]);
+  assert.deepEqual(zonesEnVacances("2027-02-22", undefined, ["A", "B", "C"]), ["A", "B"]); // C reprend le 22, B est parti le 20
+  assert.deepEqual(zonesEnVacances("2026-12-25", undefined, ["A", "B", "C"]), ["A", "B", "C"]);
   assert.deepEqual(zonesEnVacances("2026-11-02"), []);
-  assert.deepEqual(zonesEnVacances("2026-08-15"), ["A", "B", "C"]);
+  // Planning : seules la zone B et Paris (C) sont suivies.
+  assert.deepEqual(zonesEnVacances("2027-02-15"), ["C"]);
+  assert.deepEqual(zonesEnVacances("2027-02-22"), ["B"]);
+  assert.deepEqual(zonesEnVacances("2026-12-25"), ["B", "C"]);
+  assert.deepEqual(zonesEnVacances("2026-08-15"), ["B", "C"]);
 });
 
-test("semaine du 15 février 2027 : zone C toute la semaine, A toute la semaine, B à partir du samedi", () => {
+test("semaine du 15 février 2027 : Paris toute la semaine, zone B à partir du samedi, zone A non affichée", () => {
   const v = vacancesDeLaSemaine(semaine("2027-02-15"));
-  assert.deepEqual(v.map((x) => [x.zones.join(), x.joursDansLaSemaine]), [["C", 7], ["A", 7], ["B", 2]]);
-  assert.equal(v[2].libelle, "Zone B · Hiver du 20/02 au 07/03");
+  assert.deepEqual(v.map((x) => [x.zones.join(), x.joursDansLaSemaine]), [["C", 7], ["B", 2]]);
+  assert.equal(v[0].libelle, "Zone C (Paris) · Hiver du 06/02 au 21/02");
+  assert.equal(v[1].libelle, "Zone B (nous) · Hiver du 20/02 au 07/03");
+  assert.equal(vacancesDeLaSemaine(semaine("2027-02-15"), undefined, ["A", "B", "C"]).length, 3);
+});
+
+test("une semaine où seule la zone A est en vacances : rien d'affiché", () => {
+  // Printemps 2027 : C du 03/04 au 18/04, A du 10/04 au 25/04, B du 17/04 au 02/05 → la semaine du 19/04 a A et B.
+  assert.deepEqual(vacancesDeLaSemaine(semaine("2027-04-19")).map((x) => x.zones.join()), ["B"]);
+  const p = prochainesVacances("2028-02-20", undefined, "2028-02-20")!; // A part le 19/02/2028, déjà passée pour B et C
+  assert.notEqual(p.zones.join(), "A");
 });
 
 test("Noël : toutes les zones regroupées", () => {
