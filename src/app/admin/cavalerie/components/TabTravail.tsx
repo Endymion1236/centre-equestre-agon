@@ -287,8 +287,11 @@ export default function TabTravail({ equides }: { equides: Equide[] }) {
           ) : (
             <>
               {bilan.erreurIa && <p className="font-body text-xs text-amber-800">⚠️ {bilan.erreurIa}</p>}
-              {/* HTML construit par lib/travail-bilan (textes échappés). */}
-              <div dangerouslySetInnerHTML={{ __html: htmlBilanTravail(bilan.stats, bilan.analyse, CLUB_DEFAUTS.nom) }} />
+              {/* HTML construit par lib/travail-bilan (textes échappés), affiché
+                  dans un cadre isolé sans script : un texte de l'IA ou d'un
+                  moniteur ne peut rien exécuter dans la page (audit XSS1). */}
+              <iframe title="Bilan du travail des poneys" sandbox="" className="w-full h-[70vh] rounded-lg border border-slate-200 bg-white"
+                srcDoc={`<!doctype html><meta charset="utf-8"><body style="margin:8px">${htmlBilanTravail(bilan.stats, bilan.analyse, CLUB_DEFAUTS.nom)}</body>`} />
               {bilan.genereLe && <p className="font-body text-[11px] text-slate-400">Calculé le {new Date(bilan.genereLe).toLocaleString("fr-FR")}. « Recalculer » reprend les séances ajoutées depuis.</p>}
             </>
           )
