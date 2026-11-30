@@ -1,0 +1,262 @@
+"use client";
+/**
+ * Projet à trois ans (30/11/2026) : embauches, investissements, impôt et MSA,
+ * EARL à l'impôt sur le revenu comparée à l'impôt sur les sociétés.
+ * Calcul : lib/projet-trois-ans (pur, testé). Données : /api/admin/projet-trois-ans.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/lib/auth-context";
+import { authFetch } from "@/lib/auth-fetch";
+import {
+  coutSalarie, HYPOTHESES_DEFAUT, mensualite, projeter,
+  type Embauche, type HypothesesProjet, type Investissement,
+} from "@/lib/projet-trois-ans";
+
+const endpoint = "/api/admin/projet-trois-ans";
+const euros = (n: number) => Math.round(n).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const carte = "rounded-xl border border-blue-500/10 bg-white p-4 space-y-3";
+const champ = "w-full rounded-lg border border-gray-200 px-2 py-1.5 text-sm";
+const libelleChamp = "block text-xs font-semibold text-slate-600";
+
+function Nombre({ label, valeur, onChange, aide, pas = 100 }: { label: string; valeur: number; onChange: (n: number) => void; aide?: string; pas?: number }) {
+  return (
+    <label className="block">
+      <span className={libelleChamp}>{label}</span>
+      <input type="number" step={pas} className={champ} value={Number.isFinite(valeur) ? valeur : 0} onChange={(e) => onChange(Number(e.target.value))} />
+      {aide && <span className="block text-[11px] text-slate-400 mt-0.5">{aide}</span>}
+    </label>
+  );
+}
+
+function LigneTableau({ libelle, valeurs, gras, rouge, aide }: { libelle: string; valeurs: number[]; gras?: boolean; rouge?: (n: number) => boolean; aide?: string }) {
+  return (
+    <tr className={gras ? "font-semibold border-t" : ""}>
+      <td className="py-1 pr-3 text-slate-700" title={aide}>{libelle}{aide && <span className="text-slate-400"> ⓘ</span>}</td>
+      {valeurs.map((v, i) => <td key={i} className={`py-1 px-2 text-right tabular-nums ${rouge?.(v) ? "text-red-700" : ""}`}>{euros(v)}</td>)}
+    </tr>
+  );
+}
+
+export default function ProjetTroisAnsPage() {
+  const { user, isAdmin } = useAuth();
+  const [h, setH] = useState<HypothesesProjet>(HYPOTHESES_DEFAUT);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!user || !isAdmin) return;
+    authFetch(endpoint).then(async (r) => {
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setH(d.hypotheses);
+    }).catch((e) => setMessage(`Lecture impossible : ${e.message}`));
+  }, [user, isAdmin]);
+
+  const enregistrer = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const r = await authFetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(h) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      setH(d.hypotheses); setMessage("Hypothèses enregistrées.");
+    } catch (e: any) { setMessage(`Enregistrement impossible : ${e.message}`); }
+    setBusy(false);
+  };
+
+  const maj = <K extends keyof HypothesesProjet>(cle: K, v: HypothesesProjet[K]) => setH((x) => ({ ...x, [cle]: v }));
+  const majTrois = (cle: "amortissementsExistants" | "epargnePrecaution", i: number, v: number) =>
+    setH((x) => ({ ...x, [cle]: x[cle].map((y, j) => (j === i ? v : y)) }));
+  const majEmbauche = (id: string, champ: keyof Embauche, v: unknown) =>
+    setH((x) => ({ ...x, embauches: x.embauches.map((e) => (e.id === id ? { ...e, [champ]: v } : e)) }));
+  const majInvest = (id: string, champ: keyof Investissement, v: unknown) =>
+    setH((x) => ({ ...x, investissements: x.investissements.map((e) => (e.id === id ? { ...e, [champ]: v } : e)) }));
+
+  const p = useMemo(() => projeter(h), [h]);
+  const ex = p.exercices;
+  const col = (f: (e: (typeof ex)[number]) => number) => ex.map(f);
+
+  if (!isAdmin) return null;
+  return (
+    <div className="max-w-6xl mx-auto p-4 space-y-4">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-blue-900">Projet à trois ans</h1>
+        <p className="text-sm text-slate-600">
+          Embaucher, investir, payer le juste impôt : ce que le club peut se permettre sur les trois prochains exercices (clos au 30 juin),
+          à partir du bilan 2025-2026 et du tableau des emprunts du cabinet. Tous les montants sont des estimations (≈) à valider avec le cabinet.
+        </p>
+      </div>
+
+      {/* Hypothèses générales */}
+      <section className={carte}>
+        <h2 className="font-semibold text-blue-900">Activité et charges</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Nombre label="Chiffre d'affaires HT 2026-2027" valeur={h.caBase} onChange={(n) => maj("caBase", n)} pas={1000}
+            aide="Bilan 2026 : 298 084 €. Reprends le résultat estimé du point trimestriel (Prévision MSA)." />
+          <Nombre label="Évolution du CA par an (%)" valeur={h.croissanceCa} onChange={(n) => maj("croissanceCa", n)} pas={0.5} />
+          <Nombre label="Achats et charges externes 2026-2027" valeur={h.depensesBase} onChange={(n) => maj("depensesBase", n)} pas={1000} aide="Hors personnel. Bilan 2026 : 118 461 €." />
+          <Nombre label="Hausse des charges par an (%)" valeur={h.hausseCharges} onChange={(n) => maj("hausseCharges", n)} pas={0.5} />
+          <Nombre label="Salariés actuels (coût total)" valeur={h.personnelActuel} onChange={(n) => maj("personnelActuel", n)} pas={1000} aide="Salaires et charges, bilan 2026 : 76 515 €." />
+          <Nombre label="Aide à l'apprentissage par an" valeur={h.aideMontant} onChange={(n) => maj("aideMontant", n)} pas={100} />
+          <Nombre label="Aide perçue jusqu'à l'exercice clos en" valeur={h.aideJusquA} onChange={(n) => maj("aideJusquA", n)} pas={1} />
+          <Nombre label="Ta rémunération annuelle" valeur={h.remunerationExploitant} onChange={(n) => maj("remunerationExploitant", n)} pas={1000} aide="24 000 € en 2026." />
+          <Nombre label="Renouvellement courant (poneys, matériel)" valeur={h.renouvellementCourant} onChange={(n) => maj("renouvellementCourant", n)} pas={1000} aide="Achats habituels de l'année. 2026 : 19 802 €." />
+          <Nombre label="Retraits du compte courant, en plus" valeur={h.retraitsPersonnels} onChange={(n) => maj("retraitsPersonnels", n)} pas={1000} aide="2026 : 17 033 € retirés." />
+          <Nombre label="Trésorerie au 30/06/2026" valeur={h.tresorerieDebut} onChange={(n) => maj("tresorerieDebut", n)} pas={1000} />
+          <Nombre label="Trésorerie minimum à garder" valeur={h.tresorerieMinimum} onChange={(n) => maj("tresorerieMinimum", n)} pas={1000} aide="Coussin de sécurité (creux de l'hiver)." />
+          <Nombre label="Parts fiscales du foyer" valeur={h.partsFiscales} onChange={(n) => maj("partsFiscales", n)} pas={0.25} aide="1,5 aujourd'hui ; 2 avec le 3e enfant." />
+          <Nombre label="Autres revenus imposables du foyer" valeur={h.autresRevenusFoyer} onChange={(n) => maj("autresRevenusFoyer", n)} pas={1000} />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {ex.map((e, i) => (
+            <div key={e.annee} className="rounded-lg bg-slate-50 p-2 space-y-2">
+              <p className="text-xs font-bold text-slate-600">Exercice {e.libelle}</p>
+              <Nombre label="Amortissements existants" valeur={h.amortissementsExistants[i]} onChange={(n) => majTrois("amortissementsExistants", i, n)} pas={500}
+                aide={i === 0 ? "Tableau du cabinet : 23 375 €." : "À reprendre du tableau du cabinet."} />
+              <Nombre label="Épargne de précaution déduite" valeur={h.epargnePrecaution[i]} onChange={(n) => majTrois("epargnePrecaution", i, n)} pas={1000} aide="2026 : 46 387 €." />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Embauches */}
+      <section className={carte}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-blue-900">Embauches</h2>
+          <button type="button" className="text-xs font-semibold text-white bg-blue-500 px-3 py-1.5 rounded-lg"
+            onClick={() => maj("embauches", [...h.embauches, { id: `e${Date.now()}`, poste: "Salarié temps plein", netMensuel: 1_450, quotite: 1, debut: "2027-07", economieOccasionnels: 0 }])}>
+            + Ajouter une embauche
+          </button>
+        </div>
+        {!h.embauches.length && <p className="text-sm text-slate-500">Aucune embauche prévue. Ajoute les 2 temps pleins pour voir leur effet.</p>}
+        {h.embauches.map((e) => {
+          const c = coutSalarie(e.netMensuel, e.quotite);
+          return (
+            <div key={e.id} className="grid gap-2 sm:grid-cols-6 items-end border-t pt-2">
+              <label className="sm:col-span-2"><span className={libelleChamp}>Poste</span><input className={champ} value={e.poste} onChange={(x) => majEmbauche(e.id, "poste", x.target.value)} /></label>
+              <Nombre label="Net mensuel" valeur={e.netMensuel} onChange={(n) => majEmbauche(e.id, "netMensuel", n)} pas={50} />
+              <Nombre label="Temps (1 = plein)" valeur={e.quotite} onChange={(n) => majEmbauche(e.id, "quotite", n)} pas={0.1} />
+              <label><span className={libelleChamp}>Arrivée</span><input type="month" className={champ} value={e.debut} onChange={(x) => majEmbauche(e.id, "debut", x.target.value)} /></label>
+              <Nombre label="Occasionnels en moins / an" valeur={e.economieOccasionnels} onChange={(n) => majEmbauche(e.id, "economieOccasionnels", n)} pas={500} />
+              <p className="sm:col-span-5 text-xs text-slate-500">
+                ≈ {euros(c.brutMensuel)} brut · charges patronales ≈ {Math.round(c.tauxCharges * 100)} % {c.auSmic ? "(réduction maximale au SMIC)" : ""} · coût ≈ <b>{euros(c.coutMensuel)}/mois</b>, {euros(c.coutAnnuel)}/an
+              </p>
+              <button type="button" className="text-xs text-red-600 underline justify-self-end" onClick={() => maj("embauches", h.embauches.filter((x) => x.id !== e.id))}>Retirer</button>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Investissements */}
+      <section className={carte}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-blue-900">Investissements</h2>
+          <button type="button" className="text-xs font-semibold text-white bg-blue-500 px-3 py-1.5 rounded-lg"
+            onClick={() => maj("investissements", [...h.investissements, { id: `i${Date.now()}`, libelle: "Investissement", montant: 10_000, date: "2027-03", dureeAmortissement: 5, financement: "comptant", tauxEmprunt: 4, dureeEmprunt: 7 }])}>
+            + Ajouter un investissement
+          </button>
+        </div>
+        {!h.investissements.length && <p className="text-sm text-slate-500">Aucun investissement en plus du renouvellement courant.</p>}
+        {h.investissements.map((x) => (
+          <div key={x.id} className="grid gap-2 sm:grid-cols-8 items-end border-t pt-2">
+            <label className="sm:col-span-2"><span className={libelleChamp}>Quoi</span><input className={champ} value={x.libelle} onChange={(e) => majInvest(x.id, "libelle", e.target.value)} /></label>
+            <Nombre label="Montant HT" valeur={x.montant} onChange={(n) => majInvest(x.id, "montant", n)} pas={500} />
+            <label><span className={libelleChamp}>Achat</span><input type="month" className={champ} value={x.date} onChange={(e) => majInvest(x.id, "date", e.target.value)} /></label>
+            <Nombre label="Amorti sur (ans)" valeur={x.dureeAmortissement} onChange={(n) => majInvest(x.id, "dureeAmortissement", n)} pas={1} />
+            <label><span className={libelleChamp}>Payé</span>
+              <select className={champ} value={x.financement} onChange={(e) => majInvest(x.id, "financement", e.target.value)}>
+                <option value="comptant">Comptant</option><option value="emprunt">Par emprunt</option>
+              </select>
+            </label>
+            {x.financement === "emprunt" ? (
+              <>
+                <Nombre label="Taux (%)" valeur={x.tauxEmprunt} onChange={(n) => majInvest(x.id, "tauxEmprunt", n)} pas={0.1} />
+                <Nombre label="Durée (ans)" valeur={x.dureeEmprunt} onChange={(n) => majInvest(x.id, "dureeEmprunt", n)} pas={1} />
+                <p className="sm:col-span-7 text-xs text-slate-500">Mensualité ≈ {euros(mensualite(x.montant, x.tauxEmprunt, x.dureeEmprunt))}</p>
+              </>
+            ) : <span className="sm:col-span-2" />}
+            <button type="button" className="text-xs text-red-600 underline justify-self-end" onClick={() => maj("investissements", h.investissements.filter((y) => y.id !== x.id))}>Retirer</button>
+          </div>
+        ))}
+      </section>
+
+      {/* Résultats */}
+      <section className={carte}>
+        <h2 className="font-semibold text-blue-900">Ce que ça donne (EARL à l&apos;impôt sur le revenu, comme aujourd&apos;hui)</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-xs text-slate-500"><th className="text-left py-1">Exercice</th>{ex.map((e) => <th key={e.annee} className="text-right px-2">{e.libelle}</th>)}</tr></thead>
+            <tbody>
+              <LigneTableau libelle="Chiffre d'affaires HT" valeurs={col((e) => e.ca)} />
+              <LigneTableau libelle="Achats et charges externes" valeurs={col((e) => -e.depenses)} />
+              <LigneTableau libelle="Salariés actuels" valeurs={col((e) => -e.personnelActuel)} />
+              <LigneTableau libelle="Nouveaux salariés" valeurs={col((e) => -e.nouveauxSalaries)} />
+              <LigneTableau libelle="Occasionnels en moins" valeurs={col((e) => e.economieOccasionnels)} />
+              <LigneTableau libelle="Aide à l'apprentissage" valeurs={col((e) => e.aides)} />
+              <LigneTableau libelle="Amortissements" valeurs={col((e) => -e.amortissements)} />
+              <LigneTableau libelle="Intérêts d'emprunts" valeurs={col((e) => -e.interets)} />
+              <LigneTableau libelle="Ta rémunération" valeurs={col(() => -h.remunerationExploitant)} />
+              <LigneTableau libelle="Tes cotisations MSA ≈" valeurs={col((e) => -e.ir.msa)} aide="Barème 2026, calculées sur le revenu de l'exercice (appelées en réalité l'année suivante)." />
+              <LigneTableau libelle="Résultat comptable" valeurs={col((e) => e.ir.resultatComptable)} gras rouge={(n) => n < 0} />
+              <LigneTableau libelle="Revenu retenu (impôt et MSA)" valeurs={col((e) => e.ir.revenuMsa)} aide="Résultat + ta rémunération + réintégrations − épargne de précaution." />
+              <LigneTableau libelle="Impôt sur le revenu du foyer ≈" valeurs={col((e) => e.ir.impotFoyer)} />
+              <LigneTableau libelle="Argent dégagé (résultat + amortissements)" valeurs={col((e) => e.ir.caf)} gras />
+              <LigneTableau libelle="Capital d'emprunts remboursé" valeurs={col((e) => -e.capitalRembourse)} />
+              <LigneTableau libelle="Renouvellement courant" valeurs={col((e) => -e.renouvellementCourant)} />
+              <LigneTableau libelle="Investissements payés comptant" valeurs={col((e) => -e.investissementsComptant)} />
+              <LigneTableau libelle="Retraits en plus de ta rémunération" valeurs={col((e) => -e.retraitsPersonnels)} />
+              <LigneTableau libelle="Reste de l'exercice" valeurs={col((e) => e.ir.disponible)} gras rouge={(n) => n < 0} />
+              <LigneTableau libelle="Trésorerie en fin d'exercice ≈" valeurs={col((e) => e.ir.tresorerieFin)} gras rouge={(n) => n < h.tresorerieMinimum} />
+            </tbody>
+          </table>
+        </div>
+        <p className="text-sm">
+          <b>Capacité à investir comptant sur la période</b> sans passer sous {euros(h.tresorerieMinimum)} de trésorerie : <b className="text-blue-900">{euros(p.capaciteInvestissement)}</b>.
+          {" "}À emprunter plutôt : chaque tranche de 10 000 € sur 7 ans à 4 % coûte ≈ {euros(mensualite(10_000, 4, 7) * 12)} par an.
+        </p>
+        {p.alertes.length > 0 && (
+          <ul className="text-sm text-amber-900 bg-amber-50 rounded-lg p-3 list-disc pl-5 space-y-1">{p.alertes.map((a) => <li key={a}>{a}</li>)}</ul>
+        )}
+      </section>
+
+      {/* Comparaison IS */}
+      <section className={carte}>
+        <h2 className="font-semibold text-blue-900">Et si l&apos;EARL passait à l&apos;impôt sur les sociétés ?</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-xs text-slate-500"><th className="text-left py-1">Exercice</th>{ex.map((e) => <th key={e.annee} className="text-right px-2" colSpan={2}>{e.libelle}</th>)}</tr>
+              <tr className="text-xs text-slate-400"><th />{ex.map((e) => [<th key={`${e.annee}a`} className="text-right px-2">IR</th>, <th key={`${e.annee}b`} className="text-right px-2">IS</th>])}</tr></thead>
+            <tbody>
+              {([
+                ["Ta MSA ≈", (r: any) => r.msa],
+                ["Impôt sur les sociétés", (r: any) => r.impot],
+                ["Impôt sur le revenu du foyer ≈", (r: any) => r.impotFoyer],
+                ["Total impôts et cotisations", (r: any) => r.totalPrelevements],
+                ["Trésorerie en fin d'exercice ≈", (r: any) => r.tresorerieFin],
+              ] as [string, (r: any) => number][]).map(([lib, f], k) => (
+                <tr key={lib} className={k === 3 ? "font-semibold border-t" : ""}>
+                  <td className="py-1 pr-3 text-slate-700">{lib}</td>
+                  {ex.map((e) => [<td key={`${e.annee}a`} className="py-1 px-2 text-right tabular-nums">{euros(f(e.ir))}</td>, <td key={`${e.annee}b`} className="py-1 px-2 text-right tabular-nums">{euros(f(e.is))}</td>])}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-sm">
+          Sur trois ans : <b>{euros(p.comparaison.ir)}</b> d&apos;impôts et cotisations à l&apos;IR, <b>{euros(p.comparaison.is)}</b> à l&apos;IS —
+          {p.comparaison.ecart > 0 ? <> l&apos;IS ferait payer <b className="text-green-800">{euros(p.comparaison.ecart)} de moins</b>.</> : <> l&apos;IR reste plus favorable de <b>{euros(-p.comparaison.ecart)}</b>.</>}
+        </p>
+        <p className="text-xs text-slate-500">
+          À l&apos;IS : seule ta rémunération paie la MSA et l&apos;impôt sur le revenu ; le bénéfice laissé dans le club paie 15 % (25 % au-delà de 42 500 €).
+          Sortir ce bénéfice plus tard en dividendes coûterait en plus (prélèvements et MSA sur la part au-delà de 10 % du capital et des comptes courants) — non compté ici.
+          L&apos;épargne de précaution n&apos;est pas reprise dans la colonne IS. Le passage à l&apos;IS est un choix lourd, difficile à annuler : c&apos;est une base de discussion avec le cabinet, pas une décision.
+        </p>
+      </section>
+
+      <div className="flex items-center gap-3">
+        <button type="button" disabled={busy} onClick={enregistrer} className="text-sm font-semibold text-white bg-blue-600 px-4 py-2 rounded-lg disabled:opacity-50">Enregistrer les hypothèses</button>
+        <button type="button" onClick={() => setH(HYPOTHESES_DEFAUT)} className="text-sm text-slate-600 underline">Revenir aux valeurs du bilan</button>
+        {message && <span className="text-sm text-slate-600">{message}</span>}
+      </div>
+    </div>
+  );
+}

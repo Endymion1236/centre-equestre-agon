@@ -1,0 +1,117 @@
+/**
+ * tests/unit/projet-trois-ans.test.ts — projet à trois ans (embauches, investissements, impôt) (30/11/2026).
+ *   npx tsx tests/unit/projet-trois-ans.test.ts
+ */
+import assert from "node:assert/strict";
+import {
+  capitalExistantSurExercice, capitalRestantDebut, coefficientReductionGenerale, coutSalarie, EMPRUNTS_30_06_2026, HYPOTHESES_DEFAUT,
+  impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
+} from "../../src/lib/projet-trois-ans";
+
+let passes = 0;
+function test(nom: string, fn: () => void) {
+  try { fn(); passes++; console.log(`  ✅ ${nom}`); }
+  catch (e: any) { console.error(`  ❌ ${nom}\n     ${e.message}`); process.exitCode = 1; }
+}
+const proche = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b} (± ${tol})`);
+
+test("exercice clos au 30 juin : juillet → juin", () => {
+  assert.deepEqual([moisDeLExercice(2027)[0], moisDeLExercice(2027)[11]], ["2026-07", "2027-06"]);
+});
+
+test("réduction générale : maximale au SMIC, nulle à 3 SMIC", () => {
+  proche(coefficientReductionGenerale(SMIC_MENSUEL), 0.3981, 0.0001);
+  assert.equal(coefficientReductionGenerale(3 * SMIC_MENSUEL), 0);
+  assert.ok(coefficientReductionGenerale(1.5 * SMIC_MENSUEL) < coefficientReductionGenerale(1.2 * SMIC_MENSUEL));
+});
+
+test("coût d'un salarié : au SMIC ≈ 23 000 €/an, plus cher au-dessus", () => {
+  const smic = coutSalarie(1_440);
+  assert.ok(smic.auSmic);
+  proche(smic.coutAnnuel, 23_300, 600);
+  assert.ok(coutSalarie(2_000).tauxCharges > smic.tauxCharges);
+  proche(coutSalarie(720, 0.5).coutAnnuel, smic.coutAnnuel / 2, 50); // mi-temps au SMIC : la moitié
+});
+
+test("emprunts existants : capital au 30/06/2026 et remboursements décroissants", () => {
+  proche(capitalRestantDebut(EMPRUNTS_30_06_2026, 2027), 79_977, 1);
+  const k = [2027, 2028, 2029].map((a) => capitalExistantSurExercice(EMPRUNTS_30_06_2026, a));
+  proche(k[0], 19_447, 2_000); // tableau du cabinet : 19 447 € à moins d'un an
+  assert.ok(k[0] > k[1] && k[1] > k[2]);
+});
+
+test("nouvel emprunt : mensualité constante, capital remboursé en entier", () => {
+  proche(mensualite(10_000, 0, 1), 833.33, 0.01);
+  proche(mensualite(30_000, 4, 7), 410, 1);
+  const total = [2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034].reduce((s, a) => s + nouvelEmpruntSurExercice(30_000, 4, 7, "2027-01", a).capital, 0);
+  proche(total, 30_000, 5);
+});
+
+test("impôt sur le revenu : barème, parts, décote", () => {
+  assert.equal(impotSurLeRevenu(10_000, 1), 0);
+  proche(impotSurLeRevenu(38_223, 1.5), 2_841, 5);
+  assert.ok(impotSurLeRevenu(60_000, 2) < impotSurLeRevenu(60_000, 1.5));
+});
+
+test("impôt sur les sociétés : 15 % puis 25 %", () => {
+  assert.equal(impotSurLesSocietes(-5), 0);
+  assert.equal(impotSurLesSocietes(40_000), 6_000);
+  assert.equal(impotSurLesSocietes(52_500), 6_375 + 2_500);
+});
+
+test("hypothèses relues : bornées, listes nettoyées", () => {
+  const h = lireHypotheses({ caBase: "abc", croissanceCa: 500, embauches: [{ netMensuel: 1600, debut: "2027-13" }], investissements: [{ montant: 5000, financement: "credit" }] });
+  assert.equal(h.caBase, HYPOTHESES_DEFAUT.caBase);
+  assert.equal(h.croissanceCa, 100);
+  assert.equal(h.embauches[0].debut, "2027-07");
+  assert.equal(h.investissements[0].financement, "comptant");
+  assert.deepEqual(lireHypotheses(null).embauches, []);
+});
+
+test("projet de base : retrouve le résultat 2026 recalé (amortissements et intérêts du nouvel exercice)", () => {
+  const p = projeter(HYPOTHESES_DEFAUT);
+  // 2026 : 60 428 € de résultat + 5 272 € de MSA − 4 917 € de cession + 2 410 € (rémunération 26 410 → 24 000)
+  // + 5 830 € d'amortissements en moins + 696 € d'intérêts en moins.
+  proche(p.exercices[0].resultatAvantExploitant, 69_719, 5);
+  assert.ok(p.exercices[1].aides === 0 && p.exercices[0].aides === 16_580);
+});
+
+test("deux embauches : coût compté à partir du mois d'arrivée, occasionnels déduits", () => {
+  const h = lireHypotheses({ ...HYPOTHESES_DEFAUT, embauches: [{ poste: "Moniteur", netMensuel: 1_440, quotite: 1, debut: "2027-01", economieOccasionnels: 12_000 }] });
+  const p = projeter(h);
+  proche(p.exercices[0].nouveauxSalaries, coutSalarie(1_440).coutMensuel * 6, 1);
+  proche(p.exercices[0].economieOccasionnels, 6_000, 1);
+  assert.ok(p.exercices[0].ir.resultatComptable < projeter(HYPOTHESES_DEFAUT).exercices[0].ir.resultatComptable);
+});
+
+test("investissement : amorti à partir du mois d'achat ; comptant = sortie de trésorerie, emprunt = mensualités", () => {
+  const base = projeter(HYPOTHESES_DEFAUT);
+  const comptant = projeter(lireHypotheses({ ...HYPOTHESES_DEFAUT, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "comptant" }] }));
+  assert.equal(comptant.exercices[0].amortissements - base.exercices[0].amortissements, 2_400); // 6 mois sur 60
+  assert.equal(comptant.exercices[0].investissementsComptant, 24_000);
+  const credit = projeter(lireHypotheses({ ...HYPOTHESES_DEFAUT, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "emprunt", tauxEmprunt: 4, dureeEmprunt: 5 }] }));
+  assert.equal(credit.exercices[0].investissementsComptant, 0);
+  assert.ok(credit.exercices[0].interets > base.exercices[0].interets);
+  assert.ok(credit.exercices[0].ir.tresorerieFin > comptant.exercices[0].ir.tresorerieFin);
+});
+
+test("épargne de précaution : moins de MSA et d'impôt, même trésorerie hors MSA", () => {
+  const sans = projeter(HYPOTHESES_DEFAUT), avec = projeter({ ...HYPOTHESES_DEFAUT, epargnePrecaution: [30_000, 0, 0] });
+  assert.ok(avec.exercices[0].ir.msa < sans.exercices[0].ir.msa);
+  assert.ok(avec.exercices[0].ir.impotFoyer < sans.exercices[0].ir.impotFoyer);
+  assert.ok(avec.alertes.some((a) => a.includes("Épargne de précaution")));
+});
+
+test("alertes : trésorerie sous le minimum", () => {
+  const p = projeter({ ...HYPOTHESES_DEFAUT, tresorerieDebut: 0, tresorerieMinimum: 50_000, retraitsPersonnels: 60_000 });
+  assert.ok(p.alertes.some((a) => a.includes("sous le minimum")));
+  assert.equal(p.capaciteInvestissement, 0);
+});
+
+test("comparaison des régimes : totaux sur la période", () => {
+  const p = projeter(HYPOTHESES_DEFAUT);
+  assert.equal(p.comparaison.ir, p.exercices.reduce((s, e) => s + e.ir.totalPrelevements, 0));
+  assert.equal(p.comparaison.ecart, p.comparaison.ir - p.comparaison.is);
+});
+
+console.log(`\n✅ ${passes} tests passés`);
