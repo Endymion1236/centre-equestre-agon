@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { authFetch } from "@/lib/auth-fetch";
 import {
-  coutSalarie, HYPOTHESES_DEFAUT, mensualite, projeter,
+  coutSalarie, detailEmprunts, HYPOTHESES_DEFAUT, mensualite, projeter,
   POSTES_DEPENSES_2026,
   type Embauche, type HypothesesProjet, type Investissement, type PosteDepense,
 } from "@/lib/projet-trois-ans";
@@ -73,6 +73,59 @@ function PostesDepenses({ postes, hausseGenerale, onChange }: { postes: PosteDep
         ))}
       </div>
       <p className="text-sm font-semibold text-right">Total : {euros(total)}</p>
+    </section>
+  );
+}
+
+/** Emprunts prêt par prêt : capital remboursé par exercice, capital restant (tableau du cabinet au 30/06/2026). */
+function BlocEmprunts({ h, interets }: { h: HypothesesProjet; interets: number[] }) {
+  const d = detailEmprunts(h);
+  const fin = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
+  return (
+    <section className={carte}>
+      <div>
+        <h2 className="font-semibold text-blue-900">Emprunts</h2>
+        <p className="text-xs text-slate-500">
+          Capital remboursé chaque exercice, prêt par prêt (tableau des emprunts du bilan 2026 ; ≈ : remboursement réparti mois par mois jusqu&apos;à la dernière échéance).
+          Les nouveaux emprunts viennent des investissements « payés par emprunt ».
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="text-xs text-slate-500">
+            <th className="text-left py-1 pr-2">Prêt</th><th className="text-right px-2">Fin</th><th className="text-right px-2">Restant au 30/06/2026</th>
+            {h.annees.map((a) => <th key={a} className="text-right px-2">Remboursé {a - 1}-{a}</th>)}
+            <th className="text-right px-2">Restant au 30/06/{h.annees[h.annees.length - 1]}</th>
+          </tr></thead>
+          <tbody>
+            {d.lignes.map((l) => (
+              <tr key={l.nom} className={`border-t ${l.capitalFin === 0 && !l.nouveau ? "text-slate-400" : ""}`}>
+                <td className="py-1 pr-2">{l.nom}</td>
+                <td className="px-2 text-right">{fin(l.fin)}</td>
+                <td className="px-2 text-right tabular-nums">{l.nouveau ? "—" : euros(l.capitalDebut)}</td>
+                {l.parExercice.map((v, i) => <td key={i} className="px-2 text-right tabular-nums">{v ? euros(v) : "—"}</td>)}
+                <td className="px-2 text-right tabular-nums font-semibold">{l.capitalFin ? euros(l.capitalFin) : "soldé"}</td>
+              </tr>
+            ))}
+            <tr className="border-t font-semibold">
+              <td className="py-1 pr-2" colSpan={2}>Total</td>
+              <td className="px-2 text-right tabular-nums">{euros(d.capitalDebut)}</td>
+              {d.totalParExercice.map((v, i) => <td key={i} className="px-2 text-right tabular-nums">{euros(v)}</td>)}
+              <td className="px-2 text-right tabular-nums">{euros(d.capitalFin)}</td>
+            </tr>
+            <tr className="text-slate-600">
+              <td className="py-1 pr-2" colSpan={3}>Intérêts (dans le résultat)</td>
+              {interets.map((v, i) => <td key={i} className="px-2 text-right tabular-nums">{euros(v)}</td>)}
+              <td />
+            </tr>
+            <tr className="text-slate-600">
+              <td className="py-1 pr-2" colSpan={3}>Total à payer à la banque (capital + intérêts)</td>
+              {d.totalParExercice.map((v, i) => <td key={i} className="px-2 text-right tabular-nums">{euros(v + (interets[i] ?? 0))}</td>)}
+              <td />
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -294,6 +347,8 @@ export default function ProjetTroisAnsPage() {
           </div>
         ))}
       </section>
+
+      <BlocEmprunts h={{ ...h, investissements: [...h.investissements, ...achats] }} interets={ex.map((e) => e.interets)} />
 
       {/* Résultats */}
       <section className={carte}>

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { dureeParCompte, immobilisationsDesDepenses } from "../../src/lib/projet-immobilisations";
 import {
   capitalExistantSurExercice, capitalRestantDebut, coefficientReductionGenerale, coutSalarie, EMPRUNTS_30_06_2026, HYPOTHESES_DEFAUT,
-  impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, POSTES_DEPENSES_2026, depensesDeLExercice, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
+  impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, POSTES_DEPENSES_2026, depensesDeLExercice, detailEmprunts, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
 } from "../../src/lib/projet-trois-ans";
 
 let passes = 0;
@@ -180,6 +180,17 @@ test("achats déjà faits : amortis, payés comptant, et ils entament l'investis
   // Poney : 9 mois sur 36 → 650 € ; imprimante : 10 mois sur 60 → 167 € ; budget courant réduit de 3 600 € → 360 € d'amortissement en moins.
   assert.equal(avec.exercices[0].amortissements - sans.exercices[0].amortissements, 650 + 167 - 360);
   assert.equal(lireHypotheses({ investissements: achats }).investissements.length, 0); // jamais enregistrés
+});
+
+test("emprunts prêt par prêt : totaux égaux à ceux du projet, nouvel emprunt ajouté", () => {
+  const h = lireHypotheses({ ...HYPOTHESES_DEFAUT, investissements: [{ libelle: "Van", montant: 20_000, date: "2027-01", dureeAmortissement: 5, financement: "emprunt", tauxEmprunt: 4, dureeEmprunt: 5 }] });
+  const d = detailEmprunts(h), p = projeter(h);
+  d.totalParExercice.forEach((t, i) => proche(t, p.exercices[i].capitalRembourse, 3)); // arrondis prêt par prêt
+  proche(d.capitalDebut, 79_977, 1);
+  const van = d.lignes.find((l) => l.nom.startsWith("Van"))!;
+  assert.equal(van.fin, "2031-12");
+  assert.ok(van.capitalFin > 0 && van.capitalFin < 20_000);
+  assert.equal(d.lignes.find((l) => l.nom.startsWith("2113548"))!.capitalFin, 0); // fini en octobre 2026
 });
 
 console.log(`\n✅ ${passes} tests passés`);

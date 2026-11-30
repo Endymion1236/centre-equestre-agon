@@ -504,3 +504,31 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
 }
 
 export type ProjetCalcule = ReturnType<typeof projeter>;
+
+/**
+ * Emprunts prêt par prêt sur les exercices du projet (bloc « Emprunts » de
+ * l'écran, 30/11/2026 : « où sont les remboursements d'emprunts ? ») :
+ * capital remboursé chaque exercice, capital restant à la fin du dernier,
+ * et les nouveaux emprunts des investissements.
+ */
+export function detailEmprunts(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPRUNTS_30_06_2026) {
+  const existants = emprunts.map((e) => {
+    const parExercice = h.annees.map((a) => capitalExistantSurExercice([e], a));
+    const rembourse = parExercice.reduce((s, x) => s + x, 0);
+    return { nom: e.nom, fin: e.fin, capitalDebut: Math.round(e.capitalRestant), parExercice, capitalFin: Math.max(0, Math.round(e.capitalRestant - rembourse)), nouveau: false };
+  });
+  const nouveaux = h.investissements.filter((x) => x.financement === "emprunt" && x.montant > 0).map((x) => {
+    const parExercice = h.annees.map((a) => nouvelEmpruntSurExercice(x.montant, x.tauxEmprunt, x.dureeEmprunt, x.date, a).capital);
+    const [y, m] = x.date.split("-").map(Number);
+    const finMois = y * 12 + (m - 1) + Math.round(x.dureeEmprunt * 12) - 1;
+    const fin = `${Math.floor(finMois / 12)}-${String((finMois % 12) + 1).padStart(2, "0")}`;
+    return { nom: `${x.libelle} (nouveau)`, fin, capitalDebut: Math.round(x.montant), parExercice, capitalFin: Math.max(0, Math.round(x.montant - parExercice.reduce((s, v) => s + v, 0))), nouveau: true };
+  });
+  const lignes = [...existants, ...nouveaux];
+  return {
+    lignes,
+    totalParExercice: h.annees.map((_, i) => lignes.reduce((s, l) => s + l.parExercice[i], 0)),
+    capitalDebut: lignes.reduce((s, l) => s + (l.nouveau ? 0 : l.capitalDebut), 0),
+    capitalFin: lignes.reduce((s, l) => s + l.capitalFin, 0),
+  };
+}
