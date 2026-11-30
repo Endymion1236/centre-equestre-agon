@@ -95,12 +95,14 @@ export default function ProjetTroisAnsPage() {
           <Nombre label="Évolution du CA par an (%)" valeur={h.croissanceCa} onChange={(n) => maj("croissanceCa", n)} pas={0.5} />
           <Nombre label="Achats et charges externes 2026-2027" valeur={h.depensesBase} onChange={(n) => maj("depensesBase", n)} pas={1000} aide="Hors personnel. Bilan 2026 : 118 461 €." />
           <Nombre label="Hausse des charges par an (%)" valeur={h.hausseCharges} onChange={(n) => maj("hausseCharges", n)} pas={0.5} />
-          <Nombre label="Salariés actuels (coût total)" valeur={h.personnelActuel} onChange={(n) => maj("personnelActuel", n)} pas={1000} aide="Salaires et charges, bilan 2026 : 76 515 €." />
+          <Nombre label="Occasionnels et extras (coût par an)" valeur={h.personnelActuel} onChange={(n) => maj("personnelActuel", n)} pas={1000} aide="Les salariés en poste sont listés plus bas. 2026 : 20 192 € bruts d'occasionnels." />
           <Nombre label="Aide à l'apprentissage par an" valeur={h.aideMontant} onChange={(n) => maj("aideMontant", n)} pas={100} />
           <Nombre label="Aide perçue jusqu'à l'exercice clos en" valeur={h.aideJusquA} onChange={(n) => maj("aideJusquA", n)} pas={1} />
-          <Nombre label="Ta rémunération annuelle" valeur={h.remunerationExploitant} onChange={(n) => maj("remunerationExploitant", n)} pas={1000} aide="24 000 € en 2026." />
-          <Nombre label="Renouvellement courant (poneys, matériel)" valeur={h.renouvellementCourant} onChange={(n) => maj("renouvellementCourant", n)} pas={1000} aide="Achats habituels de l'année. 2026 : 19 802 €." />
-          <Nombre label="Retraits du compte courant, en plus" valeur={h.retraitsPersonnels} onChange={(n) => maj("retraitsPersonnels", n)} pas={1000} aide="2026 : 17 033 € retirés." />
+          <Nombre label="Pour vivre, par an, après impôt" valeur={h.revenuPourVivre} onChange={(n) => maj("revenuPourVivre", n)} pas={1000} aide="3 000 €/mois = 36 000 €. Tes retraits sont calculés pour te laisser ce montant une fois l'impôt payé. 0 = retraits saisis à la main." />
+          <Nombre label="Ta rémunération comptée en charges" valeur={h.remunerationExploitant} onChange={(n) => maj("remunerationExploitant", n)} pas={1000} aide="24 000 € en 2026 (le reste passe par le compte courant)." />
+          {h.revenuPourVivre === 0 && <Nombre label="Retraits du compte courant, en plus" valeur={h.retraitsPersonnels} onChange={(n) => maj("retraitsPersonnels", n)} pas={1000} aide="2026 : 17 033 € retirés." />}
+          <Nombre label="Investissement courant par an (poneys, matériel)" valeur={h.renouvellementCourant} onChange={(n) => maj("renouvellementCourant", n)} pas={500} aide="Payé comptant chaque année. 2026 : 19 802 €." />
+          <Nombre label="Amorti sur (ans)" valeur={h.dureeRenouvellement} onChange={(n) => maj("dureeRenouvellement", n)} pas={1} />
           <Nombre label="Trésorerie au 30/06/2026" valeur={h.tresorerieDebut} onChange={(n) => maj("tresorerieDebut", n)} pas={1000} />
           <Nombre label="Trésorerie minimum à garder" valeur={h.tresorerieMinimum} onChange={(n) => maj("tresorerieMinimum", n)} pas={1000} aide="Coussin de sécurité (creux de l'hiver)." />
           <Nombre label="Parts fiscales du foyer" valeur={h.partsFiscales} onChange={(n) => maj("partsFiscales", n)} pas={0.25} aide="1,5 aujourd'hui ; 2 avec le 3e enfant." />
@@ -111,7 +113,7 @@ export default function ProjetTroisAnsPage() {
             <div key={e.annee} className="rounded-lg bg-slate-50 p-2 space-y-2">
               <p className="text-xs font-bold text-slate-600">Exercice {e.libelle}</p>
               <Nombre label="Amortissements existants" valeur={h.amortissementsExistants[i]} onChange={(n) => majTrois("amortissementsExistants", i, n)} pas={500}
-                aide={i === 0 ? "Tableau du cabinet : 23 375 €." : "À reprendre du tableau du cabinet."} />
+                aide={i === 0 ? "Tableau du cabinet : 23 375 €." : "Recalculé sur la liste des immobilisations du bilan (biens déjà achetés)."} />
               <Nombre label="Épargne de précaution déduite" valeur={h.epargnePrecaution[i]} onChange={(n) => majTrois("epargnePrecaution", i, n)} pas={1000} aide="2026 : 46 387 €." />
             </div>
           ))}
@@ -121,13 +123,16 @@ export default function ProjetTroisAnsPage() {
       {/* Embauches */}
       <section className={carte}>
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-blue-900">Embauches</h2>
+          <div>
+            <h2 className="font-semibold text-blue-900">Salariés (en poste et à venir)</h2>
+            <p className="text-xs text-slate-500">Arrivée avant juillet 2026 = déjà en poste, compté toute l&apos;année. Pour passer un temps partiel à temps plein, change son « Temps » et son net.</p>
+          </div>
           <button type="button" className="text-xs font-semibold text-white bg-blue-500 px-3 py-1.5 rounded-lg"
             onClick={() => maj("embauches", [...h.embauches, { id: `e${Date.now()}`, poste: "Salarié temps plein", netMensuel: 1_450, quotite: 1, debut: "2027-07", economieOccasionnels: 0 }])}>
-            + Ajouter une embauche
+            + Ajouter un salarié
           </button>
         </div>
-        {!h.embauches.length && <p className="text-sm text-slate-500">Aucune embauche prévue. Ajoute les 2 temps pleins pour voir leur effet.</p>}
+        {!h.embauches.length && <p className="text-sm text-slate-500">Aucun salarié listé.</p>}
         {h.embauches.map((e) => {
           const c = coutSalarie(e.netMensuel, e.quotite);
           return (
@@ -188,8 +193,8 @@ export default function ProjetTroisAnsPage() {
             <tbody>
               <LigneTableau libelle="Chiffre d'affaires HT" valeurs={col((e) => e.ca)} />
               <LigneTableau libelle="Achats et charges externes" valeurs={col((e) => -e.depenses)} />
-              <LigneTableau libelle="Salariés actuels" valeurs={col((e) => -e.personnelActuel)} />
-              <LigneTableau libelle="Nouveaux salariés" valeurs={col((e) => -e.nouveauxSalaries)} />
+              <LigneTableau libelle="Salariés (listés plus haut)" valeurs={col((e) => -e.nouveauxSalaries)} />
+              <LigneTableau libelle="Occasionnels et extras" valeurs={col((e) => -e.personnelActuel)} />
               <LigneTableau libelle="Occasionnels en moins" valeurs={col((e) => e.economieOccasionnels)} />
               <LigneTableau libelle="Aide à l'apprentissage" valeurs={col((e) => e.aides)} />
               <LigneTableau libelle="Amortissements" valeurs={col((e) => -e.amortissements)} />
@@ -201,11 +206,12 @@ export default function ProjetTroisAnsPage() {
               <LigneTableau libelle="Impôt sur le revenu du foyer ≈" valeurs={col((e) => e.ir.impotFoyer)} />
               <LigneTableau libelle="Argent dégagé (résultat + amortissements)" valeurs={col((e) => e.ir.caf)} gras />
               <LigneTableau libelle="Capital d'emprunts remboursé" valeurs={col((e) => -e.capitalRembourse)} />
-              <LigneTableau libelle="Renouvellement courant" valeurs={col((e) => -e.renouvellementCourant)} />
+              <LigneTableau libelle="Investissement courant" valeurs={col((e) => -e.renouvellementCourant)} />
               <LigneTableau libelle="Investissements payés comptant" valeurs={col((e) => -e.investissementsComptant)} />
-              <LigneTableau libelle="Retraits en plus de ta rémunération" valeurs={col((e) => -e.retraitsPersonnels)} />
+              <LigneTableau libelle="Tes retraits en plus (pour vivre + ton impôt)" valeurs={col((e) => -e.retraitsPersonnels)} />
               <LigneTableau libelle="Reste de l'exercice" valeurs={col((e) => e.ir.disponible)} gras rouge={(n) => n < 0} />
               <LigneTableau libelle="Trésorerie en fin d'exercice ≈" valeurs={col((e) => e.ir.tresorerieFin)} gras rouge={(n) => n < h.tresorerieMinimum} />
+              <LigneTableau libelle="Ce qui te reste pour vivre (après impôt)" valeurs={col((e) => e.ir.resteExploitant)} />
             </tbody>
           </table>
         </div>
@@ -227,13 +233,14 @@ export default function ProjetTroisAnsPage() {
               <tr className="text-xs text-slate-400"><th />{ex.map((e) => [<th key={`${e.annee}a`} className="text-right px-2">IR</th>, <th key={`${e.annee}b`} className="text-right px-2">IS</th>])}</tr></thead>
             <tbody>
               {([
+                ["Ta rémunération", (r: any) => r.remuneration],
                 ["Ta MSA ≈", (r: any) => r.msa],
                 ["Impôt sur les sociétés", (r: any) => r.impot],
                 ["Impôt sur le revenu du foyer ≈", (r: any) => r.impotFoyer],
                 ["Total impôts et cotisations", (r: any) => r.totalPrelevements],
                 ["Trésorerie en fin d'exercice ≈", (r: any) => r.tresorerieFin],
               ] as [string, (r: any) => number][]).map(([lib, f], k) => (
-                <tr key={lib} className={k === 3 ? "font-semibold border-t" : ""}>
+                <tr key={lib} className={k === 4 ? "font-semibold border-t" : ""}>
                   <td className="py-1 pr-3 text-slate-700">{lib}</td>
                   {ex.map((e) => [<td key={`${e.annee}a`} className="py-1 px-2 text-right tabular-nums">{euros(f(e.ir))}</td>, <td key={`${e.annee}b`} className="py-1 px-2 text-right tabular-nums">{euros(f(e.is))}</td>])}
                 </tr>
@@ -246,7 +253,7 @@ export default function ProjetTroisAnsPage() {
           {p.comparaison.ecart > 0 ? <> l&apos;IS ferait payer <b className="text-green-800">{euros(p.comparaison.ecart)} de moins</b>.</> : <> l&apos;IR reste plus favorable de <b>{euros(-p.comparaison.ecart)}</b>.</>}
         </p>
         <p className="text-xs text-slate-500">
-          À l&apos;IS : seule ta rémunération paie la MSA et l&apos;impôt sur le revenu ; le bénéfice laissé dans le club paie 15 % (25 % au-delà de 42 500 €).
+          À l&apos;IS : tu te verses une rémunération qui te laisse le même revenu pour vivre après impôt ; seule elle paie la MSA et l&apos;impôt sur le revenu ; le bénéfice laissé dans le club paie 15 % (25 % au-delà de 42 500 €).
           Sortir ce bénéfice plus tard en dividendes coûterait en plus (prélèvements et MSA sur la part au-delà de 10 % du capital et des comptes courants) — non compté ici.
           L&apos;épargne de précaution n&apos;est pas reprise dans la colonne IS. Le passage à l&apos;IS est un choix lourd, difficile à annuler : c&apos;est une base de discussion avec le cabinet, pas une décision.
         </p>
@@ -254,7 +261,7 @@ export default function ProjetTroisAnsPage() {
 
       <div className="flex items-center gap-3">
         <button type="button" disabled={busy} onClick={enregistrer} className="text-sm font-semibold text-white bg-blue-600 px-4 py-2 rounded-lg disabled:opacity-50">Enregistrer les hypothèses</button>
-        <button type="button" onClick={() => setH(HYPOTHESES_DEFAUT)} className="text-sm text-slate-600 underline">Revenir aux valeurs du bilan</button>
+        <button type="button" onClick={() => setH(HYPOTHESES_DEFAUT)} className="text-sm text-slate-600 underline">Revenir aux valeurs de départ</button>
         {message && <span className="text-sm text-slate-600">{message}</span>}
       </div>
     </div>

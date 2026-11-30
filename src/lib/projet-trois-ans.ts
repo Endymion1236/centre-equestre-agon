@@ -184,12 +184,19 @@ export interface HypothesesProjet {
   tresorerieDebut: number;
   tresorerieMinimum: number;
   /**
-   * Renouvellement courant (poneys, matériel) payé chaque exercice, hors
-   * investissements listés ; son amortissement est supposé compris dans les
-   * amortissements existants (bilan 2026 : 19 802 € d'acquisitions).
+   * Investissement courant (poneys, matériel) payé chaque exercice, hors
+   * investissements listés ; amorti sur `dureeRenouvellement` ans à partir du
+   * milieu de l'exercice (bilan 2026 : 19 802 € d'acquisitions).
    */
   renouvellementCourant: number;
-  /** Retraits du compte courant d'associé en plus de la rémunération (bilan 2026 : 17 033 €). */
+  dureeRenouvellement: number;
+  /**
+   * Ce que Nicolas veut pour vivre, par an, après impôt sur le revenu. Les
+   * retraits se calculent alors : ce revenu + l'impôt du foyer − la
+   * rémunération déjà comptée. 0 = retraits saisis à la main ci-dessous.
+   */
+  revenuPourVivre: number;
+  /** Retraits du compte courant d'associé en plus de la rémunération (bilan 2026 : 17 033 €), si revenuPourVivre = 0. */
   retraitsPersonnels: number;
   embauches: Embauche[];
   investissements: Investissement[];
@@ -201,23 +208,33 @@ export const HYPOTHESES_DEFAUT: HypothesesProjet = {
   croissanceCa: 0,
   depensesBase: 23_084 + 92_135 + 3_242,
   hausseCharges: 2,
-  personnelActuel: 76_515,
-  aideMontant: 16_580,
-  aideJusquA: 2027,
+  // Occasionnels et extras ; les salariés en poste sont dans `embauches`
+  // (arrivés avant juillet 2026). Plus d'apprenti depuis l'automne 2026.
+  personnelActuel: 22_000,
+  aideMontant: 0,
+  aideJusquA: 2026,
   remunerationExploitant: 24_000,
   autresProduits: 779,
   autresCharges: 278,
   reintegrationsNettes: 182,
-  amortissementsExistants: [23_375, 23_375, 23_375],
+  // 2026-2027 : tableau du cabinet ; ensuite, recalculés sur la liste des
+  // immobilisations du bilan (132 biens, linéaire au prorata : 28 446 € pour
+  // 2025-2026 contre 29 205 € au bilan).
+  amortissementsExistants: [23_375, 17_286, 8_027],
   interetsExistantsPremier: 3_097,
   epargnePrecaution: [0, 0, 0],
   partsFiscales: 2,
   autresRevenusFoyer: 0,
   tresorerieDebut: 68_096,
   tresorerieMinimum: 20_000,
-  renouvellementCourant: 19_802,
+  renouvellementCourant: 7_000,
+  dureeRenouvellement: 5,
+  revenuPourVivre: 36_000,
   retraitsPersonnels: 0,
-  embauches: [],
+  embauches: [
+    { id: "monitrice", poste: "Monitrice (en poste)", netMensuel: 1_800, quotite: 1, debut: "2020-01", economieOccasionnels: 0 },
+    { id: "salarie-25h", poste: "Salariée 25 h (en poste)", netMensuel: 1_030, quotite: 0.71, debut: "2020-01", economieOccasionnels: 0 },
+  ],
   investissements: [],
 };
 
@@ -229,7 +246,7 @@ const trois = (v: unknown, defaut: number[]) => [0, 1, 2].map((i) => nombre(Arra
 /** Hypothèses relues (document Firestore ou formulaire) : bornées, complétées par défaut. */
 export function lireHypotheses(v: any): HypothesesProjet {
   const d = HYPOTHESES_DEFAUT;
-  if (!v || typeof v !== "object") return { ...d, embauches: [], investissements: [] };
+  if (!v || typeof v !== "object") return { ...d, embauches: d.embauches.map((e) => ({ ...e })), investissements: [] };
   return {
     annees: d.annees,
     caBase: nombre(v.caBase, d.caBase, 0), croissanceCa: nombre(v.croissanceCa, d.croissanceCa, -50, 100),
@@ -244,10 +261,12 @@ export function lireHypotheses(v: any): HypothesesProjet {
     epargnePrecaution: trois(v.epargnePrecaution, d.epargnePrecaution),
     partsFiscales: nombre(v.partsFiscales, d.partsFiscales, 1, 10), autresRevenusFoyer: nombre(v.autresRevenusFoyer, d.autresRevenusFoyer, 0),
     tresorerieDebut: nombre(v.tresorerieDebut, d.tresorerieDebut), tresorerieMinimum: nombre(v.tresorerieMinimum, d.tresorerieMinimum, 0),
-    renouvellementCourant: nombre(v.renouvellementCourant, d.renouvellementCourant, 0), retraitsPersonnels: nombre(v.retraitsPersonnels, d.retraitsPersonnels, 0),
-    embauches: (Array.isArray(v.embauches) ? v.embauches : []).slice(0, 10).map((e: any, i: number) => ({
+    renouvellementCourant: nombre(v.renouvellementCourant, d.renouvellementCourant, 0),
+    dureeRenouvellement: nombre(v.dureeRenouvellement, d.dureeRenouvellement, 1, 30), revenuPourVivre: nombre(v.revenuPourVivre, d.revenuPourVivre, 0, 1e6), retraitsPersonnels: nombre(v.retraitsPersonnels, d.retraitsPersonnels, 0),
+    embauches: (Array.isArray(v.embauches) ? v.embauches : d.embauches).slice(0, 10).map((e: any, i: number) => ({
       id: texte(e?.id, 40) || `e${i + 1}`, poste: texte(e?.poste) || "Salarié",
       netMensuel: nombre(e?.netMensuel, 1_450, 0, 20_000), quotite: nombre(e?.quotite, 1, 0.1, 1),
+      // Arrivée avant juillet 2026 : salarié déjà en poste.
       debut: mois(e?.debut, "2027-07"), economieOccasionnels: nombre(e?.economieOccasionnels, 0, 0, 1e6),
     })),
     investissements: (Array.isArray(v.investissements) ? v.investissements : []).slice(0, 20).map((x: any, i: number) => ({
@@ -273,7 +292,10 @@ export interface RegimeFiscal {
   caf: number;
   disponible: number;
   tresorerieFin: number;
+  /** Ce qui reste à Nicolas pour vivre, après son impôt. */
   resteExploitant: number;
+  /** Rémunération comptée en charges (à l'IS : celle qui lui laisse de quoi vivre). */
+  remuneration: number;
 }
 
 export interface ExerciceProjete {
@@ -312,12 +334,20 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     let nouveauxSalaries = 0, economieOccasionnels = 0;
     for (const e of h.embauches) {
       const n = moisPris(e.debut, annee);
-      nouveauxSalaries += coutSalarie(e.netMensuel, e.quotite).coutMensuel * n;
+      nouveauxSalaries += coutSalarie(e.netMensuel, e.quotite).coutMensuel * n * facteur;
       economieOccasionnels += (e.economieOccasionnels * facteur * n) / 12;
     }
     const aides = annee <= h.aideJusquA ? h.aideMontant : 0;
 
-    let amortissements = h.amortissementsExistants[i] ?? 0, interets = 0, capital = capitalExistantSurExercice(emprunts, annee);
+    // Investissement courant : acheté au fil de chaque exercice (moitié
+    // d'annuité la première année), amorti sur sa durée.
+    let amortRenouvellement = 0;
+    for (let j = 0; j <= i; j++) {
+      const montant = h.renouvellementCourant * Math.pow(1 + h.hausseCharges / 100, j);
+      const age = i - j, duree = Math.max(1, h.dureeRenouvellement);
+      amortRenouvellement += (montant / duree) * (age === 0 ? 0.5 : age < duree ? 1 : age === duree ? 0.5 : 0);
+    }
+    let amortissements = (h.amortissementsExistants[i] ?? 0) + Math.round(amortRenouvellement), interets = 0, capital = capitalExistantSurExercice(emprunts, annee);
     const encours = capitalRestantDebut(emprunts, annee), encoursFin = Math.max(0, encours - capital);
     interets += encours0 > 0 ? Math.round(h.interetsExistantsPremier * ((encours + encoursFin) / 2) / ((encours0 + Math.max(0, encours0 - capitalExistantSurExercice(emprunts, h.annees[0]))) / 2)) : 0;
     let investissementsComptant = 0, nouveauxEmprunts = 0;
@@ -339,7 +369,7 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     nouveauxSalaries = Math.round(nouveauxSalaries); economieOccasionnels = Math.round(economieOccasionnels);
     const resultatAvantExploitant = ca + h.autresProduits - depenses - personnelActuel - nouveauxSalaries + economieOccasionnels + aides - amortissements - interets - h.autresCharges - h.remunerationExploitant;
     const renouvellementCourant = Math.round(h.renouvellementCourant * facteur);
-    const sortiesHorsResultat = capital + investissementsComptant + renouvellementCourant + h.retraitsPersonnels;
+    const sortiesHorsResultat = capital + investissementsComptant + renouvellementCourant;
 
     // EARL à l'impôt sur le revenu : la MSA (charge de l'exercice) dépend du
     // revenu, qui dépend de la MSA — quelques passes suffisent à se stabiliser.
@@ -354,25 +384,36 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     const resultatIr = resultatAvantExploitant - msaIr;
     const impotFoyerIr = impotSurLeRevenu(Math.max(0, revenuIr) + h.autresRevenusFoyer, h.partsFiscales);
     const cafIr = resultatIr + amortissements;
-    const dispoIr = cafIr - sortiesHorsResultat;
+    // Retraits : de quoi vivre + l'impôt du foyer, moins la rémunération déjà en charges.
+    const retraitsIr = h.revenuPourVivre > 0 ? Math.max(0, h.revenuPourVivre + impotFoyerIr - h.remunerationExploitant) : h.retraitsPersonnels;
+    const dispoIr = cafIr - sortiesHorsResultat - retraitsIr;
     tresoIr += dispoIr;
 
-    // Pour comparaison : EARL à l'impôt sur les sociétés. Seule la
-    // rémunération de l'exploitant est soumise à la MSA ; pas de dividende.
-    const msaIs = cotisationsMsa(assietteMsa(h.remunerationExploitant)).total;
-    const avantIs = resultatAvantExploitant - msaIs + h.reintegrationsNettes;
+    // Pour comparaison : EARL à l'impôt sur les sociétés. Nicolas se verse
+    // une rémunération (charge du club) assez haute pour vivre après son
+    // impôt ; seule elle paie la MSA ; pas de dividende.
+    let remIs = h.revenuPourVivre > 0 ? h.revenuPourVivre : h.remunerationExploitant + h.retraitsPersonnels;
+    if (h.revenuPourVivre > 0) for (let k = 0; k < 30; k++) {
+      const suivante = h.revenuPourVivre + impotSurLeRevenu(Math.round(remIs * 0.9) + h.autresRevenusFoyer, h.partsFiscales);
+      if (Math.abs(suivante - remIs) < 1) { remIs = suivante; break; }
+      remIs = suivante;
+    }
+    remIs = Math.round(remIs);
+    const msaIs = cotisationsMsa(assietteMsa(remIs)).total;
+    const avantExploitantIs = resultatAvantExploitant + h.remunerationExploitant - remIs;
+    const avantIs = avantExploitantIs - msaIs + h.reintegrationsNettes;
     const is = impotSurLesSocietes(avantIs);
-    const resultatIs = resultatAvantExploitant - msaIs - is;
-    const impotFoyerIs = impotSurLeRevenu(Math.round(h.remunerationExploitant * 0.9) + h.autresRevenusFoyer, h.partsFiscales);
+    const resultatIs = avantExploitantIs - msaIs - is;
+    const impotFoyerIs = impotSurLeRevenu(Math.round(remIs * 0.9) + h.autresRevenusFoyer, h.partsFiscales);
     const cafIs = resultatIs + amortissements;
     const dispoIs = cafIs - sortiesHorsResultat;
     tresoIs += dispoIs;
 
     exercices.push({
       annee, libelle: `${annee - 1}-${annee}`, ca, depenses, personnelActuel, nouveauxSalaries, economieOccasionnels, aides,
-      amortissements, interets, capitalRembourse: capital, investissementsComptant, renouvellementCourant, retraitsPersonnels: h.retraitsPersonnels, nouveauxEmprunts, resultatAvantExploitant,
-      ir: { msa: msaIr, impot: 0, impotFoyer: impotFoyerIr, resultatComptable: resultatIr, revenuMsa: revenuIr, totalPrelevements: msaIr + impotFoyerIr, caf: cafIr, disponible: dispoIr, tresorerieFin: Math.round(tresoIr), resteExploitant: h.remunerationExploitant - impotFoyerIr },
-      is: { msa: msaIs, impot: is, impotFoyer: impotFoyerIs, resultatComptable: resultatIs, revenuMsa: h.remunerationExploitant, totalPrelevements: msaIs + is + impotFoyerIs, caf: cafIs, disponible: dispoIs, tresorerieFin: Math.round(tresoIs), resteExploitant: h.remunerationExploitant - impotFoyerIs },
+      amortissements, interets, capitalRembourse: capital, investissementsComptant, renouvellementCourant, retraitsPersonnels: retraitsIr, nouveauxEmprunts, resultatAvantExploitant,
+      ir: { msa: msaIr, impot: 0, impotFoyer: impotFoyerIr, resultatComptable: resultatIr, revenuMsa: revenuIr, totalPrelevements: msaIr + impotFoyerIr, caf: cafIr, disponible: dispoIr, tresorerieFin: Math.round(tresoIr), resteExploitant: h.remunerationExploitant + retraitsIr - impotFoyerIr, remuneration: h.remunerationExploitant },
+      is: { msa: msaIs, impot: is, impotFoyer: impotFoyerIs, resultatComptable: resultatIs, revenuMsa: h.remunerationExploitant, totalPrelevements: msaIs + is + impotFoyerIs, caf: cafIs, disponible: dispoIs, tresorerieFin: Math.round(tresoIs), resteExploitant: remIs - impotFoyerIs, remuneration: remIs },
     });
   });
 

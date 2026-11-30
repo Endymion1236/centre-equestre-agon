@@ -14,6 +14,9 @@ function test(nom: string, fn: () => void) {
   catch (e: any) { console.error(`  ❌ ${nom}\n     ${e.message}`); process.exitCode = 1; }
 }
 const proche = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b} (± ${tol})`);
+// Le bilan 2026 tel quel : personnel en un bloc, aide à l'apprentissage, sans
+// investissement courant ni retraits — pour vérifier le recalage du calcul.
+const BILAN = lireHypotheses({ ...HYPOTHESES_DEFAUT, personnelActuel: 76_515, aideMontant: 16_580, aideJusquA: 2027, embauches: [], renouvellementCourant: 0, revenuPourVivre: 0, amortissementsExistants: [23_375, 23_375, 23_375] });
 
 test("exercice clos au 30 juin : juillet → juin", () => {
   assert.deepEqual([moisDeLExercice(2027)[0], moisDeLExercice(2027)[11]], ["2026-07", "2027-06"]);
@@ -65,11 +68,12 @@ test("hypothèses relues : bornées, listes nettoyées", () => {
   assert.equal(h.croissanceCa, 100);
   assert.equal(h.embauches[0].debut, "2027-07");
   assert.equal(h.investissements[0].financement, "comptant");
-  assert.deepEqual(lireHypotheses(null).embauches, []);
+  assert.equal(lireHypotheses(null).embauches.length, 2); // salariés en poste par défaut
+  assert.deepEqual(lireHypotheses({ embauches: [] }).embauches, []);
 });
 
 test("projet de base : retrouve le résultat 2026 recalé (amortissements et intérêts du nouvel exercice)", () => {
-  const p = projeter(HYPOTHESES_DEFAUT);
+  const p = projeter(BILAN);
   // 2026 : 60 428 € de résultat + 5 272 € de MSA − 4 917 € de cession + 2 410 € (rémunération 26 410 → 24 000)
   // + 5 830 € d'amortissements en moins + 696 € d'intérêts en moins.
   proche(p.exercices[0].resultatAvantExploitant, 69_719, 5);
@@ -77,19 +81,19 @@ test("projet de base : retrouve le résultat 2026 recalé (amortissements et int
 });
 
 test("deux embauches : coût compté à partir du mois d'arrivée, occasionnels déduits", () => {
-  const h = lireHypotheses({ ...HYPOTHESES_DEFAUT, embauches: [{ poste: "Moniteur", netMensuel: 1_440, quotite: 1, debut: "2027-01", economieOccasionnels: 12_000 }] });
+  const h = lireHypotheses({ ...BILAN, embauches: [{ poste: "Moniteur", netMensuel: 1_440, quotite: 1, debut: "2027-01", economieOccasionnels: 12_000 }] });
   const p = projeter(h);
   proche(p.exercices[0].nouveauxSalaries, coutSalarie(1_440).coutMensuel * 6, 1);
   proche(p.exercices[0].economieOccasionnels, 6_000, 1);
-  assert.ok(p.exercices[0].ir.resultatComptable < projeter(HYPOTHESES_DEFAUT).exercices[0].ir.resultatComptable);
+  assert.ok(p.exercices[0].ir.resultatComptable < projeter(BILAN).exercices[0].ir.resultatComptable);
 });
 
 test("investissement : amorti à partir du mois d'achat ; comptant = sortie de trésorerie, emprunt = mensualités", () => {
-  const base = projeter(HYPOTHESES_DEFAUT);
-  const comptant = projeter(lireHypotheses({ ...HYPOTHESES_DEFAUT, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "comptant" }] }));
+  const base = projeter(BILAN);
+  const comptant = projeter(lireHypotheses({ ...BILAN, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "comptant" }] }));
   assert.equal(comptant.exercices[0].amortissements - base.exercices[0].amortissements, 2_400); // 6 mois sur 60
   assert.equal(comptant.exercices[0].investissementsComptant, 24_000);
-  const credit = projeter(lireHypotheses({ ...HYPOTHESES_DEFAUT, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "emprunt", tauxEmprunt: 4, dureeEmprunt: 5 }] }));
+  const credit = projeter(lireHypotheses({ ...BILAN, investissements: [{ libelle: "Tracteur", montant: 24_000, date: "2027-01", dureeAmortissement: 5, financement: "emprunt", tauxEmprunt: 4, dureeEmprunt: 5 }] }));
   assert.equal(credit.exercices[0].investissementsComptant, 0);
   assert.ok(credit.exercices[0].interets > base.exercices[0].interets);
   assert.ok(credit.exercices[0].ir.tresorerieFin > comptant.exercices[0].ir.tresorerieFin);
@@ -103,7 +107,7 @@ test("épargne de précaution : moins de MSA et d'impôt, même trésorerie hors
 });
 
 test("alertes : trésorerie sous le minimum", () => {
-  const p = projeter({ ...HYPOTHESES_DEFAUT, tresorerieDebut: 0, tresorerieMinimum: 50_000, retraitsPersonnels: 60_000 });
+  const p = projeter({ ...BILAN, tresorerieDebut: 0, tresorerieMinimum: 50_000, retraitsPersonnels: 60_000 });
   assert.ok(p.alertes.some((a) => a.includes("sous le minimum")));
   assert.equal(p.capaciteInvestissement, 0);
 });
@@ -112,6 +116,27 @@ test("comparaison des régimes : totaux sur la période", () => {
   const p = projeter(HYPOTHESES_DEFAUT);
   assert.equal(p.comparaison.ir, p.exercices.reduce((s, e) => s + e.ir.totalPrelevements, 0));
   assert.equal(p.comparaison.ecart, p.comparaison.ir - p.comparaison.is);
+});
+
+test("revenu pour vivre : retraits = revenu + impôt du foyer − rémunération ; à l'IS, rémunération qui laisse ce revenu", () => {
+  const p = projeter(HYPOTHESES_DEFAUT);
+  const e = p.exercices[0];
+  assert.equal(e.retraitsPersonnels, 36_000 + e.ir.impotFoyer - 24_000);
+  proche(e.ir.resteExploitant, 36_000, 1);
+  proche(e.is.resteExploitant, 36_000, 2);
+  assert.ok(e.is.remuneration >= 36_000);
+});
+
+test("investissement courant : amorti sur sa durée, moitié la première année", () => {
+  const sans = projeter({ ...BILAN, renouvellementCourant: 0 }), avec = projeter({ ...BILAN, renouvellementCourant: 10_000, dureeRenouvellement: 5, hausseCharges: 0 });
+  assert.equal(avec.exercices[0].amortissements - sans.exercices[0].amortissements, 1_000);
+  assert.equal(avec.exercices[1].amortissements - sans.exercices[1].amortissements, 3_000);
+  assert.equal(avec.exercices[0].renouvellementCourant, 10_000);
+});
+
+test("salariés en poste (arrivés avant juillet 2026) : année pleine dès le premier exercice", () => {
+  const p = projeter({ ...HYPOTHESES_DEFAUT, hausseCharges: 0 });
+  assert.equal(p.exercices[0].nouveauxSalaries, (coutSalarie(1_800).coutMensuel + coutSalarie(1_030, 0.71).coutMensuel) * 12);
 });
 
 console.log(`\n✅ ${passes} tests passés`);
