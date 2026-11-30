@@ -87,9 +87,20 @@ test("complément de novembre et mise de côté mensuelle", () => {
 test("paramètres saisis : nettoyés, triés, sans doublon ; défauts = les deux bilans", () => {
   const p = lireParametresMsa({ option: "x", exercices: [{ annee: 2026, resultatFiscal: "84610", epargnePrecaution: 46387 }, { annee: 2024, resultatFiscal: 1 }, { annee: 2026, resultatFiscal: 5 }, { annee: "abc", resultatFiscal: 2 }], prelevements: { "2027": 10734, x: 3 } });
   assert.equal(p.option, "annuelle");
-  assert.deepEqual(p.exercices.map(e => [e.annee, e.resultatFiscal, e.epargnePrecaution]), [[2024, 1, 0], [2026, 84610, 46387]]);
+  // 2025, bilan définitif connu, complète l'enregistrement ; 2024 saisi n'est pas remplacé.
+  assert.deepEqual(p.exercices.map(e => [e.annee, e.resultatFiscal, e.epargnePrecaution]), [[2024, 1, 0], [2025, 35394, 0], [2026, 84610, 46387]]);
   assert.deepEqual(p.prelevements, { "2027": 10734 });
-  assert.equal(PARAMETRES_MSA_DEFAUT.exercices[0].resultatFiscal, 35_394);
+  assert.deepEqual(PARAMETRES_MSA_DEFAUT.exercices.map((e) => e.resultatFiscal), [34_989, 35_394, 84_610]);
+  assert.equal(PARAMETRES_MSA_DEFAUT.option, "triennale");
+  assert.deepEqual(lireParametresMsa({}).exercices, []);
+});
+
+test("MSA 2027 en triennale : moyenne 2024-2026, moins chère que l'annuelle", () => {
+  const t = assietteDeLAnnee(PARAMETRES_MSA_DEFAUT.exercices, 2027, "triennale")!;
+  const a = assietteDeLAnnee(PARAMETRES_MSA_DEFAUT.exercices, 2027, "annuelle")!;
+  assert.deepEqual(t.annees, [2026, 2025, 2024]);
+  assert.equal(a.assiette, 28_285);
+  assert.ok(cotisationsMsa(t.assiette).total < cotisationsMsa(a.assiette).total);
 });
 
 console.log(`\n✅ ${passes} tests passés`);

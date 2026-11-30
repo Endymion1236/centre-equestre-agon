@@ -12,10 +12,15 @@ export interface ParametresMsa {
   prelevements: Record<string, number>;
 }
 
-/** Les deux bilans lus le 29/11/2026 (liasse fiscale, imprimé 2151, lignes XB et XP). */
+/**
+ * Les bilans lus (liasse fiscale, imprimé 2151, lignes XB et XP) : 2025 et
+ * 2026 le 29/11/2026, 2024 le 30/11/2026. Option triennale : demandée par le
+ * cabinet le 30/11/2026 (cotisations sur la moyenne des trois dernières années).
+ */
 export const PARAMETRES_MSA_DEFAUT: ParametresMsa = {
-  option: "annuelle",
+  option: "triennale",
   exercices: [
+    { annee: 2024, resultatFiscal: 34_989, epargnePrecaution: 0, definitif: true, source: "Bilan au 30/06/2024" },
     { annee: 2025, resultatFiscal: 35_394, epargnePrecaution: 0, definitif: true, source: "Bilan au 30/06/2025, signé le 02/12/2025" },
     { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 46_387, definitif: false, source: "Bilan au 30/06/2026, version du 23/11/2026" },
   ],
@@ -34,6 +39,11 @@ export function lireParametresMsa(v: unknown): ParametresMsa {
     if (exercices.some((y) => y.annee === annee)) continue;
     exercices.push({ annee, resultatFiscal: resultat, epargnePrecaution: Math.max(0, nombre(x.epargnePrecaution) ?? 0),
       definitif: x.definitif === true, source: typeof x.source === "string" ? x.source.slice(0, 160) : "" });
+  }
+  // Un enregistrement antérieur à la lecture d'un bilan définitif le reçoit
+  // (le bilan 2024, lu après coup) ; une année déjà saisie n'est jamais remplacée.
+  if (exercices.length) for (const e of PARAMETRES_MSA_DEFAUT.exercices) {
+    if (e.definitif && !exercices.some((y) => y.annee === e.annee)) exercices.push({ ...e });
   }
   exercices.sort((a, b) => a.annee - b.annee);
   const prelevements: Record<string, number> = {};
