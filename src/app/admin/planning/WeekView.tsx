@@ -5,6 +5,8 @@ import { fmtDate, fmtDateFR, fmtMonthFR, typeColors, compareCreneaux, statutPaie
 import type { Creneau } from "./types";
 import { dateSaisieComplete } from "@/lib/date-saisie";
 import { nomActuelInscrit } from "./enroll-panel-utils";
+import BandeauVacances, { PastillesZones } from "./BandeauVacances";
+import { zonesEnVacances } from "@/lib/vacances-scolaires";
 
 interface Props {
   loading: boolean;
@@ -301,6 +303,8 @@ export default function WeekView({
         </div>
       </div>
 
+      <BandeauVacances jours={weekDates.map((d) => fmtDate(d))} />
+
       {loading ? (
         <WeekSkeleton />
       ) : (
@@ -319,6 +323,7 @@ export default function WeekView({
               >
                 <div className="text-[10px] font-bold uppercase tracking-[0.08em]">{date.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</div>
                 <div className="mt-0.5 font-display text-lg font-bold">{date.getDate()}</div>
+                <PastillesZones zones={zonesEnVacances(fmtDate(date))} />
               </button>
             ))}
 
