@@ -5,14 +5,18 @@
  *
  * Par mois : `depensesTTC` = charges suivies (hors personnel, immobilisation,
  * avance FFE, exclues, retraite/PER) et `tvaDeductible` = la TVA déductible
- * justifiée sur les autres biens et services (lib/bilan-justificatifs). Le
+ * justifiée sur les autres biens et services (lib/bilan-justificatifs) ;
+ * `parPoste` = les mêmes charges, HT (TVA justifiée retirée), rangées dans
+ * les postes du projet à trois ans d'après leur compte (lib/cockpit-exercice). Le
  * chiffre d'affaires et la masse salariale viennent de /api/admin/resultat.
  * Lecture seule. Auth admin.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { chargerLignesMois } from "@/lib/lignes-mois";
-import { deductibleParNature } from "@/lib/bilan-justificatifs";
+import { deductibleParNature, tvaJustifiee } from "@/lib/bilan-justificatifs";
+import { ventilerDepense } from "@/lib/plan-comptable-achats";
+import { posteDuCompte } from "@/lib/cockpit-exercice";
 import { messageErreur } from "@/lib/message-erreur";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +47,15 @@ export async function GET(req: NextRequest) {
       const { lignes } = await chargerLignesMois(m);
       const charges = lignes.filter((l) => l.suivie !== false && !l.rapprochementExclu && !l.depensePersonnelle && !l.immobilisation && !l.avanceFfe && l.poste !== PER);
       const depensesTTC = Math.round(charges.reduce((s, l) => s + (Number(l.montant) || 0), 0) * 100) / 100;
-      return { mois: m, depensesTTC, tvaDeductible: deductibleParNature(charges).autresBiensServices };
+      const parPoste: Record<string, number> = {};
+      for (const l of charges) {
+        const ht = (Number(l.montant) || 0) - (tvaJustifiee(l) ?? 0);
+        const v = ventilerDepense(l as any);
+        const id = v.compte ? posteDuCompte(v.compte) : "autres";
+        if (!id) continue;
+        parPoste[id] = Math.round(((parPoste[id] || 0) + ht) * 100) / 100;
+      }
+      return { mois: m, depensesTTC, tvaDeductible: deductibleParNature(charges).autresBiensServices, parPoste };
     }));
     return NextResponse.json({ mois: resultats }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {

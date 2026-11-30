@@ -4,22 +4,14 @@
  * et report dans la prévision MSA. Calcul : lib/estimation-exercice (pur, testé).
  */
 import { useEffect, useMemo, useState } from "react";
-import { authFetch } from "@/lib/auth-fetch";
 import { BILAN_2025_2026, ETES_PRECEDENTS, FORFAITS_ANNUELS, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2024_2025, REFERENCE_MENSUELLE_2025_2026, estimerExercice, type MoisApplication } from "@/lib/estimation-exercice";
 import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
+import { chargerDonneesExercice, moisParis, moisPrecedent } from "./donnees-exercice";
 import type { ParametresMsa } from "@/lib/prevision-msa-donnees";
 
 const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const nomMois = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
 
-/** Mois en cours en heure de Paris (AAAA-MM). */
-function moisParis(d = new Date()): string {
-  return d.toLocaleString("sv-SE", { timeZone: "Europe/Paris" }).slice(0, 7);
-}
-function moisPrecedent(m: string): string {
-  const [y, mm] = m.split("-").map(Number);
-  return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, "0")}`;
-}
 
 type Chiffres = { ca: number; depenses: number; personnel: number; solde: number };
 type LigneComparee = { cle: string; titre: React.ReactNode; ca: number; depenses: number; personnel: number; solde: number; statut: "realise" | "partiel" | "estime"; n1?: Chiffres; n2?: Chiffres };
@@ -130,27 +122,9 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
   const [aides, setAides] = useState("0");
 
   useEffect(() => {
-    const debut = `${anneeFin - 1}-07`;
-    const debutDepenses = DEBUT_DEPENSES_APPLICATION > debut ? DEBUT_DEPENSES_APPLICATION : debut;
-    Promise.all([
-      authFetch("/api/admin/resultat").then((r) => r.json()),
-      dernierMoisClos >= debutDepenses ? authFetch(`/api/admin/estimation-exercice?de=${debutDepenses}&a=${dernierMoisClos}`).then((r) => r.json()) : Promise.resolve({ mois: [] }),
-      authFetch("/api/admin/comptabilite/celeris?resume=1").then((r) => r.json()).catch(() => ({ resumes: [] })),
-    ]).then(([res, dep, cel]) => {
-      if (res.error) throw new Error(res.error);
-      if (dep.error) throw new Error(dep.error);
-      const celeris = new Map<string, number>((cel.resumes || []).map((x: any) => [x.mois, Number(x.encaisse) || 0]));
-      const depenses = new Map<string, { depensesTTC: number; tvaDeductible: number }>((dep.mois || []).map((x: any) => [x.mois, x]));
-      setDonnees((res.mois || []).map((x: any) => ({
-        mois: x.mois,
-        // Mois tenus dans Céleris : le CA repris à la main, sinon l'historique importé.
-        encaisseTTC: Number(x.ca || 0) + (Number(x.caExterne || 0) || celeris.get(x.mois) || 0),
-        tvaCollectee: Number(x.tvaCollectee || 0),
-        depensesTTC: depenses.get(x.mois)?.depensesTTC ?? 0,
-        tvaDeductible: depenses.get(x.mois)?.tvaDeductible ?? 0,
-        masse: Number(x.masse || 0),
-      })));
-      setEncaisseN1([...celeris.entries()].map(([mois, encaisseTTC]) => ({ mois, encaisseTTC })));
+    chargerDonneesExercice(anneeFin, dernierMoisClos).then((d) => {
+      setDonnees(d.donnees);
+      setEncaisseN1(d.encaisseN1);
     }).catch((e) => setErreur(e.message || String(e)));
   }, [anneeFin, dernierMoisClos]);
 

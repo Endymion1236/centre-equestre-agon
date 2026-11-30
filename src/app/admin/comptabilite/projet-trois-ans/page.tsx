@@ -13,6 +13,12 @@ import {
   type Embauche, type HypothesesProjet, type Investissement, type PosteDepense,
 } from "@/lib/projet-trois-ans";
 
+import { cockpitExercice } from "@/lib/cockpit-exercice";
+import { BILAN_2025_2026, PREVISIONS_2026_2027, REFERENCE_MENSUELLE_2024_2025, REFERENCE_MENSUELLE_2025_2026, estimerExercice } from "@/lib/estimation-exercice";
+import { DEBUT_DEPENSES_APPLICATION } from "@/lib/estimation-exercice-dates";
+import { chargerDonneesExercice, exerciceEnCours, type DonneesExercice } from "../prevision-msa/donnees-exercice";
+import { CockpitAnnee } from "./Cockpit";
+
 const endpoint = "/api/admin/projet-trois-ans";
 const euros = (n: number) => Math.round(n).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const carte = "rounded-xl border border-blue-500/10 bg-white p-4 space-y-3";
@@ -79,6 +85,10 @@ export default function ProjetTroisAnsPage() {
   const [detailDepenses, setDetailDepenses] = useState(false);
   /** Immobilisations déjà payées, lues dans Dépenses (jamais enregistrées avec le projet). */
   const [achats, setAchats] = useState<Investissement[]>([]);
+  /** Chiffres réels de l'exercice en cours (mêmes sources que le point trimestriel). */
+  const enCours = useMemo(() => exerciceEnCours(), []);
+  const [reel, setReel] = useState<DonneesExercice | null>(null);
+  const [erreurReel, setErreurReel] = useState("");
 
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -90,6 +100,11 @@ export default function ProjetTroisAnsPage() {
       if (d.achats === null) setMessage("Les achats déjà faits n'ont pas pu être lus dans Dépenses.");
     }).catch((e) => setMessage(`Lecture impossible : ${e.message}`));
   }, [user, isAdmin]);
+
+  useEffect(() => {
+    if (!user || !isAdmin) return;
+    chargerDonneesExercice(enCours.anneeFin, enCours.dernierMoisClos).then(setReel).catch((e) => setErreurReel(e.message || String(e)));
+  }, [user, isAdmin, enCours]);
 
   const enregistrer = async () => {
     setBusy(true); setMessage("");
@@ -110,7 +125,35 @@ export default function ProjetTroisAnsPage() {
   const majInvest = (id: string, champ: keyof Investissement, v: unknown) =>
     setH((x) => ({ ...x, investissements: x.investissements.map((e) => (e.id === id ? { ...e, [champ]: v } : e)) }));
 
-  const p = useMemo(() => projeter({ ...h, investissements: [...h.investissements, ...achats] }), [h, achats]);
+  // Cockpit : seulement quand l'exercice en cours est le premier du projet.
+  const cockpitActif = !!reel && enCours.anneeFin === h.annees[0];
+  const estimation = useMemo(() => cockpitActif ? estimerExercice({
+    exercice: enCours.exercice, dernierMoisClos: enCours.dernierMoisClos, donnees: reel!.donnees, encaisseN1: reel!.encaisseN1,
+    reference: BILAN_2025_2026, depensesDepuis: DEBUT_DEPENSES_APPLICATION, aidesEmploi: 0,
+    referenceMensuelle: REFERENCE_MENSUELLE_2025_2026, referenceMensuelleN2: REFERENCE_MENSUELLE_2024_2025,
+    previsions: enCours.exercice === "2026-2027" ? PREVISIONS_2026_2027 : undefined,
+  }) : null, [cockpitActif, reel, enCours]);
+  const cockpit = useMemo(() => cockpitActif ? cockpitExercice({
+    anneeFin: enCours.anneeFin, dernierMoisClos: enCours.dernierMoisClos, depensesDepuis: DEBUT_DEPENSES_APPLICATION,
+    postes: h.postesDepenses, reels: reel!.parPoste,
+  }) : null, [cockpitActif, reel, enCours, h.postesDepenses]);
+  const chiffresCockpit = useMemo(() => {
+    if (!cockpit || !estimation || !reel) return null;
+    const ecoules = cockpit.moisEcoules;
+    const moisMasse = reel.parPoste.filter((x) => x.mois <= enCours.dernierMoisClos && x.mois >= `${enCours.anneeFin - 1}-07` && x.masse > 0);
+    // Prévu à date sur les seuls mois où la masse salariale est saisie : salariés listés + occasionnels.
+    const masseADate = moisMasse.reduce((s, m) => s + h.embauches.filter((e) => e.debut <= m.mois).reduce((t, e) => t + coutSalarie(e.netMensuel, e.quotite).coutMensuel, 0) + h.personnelActuel / 12, 0);
+    return {
+      exercice: enCours.exercice, dernierMoisClos: enCours.dernierMoisClos, caRealise: estimation.caRealise, caAnnuel: estimation.caAnnuel, caPrevu: h.caBase,
+      tendance: estimation.tendance, masseADate, masseReelle: moisMasse.reduce((s, m) => s + m.masse, 0), moisMasse: moisMasse.length, ecoules,
+    };
+  }, [cockpit, estimation, reel, enCours, h.embauches, h.personnelActuel, h.caBase]);
+  const alimente = h.alimenterAnneeEnCours && !!cockpit && !!estimation;
+  const p = useMemo(() => projeter({
+    ...h,
+    ...(alimente ? { caBase: estimation!.caAnnuel, postesDepenses: cockpit!.postesAlimentes } : {}),
+    investissements: [...h.investissements, ...achats],
+  }), [h, achats, alimente, estimation, cockpit]);
   const achatsExercice = achats.filter((a) => a.date >= "2026-07" && a.date <= "2027-06").reduce((s, a) => s + a.montant, 0);
   const ex = p.exercices;
   const col = (f: (e: (typeof ex)[number]) => number) => ex.map(f);
@@ -125,6 +168,18 @@ export default function ProjetTroisAnsPage() {
           à partir du bilan 2025-2026 et du tableau des emprunts du cabinet. Tous les montants sont des estimations (≈) à valider avec le cabinet.
         </p>
       </div>
+
+      {erreurReel && <p className="text-sm text-red-700">Chiffres réels de l&apos;année illisibles : {erreurReel}</p>}
+      {!reel && !erreurReel && <p className="text-sm text-slate-500">Lecture des chiffres réels de l&apos;année…</p>}
+      {cockpit && chiffresCockpit && (
+        <CockpitAnnee cockpit={cockpit} chiffres={chiffresCockpit} alimente={h.alimenterAnneeEnCours} onAlimente={(v) => maj("alimenterAnneeEnCours", v)} />
+      )}
+      {alimente && (
+        <p className="text-xs text-blue-800 bg-blue-50 rounded-lg p-2">
+          {enCours.exercice} part du réel : chiffre d&apos;affaires estimé {euros(estimation!.caAnnuel)} (au lieu de {euros(h.caBase)} saisis) et dépenses estimées poste par poste.
+          Les montants saisis plus bas servent de budget ; les exercices suivants partent de l&apos;estimation de cette année.
+        </p>
+      )}
 
       {/* Hypothèses générales */}
       <section className={carte}>

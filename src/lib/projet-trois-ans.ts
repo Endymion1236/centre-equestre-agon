@@ -236,6 +236,8 @@ export interface HypothesesProjet {
   retraitsPersonnels: number;
   embauches: Embauche[];
   investissements: Investissement[];
+  /** Cockpit : le premier exercice part du réel de l'année en cours (lib/cockpit-exercice). */
+  alimenterAnneeEnCours: boolean;
 }
 
 export const HYPOTHESES_DEFAUT: HypothesesProjet = {
@@ -272,6 +274,7 @@ export const HYPOTHESES_DEFAUT: HypothesesProjet = {
     { id: "salarie-25h", poste: "Salariée 25 h (en poste)", netMensuel: 1_030, quotite: 0.71, debut: "2020-01", economieOccasionnels: 0 },
   ],
   investissements: [],
+  alimenterAnneeEnCours: true,
 };
 
 const nombre = (v: unknown, defaut: number, min = -1e8, max = 1e8) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : defaut; };
@@ -329,6 +332,7 @@ export function lireHypotheses(v: any): HypothesesProjet {
       // Arrivée avant juillet 2026 : salarié déjà en poste.
       debut: mois(e?.debut, "2027-07"), economieOccasionnels: nombre(e?.economieOccasionnels, 0, 0, 1e6),
     })),
+    alimenterAnneeEnCours: v.alimenterAnneeEnCours !== false,
     investissements: (Array.isArray(v.investissements) ? v.investissements : []).filter((x: any) => x?.source !== "depenses").slice(0, 20).map((x: any, i: number) => ({
       id: texte(x?.id, 40) || `i${i + 1}`, libelle: texte(x?.libelle) || "Investissement",
       montant: nombre(x?.montant, 0, 0, 1e7), date: mois(x?.date, "2027-01"),
