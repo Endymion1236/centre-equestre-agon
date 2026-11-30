@@ -23,16 +23,18 @@ export function PastillesZones({ zones }: { zones: Zone[] }) {
   );
 }
 
+/** `jours` : les sept jours de la semaine affichée, ou un seul jour (vue jour). */
 export default function BandeauVacances({ jours }: { jours: string[] }) {
   const periodes = vacancesDeLaSemaine(jours);
+  const unJour = jours.length === 1;
   if (jours[0] > CALENDRIER_CONNU_JUSQUA) {
     return <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 font-body text-xs text-slate-500">Vacances scolaires : calendrier pas encore saisi pour cette période.</p>;
   }
   if (!periodes.length) {
-    const p = prochainesVacances(jours[6], undefined, jours[0]);
+    const p = prochainesVacances(jours[jours.length - 1], undefined, jours[0]);
     return (
       <p className="mb-3 rounded-xl bg-slate-50 px-3 py-2 font-body text-xs text-slate-600">
-        🏫 Ni la zone B ni Paris en vacances cette semaine{p ? <> · prochaines : <b>{p.libelle}</b></> : null}
+        🏫 Ni la zone B ni Paris en vacances {unJour ? "ce jour" : "cette semaine"}{p ? <> · prochaines : <b>{p.libelle}</b></> : null}
       </p>
     );
   }
@@ -41,7 +43,7 @@ export default function BandeauVacances({ jours }: { jours: string[] }) {
       <span className="font-semibold text-slate-700">🏖️ Vacances scolaires :</span>
       {periodes.map((p) => (
         <span key={`${p.nom}-${p.zones.join()}-${p.debut}`} className={`rounded-lg border px-2 py-1 ${p.zones.length > 1 ? "border-blue-200 bg-blue-50 text-blue-900" : COULEUR_ZONE[p.zones[0]]}`}>
-          <b>{p.libelle}</b>{p.joursDansLaSemaine < 7 ? ` — ${p.joursDansLaSemaine} j cette semaine` : ""}
+          <b>{p.libelle}</b>{!unJour && p.joursDansLaSemaine < 7 ? ` — ${p.joursDansLaSemaine} j cette semaine` : ""}
         </span>
       ))}
     </div>
