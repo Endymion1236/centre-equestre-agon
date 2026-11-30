@@ -184,7 +184,13 @@ export const POSTES_DEPENSES_2026: PosteDepense[] = [
 ];
 
 export interface Embauche { id: string; poste: string; netMensuel: number; quotite: number; debut: string; economieOccasionnels: number }
-export interface Investissement { id: string; libelle: string; montant: number; date: string; dureeAmortissement: number; financement: "comptant" | "emprunt"; tauxEmprunt: number; dureeEmprunt: number }
+export interface Investissement {
+  id: string; libelle: string; montant: number; date: string; dureeAmortissement: number;
+  financement: "comptant" | "emprunt"; tauxEmprunt: number; dureeEmprunt: number;
+  /** Achat déjà fait, lu dans Dépenses (lib/projet-immobilisations) : jamais enregistré avec les hypothèses. */
+  source?: "depenses";
+  compte?: string;
+}
 
 export interface HypothesesProjet {
   /** Exercices projetés : années de clôture (30 juin). */
@@ -323,7 +329,7 @@ export function lireHypotheses(v: any): HypothesesProjet {
       // Arrivée avant juillet 2026 : salarié déjà en poste.
       debut: mois(e?.debut, "2027-07"), economieOccasionnels: nombre(e?.economieOccasionnels, 0, 0, 1e6),
     })),
-    investissements: (Array.isArray(v.investissements) ? v.investissements : []).slice(0, 20).map((x: any, i: number) => ({
+    investissements: (Array.isArray(v.investissements) ? v.investissements : []).filter((x: any) => x?.source !== "depenses").slice(0, 20).map((x: any, i: number) => ({
       id: texte(x?.id, 40) || `i${i + 1}`, libelle: texte(x?.libelle) || "Investissement",
       montant: nombre(x?.montant, 0, 0, 1e7), date: mois(x?.date, "2027-01"),
       dureeAmortissement: nombre(x?.dureeAmortissement, 5, 1, 50),
@@ -396,10 +402,13 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     const aides = annee <= h.aideJusquA ? h.aideMontant : 0;
 
     // Investissement courant : acheté au fil de chaque exercice (moitié
-    // d'annuité la première année), amorti sur sa durée.
+    // d'annuité la première année), amorti sur sa durée. Les achats déjà
+    // faits (lus dans Dépenses) entament ce budget : seul le reste est prévu.
+    const budgetCourant = (j: number) => Math.max(0, h.renouvellementCourant * Math.pow(1 + h.hausseCharges / 100, j)
+      - h.investissements.filter((x) => x.source === "depenses" && moisDeLExercice(h.annees[j]).includes(x.date)).reduce((s2, x) => s2 + x.montant, 0));
     let amortRenouvellement = 0;
     for (let j = 0; j <= i; j++) {
-      const montant = h.renouvellementCourant * Math.pow(1 + h.hausseCharges / 100, j);
+      const montant = budgetCourant(j);
       const age = i - j, duree = Math.max(1, h.dureeRenouvellement);
       amortRenouvellement += (montant / duree) * (age === 0 ? 0.5 : age < duree ? 1 : age === duree ? 0.5 : 0);
     }
@@ -424,7 +433,7 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     }
     nouveauxSalaries = Math.round(nouveauxSalaries); economieOccasionnels = Math.round(economieOccasionnels);
     const resultatAvantExploitant = ca + h.autresProduits - depenses - personnelActuel - nouveauxSalaries + economieOccasionnels + aides - amortissements - interets - h.autresCharges - h.remunerationExploitant;
-    const renouvellementCourant = Math.round(h.renouvellementCourant * facteur);
+    const renouvellementCourant = Math.round(budgetCourant(i));
     const sortiesHorsResultat = capital + investissementsComptant + renouvellementCourant;
 
     // EARL à l'impôt sur le revenu : la MSA (charge de l'exercice) dépend du

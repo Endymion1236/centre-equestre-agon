@@ -77,6 +77,8 @@ export default function ProjetTroisAnsPage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [detailDepenses, setDetailDepenses] = useState(false);
+  /** Immobilisations déjà payées, lues dans Dépenses (jamais enregistrées avec le projet). */
+  const [achats, setAchats] = useState<Investissement[]>([]);
 
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -84,6 +86,8 @@ export default function ProjetTroisAnsPage() {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       setH(d.hypotheses);
+      setAchats(Array.isArray(d.achats) ? d.achats : []);
+      if (d.achats === null) setMessage("Les achats déjà faits n'ont pas pu être lus dans Dépenses.");
     }).catch((e) => setMessage(`Lecture impossible : ${e.message}`));
   }, [user, isAdmin]);
 
@@ -106,7 +110,8 @@ export default function ProjetTroisAnsPage() {
   const majInvest = (id: string, champ: keyof Investissement, v: unknown) =>
     setH((x) => ({ ...x, investissements: x.investissements.map((e) => (e.id === id ? { ...e, [champ]: v } : e)) }));
 
-  const p = useMemo(() => projeter(h), [h]);
+  const p = useMemo(() => projeter({ ...h, investissements: [...h.investissements, ...achats] }), [h, achats]);
+  const achatsExercice = achats.filter((a) => a.date >= "2026-07" && a.date <= "2027-06").reduce((s, a) => s + a.montant, 0);
   const ex = p.exercices;
   const col = (f: (e: (typeof ex)[number]) => number) => ex.map(f);
 
@@ -196,7 +201,22 @@ export default function ProjetTroisAnsPage() {
             + Ajouter un investissement
           </button>
         </div>
-        {!h.investissements.length && <p className="text-sm text-slate-500">Aucun investissement en plus du renouvellement courant.</p>}
+        <div className="rounded-lg bg-slate-50 p-3 space-y-1">
+          <p className="text-xs font-bold text-slate-600">Déjà achetés depuis juillet 2026 (lus dans Dépenses, catégorie « Immobilisation — à amortir »)</p>
+          {!achats.length && <p className="text-xs text-slate-500">Aucun pour l&apos;instant. Un achat durable (poney, machine, matériel) classé « Immobilisation — à amortir » dans Dépenses apparaît ici tout seul.</p>}
+          {achats.map((a) => (
+            <p key={a.id} className="text-sm text-slate-700">
+              <b>{a.libelle}</b> · {a.date.split("-").reverse().join("/")} · {euros(a.montant)} HT · amorti sur {a.dureeAmortissement} ans ({euros(a.montant / a.dureeAmortissement)}/an) · <span className="text-xs text-slate-500">{a.compte}</span>
+            </p>
+          ))}
+          {achatsExercice > 0 && (
+            <p className="text-xs text-slate-500">
+              Ils comptent dans l&apos;investissement courant de 2026-2027 : {euros(achatsExercice)} déjà dépensés sur {euros(h.renouvellementCourant)}, il en reste {euros(Math.max(0, h.renouvellementCourant - achatsExercice))} de prévu.
+              {achatsExercice > h.renouvellementCourant && " Budget de l'année dépassé."}
+            </p>
+          )}
+        </div>
+        {!h.investissements.length && <p className="text-sm text-slate-500">Aucun autre investissement prévu.</p>}
         {h.investissements.map((x) => (
           <div key={x.id} className="grid gap-2 sm:grid-cols-8 items-end border-t pt-2">
             <label className="sm:col-span-2"><span className={libelleChamp}>Quoi</span><input className={champ} value={x.libelle} onChange={(e) => majInvest(x.id, "libelle", e.target.value)} /></label>

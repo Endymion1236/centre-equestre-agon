@@ -3,6 +3,7 @@
  *   npx tsx tests/unit/projet-trois-ans.test.ts
  */
 import assert from "node:assert/strict";
+import { dureeParCompte, immobilisationsDesDepenses } from "../../src/lib/projet-immobilisations";
 import {
   capitalExistantSurExercice, capitalRestantDebut, coefficientReductionGenerale, coutSalarie, EMPRUNTS_30_06_2026, HYPOTHESES_DEFAUT,
   impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, POSTES_DEPENSES_2026, depensesDeLExercice, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
@@ -153,6 +154,32 @@ test("ancien enregistrement à un seul total : postes du bilan ramenés à ce to
   assert.equal(h.postesDepenses.length, POSTES_DEPENSES_2026.length);
   const libres = lireHypotheses({ postesDepenses: [{ libelle: "Foin", montant: "5000", hausse: "" }, { montant: -3 }] }).postesDepenses;
   assert.deepEqual(libres.map((p) => [p.libelle, p.montant, p.hausse]), [["Foin", 5_000, null], ["Dépense", 0, null]]);
+});
+
+test("achats durables lus dans Dépenses : poney 3 ans, imprimante 5 ans, HT de la facture sinon montant payé", () => {
+  const a = immobilisationsDesDepenses([
+    { id: "p", fournisseur: "Vente poney Shetland", montant: 2_600, dateOperation: "2026-10-04", poste: "Immobilisation — à amortir" },
+    { id: "i", fournisseur: "Amazon imprimante 3D", montant: 1_200, dateOperation: "2026-09-12", immobilisation: true, extraction: { ht: 1_000, devise: "EUR" } },
+    { id: "x", fournisseur: "Amazon", montant: 50, poste: "Fournitures & petit équipement (dont sellerie)" },
+    { id: "d", fournisseur: "Poney", montant: 900, poste: "Immobilisation — à amortir", doublonProbable: true },
+  ]);
+  assert.deepEqual(a.map((x) => [x.id, x.montant, x.date, x.dureeAmortissement, x.source]), [["dep-p", 2_600, "2026-10", 3, "depenses"], ["dep-i", 1_000, "2026-09", 5, "depenses"]]);
+  assert.equal(dureeParCompte("21540000"), 4);
+});
+
+test("achats déjà faits : amortis, payés comptant, et ils entament l'investissement courant de l'année", () => {
+  const achats = immobilisationsDesDepenses([
+    { id: "p", fournisseur: "Poney", montant: 2_600, dateOperation: "2026-10-04", poste: "Immobilisation — à amortir" },
+    { id: "i", fournisseur: "Imprimante 3D", montant: 1_000, dateOperation: "2026-09-12", poste: "Immobilisation — à amortir" },
+  ]);
+  const h = { ...HYPOTHESES_DEFAUT, hausseCharges: 0, renouvellementCourant: 7_000 };
+  const sans = projeter(h), avec = projeter({ ...h, investissements: achats });
+  assert.equal(avec.exercices[0].renouvellementCourant, 3_400);
+  assert.equal(avec.exercices[0].investissementsComptant, 3_600);
+  assert.equal(avec.exercices[1].renouvellementCourant, 7_000);
+  // Poney : 9 mois sur 36 → 650 € ; imprimante : 10 mois sur 60 → 167 € ; budget courant réduit de 3 600 € → 360 € d'amortissement en moins.
+  assert.equal(avec.exercices[0].amortissements - sans.exercices[0].amortissements, 650 + 167 - 360);
+  assert.equal(lireHypotheses({ investissements: achats }).investissements.length, 0); // jamais enregistrés
 });
 
 console.log(`\n✅ ${passes} tests passés`);
