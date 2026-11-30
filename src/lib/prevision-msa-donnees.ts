@@ -4,12 +4,15 @@
  * Pur, sans import d'écran ni de serveur (tests/unit/prevision-msa.test.ts).
  */
 import type { ExerciceMsa } from "./prevision-msa";
+import { FOYER_DEFAUT, lireFoyer, type FoyerFiscal } from "./prevision-impot";
 
 export interface ParametresMsa {
   option: "annuelle" | "triennale";
   exercices: ExerciceMsa[];
   /** Prélèvements mensuels prévus par la MSA pour une année (total de l'année), quand on les connaît. */
   prelevements: Record<string, number>;
+  /** Foyer fiscal pour l'impôt sur le revenu (lib/prevision-impot). */
+  foyer: FoyerFiscal;
 }
 
 /**
@@ -25,6 +28,7 @@ export const PARAMETRES_MSA_DEFAUT: ParametresMsa = {
     { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 46_387, definitif: false, source: "Bilan au 30/06/2026, version du 23/11/2026" },
   ],
   prelevements: {},
+  foyer: FOYER_DEFAUT,
 };
 
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : Number.isFinite(Number(v)) && String(v).trim() !== "" ? Math.round(Number(v)) : null);
@@ -53,5 +57,5 @@ export function lireParametresMsa(v: unknown): ParametresMsa {
       if (/^\d{4}$/.test(k) && n !== null && n >= 0 && n < 1_000_000) prelevements[k] = n;
     }
   }
-  return { option: d.option === "triennale" ? "triennale" : "annuelle", exercices, prelevements };
+  return { option: d.option === "triennale" ? "triennale" : "annuelle", exercices, prelevements, foyer: lireFoyer(d.foyer) };
 }

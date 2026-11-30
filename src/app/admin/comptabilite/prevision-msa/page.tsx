@@ -12,6 +12,8 @@ import {
 } from "@/lib/prevision-msa";
 import { PARAMETRES_MSA_DEFAUT, type ParametresMsa } from "@/lib/prevision-msa-donnees";
 import { EstimationExercice } from "./EstimationExercice";
+import { ImpotRevenu } from "./ImpotRevenu";
+import { impotDeLAnnee } from "@/lib/prevision-impot";
 
 const endpoint = "/api/admin/msa-prevision";
 const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -87,11 +89,16 @@ export default function PrevisionMsaPage() {
   const prelevements = prelevementsSaisis ?? cotisationsAnneePrecedente ?? 0;
   const complement = prevision ? complementAPrevoir(prevision.calcul.total, prelevements) : null;
 
+  // Autre épargne de précaution sur le dernier exercice : MSA de l'année
+  // suivante (selon l'option choisie) et impôt sur le revenu de cette année.
   const simulation = useMemo(() => {
-    if (!dernier || simulationDep.trim() === "" || p.option !== "annuelle") return null;
+    if (!dernier || !anneeCible || simulationDep.trim() === "") return null;
     const dep = Math.max(0, Number(simulationDep) || 0);
-    return cotisationsMsa(assietteMsa(revenuProfessionnel({ resultatFiscal: dernier.resultatFiscal, epargnePrecaution: dep }))).total;
-  }, [dernier, simulationDep, p.option]);
+    const modifie = { ...dernier, epargnePrecaution: dep };
+    const a = assietteDeLAnnee(p.exercices.map((e) => (e.annee === dernier.annee ? modifie : e)), anneeCible, p.option);
+    return a ? { msa: cotisationsMsa(a.assiette).total, impot: impotDeLAnnee(modifie, p.foyer).impot } : null;
+  }, [dernier, anneeCible, simulationDep, p]);
+  const impotActuel = dernier ? impotDeLAnnee(dernier, p.foyer).impot : 0;
 
   if (!user || !isAdmin) return <p className="p-6 text-sm text-gray-500">Réservé aux administrateurs.</p>;
 
@@ -189,13 +196,16 @@ export default function PrevisionMsaPage() {
 
       <EstimationExercice parametres={p} setParametres={setP} cotisationsExploitant={cotisationsExercice} />
 
-      {dernier && p.option === "annuelle" && (
+      <ImpotRevenu p={p} setP={setP} />
+
+      {dernier && (
         <section className={carte}>
           <h2 className="font-semibold text-blue-900">Et si l&apos;épargne de précaution {dernier.annee} était différente ?</h2>
           <label className="block text-sm">Épargne de précaution (€)
             <input type="number" className={champ} placeholder={String(dernier.epargnePrecaution ?? 0)} value={simulationDep} onChange={(e) => setSimulationDep(e.target.value)} /></label>
           {simulation !== null && prevision && (
-            <p className="text-sm">Cotisations {anneeCible} : <b>{euros(simulation)}</b> ({simulation >= prevision.calcul.total ? "+" : ""}{euros(simulation - prevision.calcul.total)} par rapport à la prévision).
+            <p className="text-sm">MSA {anneeCible} : <b>{euros(simulation.msa)}</b> ({simulation.msa >= prevision.calcul.total ? "+" : ""}{euros(simulation.msa - prevision.calcul.total)} par rapport à la prévision)
+              {" "}· impôt sur les revenus {dernier.annee} : <b>{euros(simulation.impot)}</b> ({simulation.impot >= impotActuel ? "+" : ""}{euros(simulation.impot - impotActuel)}).
               <span className="block text-xs text-gray-500">L&apos;épargne de précaution ne supprime pas la cotisation : elle la reporte à l&apos;année où l&apos;épargne est utilisée (elle redevient alors un revenu). À décider avec le cabinet.</span></p>
           )}
         </section>
