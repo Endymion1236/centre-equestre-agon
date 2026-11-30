@@ -9,7 +9,8 @@ import { useAuth } from "@/lib/auth-context";
 import { authFetch } from "@/lib/auth-fetch";
 import {
   coutSalarie, HYPOTHESES_DEFAUT, mensualite, projeter,
-  type Embauche, type HypothesesProjet, type Investissement,
+  POSTES_DEPENSES_2026,
+  type Embauche, type HypothesesProjet, type Investissement, type PosteDepense,
 } from "@/lib/projet-trois-ans";
 
 const endpoint = "/api/admin/projet-trois-ans";
@@ -37,11 +38,45 @@ function LigneTableau({ libelle, valeurs, gras, rouge, aide }: { libelle: string
   );
 }
 
+/** Dépenses de fonctionnement poste par poste (bilan 2026), chacune avec sa hausse. */
+function PostesDepenses({ postes, hausseGenerale, onChange }: { postes: PosteDepense[]; hausseGenerale: number; onChange: (p: PosteDepense[]) => void }) {
+  const maj = (id: string, champ: keyof PosteDepense, v: unknown) => onChange(postes.map((p) => (p.id === id ? { ...p, [champ]: v } : p)));
+  const total = postes.reduce((s, p) => s + (Number(p.montant) || 0), 0);
+  return (
+    <section className={carte}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h2 className="font-semibold text-blue-900">Dépenses de fonctionnement (2026-2027)</h2>
+          <p className="text-xs text-slate-500">Départ : le compte de résultat du bilan 2026, poste par poste. Hausse vide = hausse générale ({hausseGenerale} %/an). Personnel, ta MSA, amortissements et intérêts sont calculés à part.</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(POSTES_DEPENSES_2026.map((p) => ({ ...p })))}>Reprendre le bilan 2026</button>
+          <button type="button" className="text-xs font-semibold text-white bg-blue-500 px-3 py-1.5 rounded-lg"
+            onClick={() => onChange([...postes, { id: `p${Date.now()}`, libelle: "Nouvelle dépense", montant: 0, hausse: null }])}>+ Ajouter un poste</button>
+        </div>
+      </div>
+      <div className="divide-y">
+        {postes.map((p) => (
+          <div key={p.id} className="grid grid-cols-12 gap-2 items-center py-1.5">
+            <input className={`${champ} col-span-12 sm:col-span-6`} value={p.libelle} onChange={(e) => maj(p.id, "libelle", e.target.value)} title={p.comptes ? `Comptes ${p.comptes}` : undefined} />
+            <input type="number" step={100} className={`${champ} col-span-5 sm:col-span-3 text-right`} value={p.montant} onChange={(e) => maj(p.id, "montant", Number(e.target.value))} aria-label={`Montant ${p.libelle}`} />
+            <input type="number" step={0.5} placeholder={`${hausseGenerale} %`} className={`${champ} col-span-4 sm:col-span-2 text-right`} value={p.hausse ?? ""}
+              onChange={(e) => maj(p.id, "hausse", e.target.value === "" ? null : Number(e.target.value))} aria-label={`Hausse ${p.libelle}`} title="Hausse par an (%)" />
+            <button type="button" className="col-span-3 sm:col-span-1 text-xs text-red-600 underline" onClick={() => onChange(postes.filter((x) => x.id !== p.id))}>Retirer</button>
+          </div>
+        ))}
+      </div>
+      <p className="text-sm font-semibold text-right">Total : {euros(total)}</p>
+    </section>
+  );
+}
+
 export default function ProjetTroisAnsPage() {
   const { user, isAdmin } = useAuth();
   const [h, setH] = useState<HypothesesProjet>(HYPOTHESES_DEFAUT);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [detailDepenses, setDetailDepenses] = useState(false);
 
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -93,7 +128,6 @@ export default function ProjetTroisAnsPage() {
           <Nombre label="Chiffre d'affaires HT 2026-2027" valeur={h.caBase} onChange={(n) => maj("caBase", n)} pas={1000}
             aide="Bilan 2026 : 298 084 €. Reprends le résultat estimé du point trimestriel (Prévision MSA)." />
           <Nombre label="Évolution du CA par an (%)" valeur={h.croissanceCa} onChange={(n) => maj("croissanceCa", n)} pas={0.5} />
-          <Nombre label="Achats et charges externes 2026-2027" valeur={h.depensesBase} onChange={(n) => maj("depensesBase", n)} pas={1000} aide="Hors personnel. Bilan 2026 : 118 461 €." />
           <Nombre label="Hausse des charges par an (%)" valeur={h.hausseCharges} onChange={(n) => maj("hausseCharges", n)} pas={0.5} />
           <Nombre label="Occasionnels et extras (coût par an)" valeur={h.personnelActuel} onChange={(n) => maj("personnelActuel", n)} pas={1000} aide="Les salariés en poste sont listés plus bas. 2026 : 20 192 € bruts d'occasionnels." />
           <Nombre label="Aide à l'apprentissage par an" valeur={h.aideMontant} onChange={(n) => maj("aideMontant", n)} pas={100} />
@@ -119,6 +153,8 @@ export default function ProjetTroisAnsPage() {
           ))}
         </div>
       </section>
+
+      <PostesDepenses postes={h.postesDepenses} hausseGenerale={h.hausseCharges} onChange={(postes) => maj("postesDepenses", postes)} />
 
       {/* Embauches */}
       <section className={carte}>
@@ -192,7 +228,14 @@ export default function ProjetTroisAnsPage() {
             <thead><tr className="text-xs text-slate-500"><th className="text-left py-1">Exercice</th>{ex.map((e) => <th key={e.annee} className="text-right px-2">{e.libelle}</th>)}</tr></thead>
             <tbody>
               <LigneTableau libelle="Chiffre d'affaires HT" valeurs={col((e) => e.ca)} />
-              <LigneTableau libelle="Achats et charges externes" valeurs={col((e) => -e.depenses)} />
+              <LigneTableau libelle="Dépenses de fonctionnement" valeurs={col((e) => -e.depenses)} />
+              {detailDepenses && h.postesDepenses.map((p, k) => (
+                <tr key={p.id} className="text-xs text-slate-500">
+                  <td className="py-0.5 pl-4 pr-3">{p.libelle}</td>
+                  {ex.map((e) => <td key={e.annee} className="py-0.5 px-2 text-right tabular-nums">{euros(-(e.depensesDetail[k]?.montant ?? 0))}</td>)}
+                </tr>
+              ))}
+              <tr><td colSpan={4}><button type="button" className="text-xs text-blue-700 underline" onClick={() => setDetailDepenses((x) => !x)}>{detailDepenses ? "Masquer le détail des dépenses" : "Voir le détail des dépenses"}</button></td></tr>
               <LigneTableau libelle="Salariés (listés plus haut)" valeurs={col((e) => -e.nouveauxSalaries)} />
               <LigneTableau libelle="Occasionnels et extras" valeurs={col((e) => -e.personnelActuel)} />
               <LigneTableau libelle="Occasionnels en moins" valeurs={col((e) => e.economieOccasionnels)} />

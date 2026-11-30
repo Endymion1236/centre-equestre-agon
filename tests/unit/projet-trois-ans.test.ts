@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import {
   capitalExistantSurExercice, capitalRestantDebut, coefficientReductionGenerale, coutSalarie, EMPRUNTS_30_06_2026, HYPOTHESES_DEFAUT,
-  impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
+  impotSurLeRevenu, impotSurLesSocietes, lireHypotheses, POSTES_DEPENSES_2026, depensesDeLExercice, mensualite, moisDeLExercice, nouvelEmpruntSurExercice, projeter, SMIC_MENSUEL,
 } from "../../src/lib/projet-trois-ans";
 
 let passes = 0;
@@ -76,7 +76,8 @@ test("projet de base : retrouve le résultat 2026 recalé (amortissements et int
   const p = projeter(BILAN);
   // 2026 : 60 428 € de résultat + 5 272 € de MSA − 4 917 € de cession + 2 410 € (rémunération 26 410 → 24 000)
   // + 5 830 € d'amortissements en moins + 696 € d'intérêts en moins.
-  proche(p.exercices[0].resultatAvantExploitant, 69_719, 5);
+  // + 2 231 € : la CSG de l'exploitant n'est plus dans les dépenses (elle est dans sa MSA).
+  proche(p.exercices[0].resultatAvantExploitant, 69_719 + 2_231, 5);
   assert.ok(p.exercices[1].aides === 0 && p.exercices[0].aides === 16_580);
 });
 
@@ -137,6 +138,21 @@ test("investissement courant : amorti sur sa durée, moitié la première année
 test("salariés en poste (arrivés avant juillet 2026) : année pleine dès le premier exercice", () => {
   const p = projeter({ ...HYPOTHESES_DEFAUT, hausseCharges: 0 });
   assert.equal(p.exercices[0].nouveauxSalaries, (coutSalarie(1_800).coutMensuel + coutSalarie(1_030, 0.71).coutMensuel) * 12);
+});
+
+test("dépenses poste par poste : total du bilan 2026 hors CSG, hausse propre ou générale", () => {
+  proche(POSTES_DEPENSES_2026.reduce((x, p) => x + p.montant, 0), 116_229.89, 0.01);
+  const d = depensesDeLExercice([{ id: "a", libelle: "A", montant: 1_000, hausse: null }, { id: "b", libelle: "B", montant: 1_000, hausse: 10 }], 2, 2);
+  assert.deepEqual(d.detail.map((x) => x.montant), [1_040, 1_210]);
+  assert.equal(d.total, 2_250);
+});
+
+test("ancien enregistrement à un seul total : postes du bilan ramenés à ce total", () => {
+  const h = lireHypotheses({ depensesBase: 58_114.95 });
+  proche(h.postesDepenses.reduce((x, p) => x + p.montant, 0), 58_114.95, 0.2);
+  assert.equal(h.postesDepenses.length, POSTES_DEPENSES_2026.length);
+  const libres = lireHypotheses({ postesDepenses: [{ libelle: "Foin", montant: "5000", hausse: "" }, { montant: -3 }] }).postesDepenses;
+  assert.deepEqual(libres.map((p) => [p.libelle, p.montant, p.hausse]), [["Foin", 5_000, null], ["Dépense", 0, null]]);
 });
 
 console.log(`\n✅ ${passes} tests passés`);

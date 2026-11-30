@@ -153,6 +153,36 @@ export function impotSurLesSocietes(benefice: number): number {
 
 // ── Hypothèses ───────────────────────────────────────────────────────────
 
+/**
+ * Dépenses de fonctionnement, poste par poste, d'après le compte de résultat
+ * détaillé du bilan au 30/06/2026 (comptes 60 à 63). La CSG déductible de
+ * l'exploitant (63781000, 2 231 €) n'y est pas : elle fait partie de ses
+ * cotisations MSA, calculées à part. Total : 116 229,89 €.
+ * `hausse` : évolution propre au poste (% par an) ; null = hausse générale.
+ */
+export interface PosteDepense { id: string; libelle: string; montant: number; hausse: number | null; comptes?: string }
+
+export const POSTES_DEPENSES_2026: PosteDepense[] = [
+  { id: "aliments", libelle: "Aliments, foin, paille, litière", montant: 18_149.87, hausse: null, comptes: "6014, 60314 (stock)" },
+  { id: "veterinaire", libelle: "Vétérinaire et produits de soin", montant: 3_118.33, hausse: null, comptes: "60150, 62250" },
+  { id: "marechal", libelle: "Maréchalerie, travail des chevaux", montant: 5_165.37, hausse: null, comptes: "60544, 60560" },
+  { id: "carburant", libelle: "Carburant", montant: 3_708.18, hausse: null, comptes: "60640" },
+  { id: "eau-electricite", libelle: "Eau et électricité", montant: 8_356.30, hausse: null, comptes: "60610, 60630" },
+  { id: "equipement", libelle: "Petit équipement, sellerie, fournitures", montant: 13_639.75, hausse: null, comptes: "60660, 60662" },
+  { id: "prestations", libelle: "Prestations extérieures", montant: 1_938.39, hausse: null, comptes: "60511, 60580" },
+  { id: "loyers", libelle: "Loyer, véhicule, locations (TPE, imprimante, animaux)", montant: 17_878.99, hausse: null, comptes: "613" },
+  { id: "entretien", libelle: "Entretien et réparations (matériel, véhicules, logiciels)", montant: 18_537.58, hausse: null, comptes: "615" },
+  { id: "assurances", libelle: "Assurances", montant: 9_037.66, hausse: null, comptes: "616" },
+  { id: "formation", libelle: "Formations, documentation, colloques", montant: 2_162.15, hausse: null, comptes: "618" },
+  { id: "honoraires", libelle: "Comptable, juridique, GHN", montant: 5_267.02, hausse: null, comptes: "6226, 6227" },
+  { id: "publicite", libelle: "Publicité et annonces", montant: 1_315.00, hausse: null, comptes: "623" },
+  { id: "deplacements", libelle: "Déplacements, réceptions, transports", montant: 2_551.87, hausse: null, comptes: "624, 625" },
+  { id: "telecom", libelle: "Téléphone, internet, poste", montant: 958.95, hausse: null, comptes: "626" },
+  { id: "banque", libelle: "Banque et commissions CB", montant: 2_246.94, hausse: null, comptes: "627" },
+  { id: "cotisations", libelle: "Cotisations (chevaux, professionnelles)", montant: 1_186.57, hausse: null, comptes: "628" },
+  { id: "impots", libelle: "Impôts et taxes (hors CSG de l'exploitant)", montant: 1_010.97, hausse: null, comptes: "63" },
+];
+
 export interface Embauche { id: string; poste: string; netMensuel: number; quotite: number; debut: string; economieOccasionnels: number }
 export interface Investissement { id: string; libelle: string; montant: number; date: string; dureeAmortissement: number; financement: "comptant" | "emprunt"; tauxEmprunt: number; dureeEmprunt: number }
 
@@ -162,8 +192,8 @@ export interface HypothesesProjet {
   /** Chiffre d'affaires HT du premier exercice projeté. */
   caBase: number;
   croissanceCa: number;
-  /** Achats et charges externes, impôts et taxes (hors personnel), premier exercice. */
-  depensesBase: number;
+  /** Dépenses de fonctionnement du premier exercice, poste par poste (hors personnel). */
+  postesDepenses: PosteDepense[];
   hausseCharges: number;
   /** Coût des salariés actuels (salaires et charges), premier exercice. */
   personnelActuel: number;
@@ -206,7 +236,7 @@ export const HYPOTHESES_DEFAUT: HypothesesProjet = {
   annees: [2027, 2028, 2029],
   caBase: 298_084,
   croissanceCa: 0,
-  depensesBase: 23_084 + 92_135 + 3_242,
+  postesDepenses: POSTES_DEPENSES_2026,
   hausseCharges: 2,
   // Occasionnels et extras ; les salariés en poste sont dans `embauches`
   // (arrivés avant juillet 2026). Plus d'apprenti depuis l'automne 2026.
@@ -243,14 +273,38 @@ const mois = (v: unknown, defaut: string) => (typeof v === "string" && /^\d{4}-(
 const texte = (v: unknown, n = 80) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const trois = (v: unknown, defaut: number[]) => [0, 1, 2].map((i) => nombre(Array.isArray(v) ? v[i] : undefined, defaut[i], 0, 1e7));
 
+/**
+ * Postes relus. Ancien enregistrement (un seul total `depensesBase`, avant le
+ * 30/11/2026) : les postes du bilan, ramenés à ce total au prorata.
+ */
+function lirePostes(v: unknown, ancienTotal: unknown): PosteDepense[] {
+  if (Array.isArray(v) && v.length) return v.slice(0, 40).map((x: any, i: number) => ({
+    id: texte(x?.id, 40) || `p${i + 1}`, libelle: texte(x?.libelle) || "Dépense",
+    montant: nombre(x?.montant, 0, 0, 1e7),
+    hausse: x?.hausse === null || x?.hausse === undefined || x?.hausse === "" ? null : nombre(x.hausse, 0, -50, 100),
+    ...(texte(x?.comptes) ? { comptes: texte(x.comptes) } : {}),
+  }));
+  const base = POSTES_DEPENSES_2026.map((p) => ({ ...p }));
+  const total = Number(ancienTotal);
+  if (!Number.isFinite(total) || total <= 0) return base;
+  const somme = base.reduce((s, p) => s + p.montant, 0);
+  return base.map((p) => ({ ...p, montant: Math.round((p.montant * total) / somme * 100) / 100 }));
+}
+
+/** Total des dépenses de fonctionnement d'un exercice (rang i à partir de 0). */
+export function depensesDeLExercice(postes: PosteDepense[], hausseGenerale: number, i: number) {
+  const detail = postes.map((p) => ({ id: p.id, libelle: p.libelle, montant: Math.round(p.montant * Math.pow(1 + (p.hausse ?? hausseGenerale) / 100, i)) }));
+  return { detail, total: detail.reduce((s, p) => s + p.montant, 0) };
+}
+
 /** Hypothèses relues (document Firestore ou formulaire) : bornées, complétées par défaut. */
 export function lireHypotheses(v: any): HypothesesProjet {
   const d = HYPOTHESES_DEFAUT;
-  if (!v || typeof v !== "object") return { ...d, embauches: d.embauches.map((e) => ({ ...e })), investissements: [] };
+  if (!v || typeof v !== "object") return { ...d, postesDepenses: d.postesDepenses.map((p) => ({ ...p })), embauches: d.embauches.map((e) => ({ ...e })), investissements: [] };
   return {
     annees: d.annees,
     caBase: nombre(v.caBase, d.caBase, 0), croissanceCa: nombre(v.croissanceCa, d.croissanceCa, -50, 100),
-    depensesBase: nombre(v.depensesBase, d.depensesBase, 0), hausseCharges: nombre(v.hausseCharges, d.hausseCharges, -50, 100),
+    postesDepenses: lirePostes(v.postesDepenses, v.depensesBase), hausseCharges: nombre(v.hausseCharges, d.hausseCharges, -50, 100),
     personnelActuel: nombre(v.personnelActuel, d.personnelActuel, 0), aideMontant: nombre(v.aideMontant, d.aideMontant, 0),
     aideJusquA: Math.round(nombre(v.aideJusquA, d.aideJusquA, 2026, 2040)),
     remunerationExploitant: nombre(v.remunerationExploitant, d.remunerationExploitant, 0),
@@ -303,6 +357,7 @@ export interface ExerciceProjete {
   libelle: string;
   ca: number;
   depenses: number;
+  depensesDetail: { id: string; libelle: string; montant: number }[];
   personnelActuel: number;
   nouveauxSalaries: number;
   economieOccasionnels: number;
@@ -329,7 +384,8 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
   h.annees.forEach((annee, i) => {
     const facteur = Math.pow(1 + h.hausseCharges / 100, i);
     const ca = Math.round(h.caBase * Math.pow(1 + h.croissanceCa / 100, i));
-    const depenses = Math.round(h.depensesBase * facteur);
+    const fonctionnement = depensesDeLExercice(h.postesDepenses, h.hausseCharges, i);
+    const depenses = fonctionnement.total;
     const personnelActuel = Math.round(h.personnelActuel * facteur);
     let nouveauxSalaries = 0, economieOccasionnels = 0;
     for (const e of h.embauches) {
@@ -410,7 +466,7 @@ export function projeter(h: HypothesesProjet, emprunts: EmpruntExistant[] = EMPR
     tresoIs += dispoIs;
 
     exercices.push({
-      annee, libelle: `${annee - 1}-${annee}`, ca, depenses, personnelActuel, nouveauxSalaries, economieOccasionnels, aides,
+      annee, libelle: `${annee - 1}-${annee}`, ca, depenses, depensesDetail: fonctionnement.detail, personnelActuel, nouveauxSalaries, economieOccasionnels, aides,
       amortissements, interets, capitalRembourse: capital, investissementsComptant, renouvellementCourant, retraitsPersonnels: retraitsIr, nouveauxEmprunts, resultatAvantExploitant,
       ir: { msa: msaIr, impot: 0, impotFoyer: impotFoyerIr, resultatComptable: resultatIr, revenuMsa: revenuIr, totalPrelevements: msaIr + impotFoyerIr, caf: cafIr, disponible: dispoIr, tresorerieFin: Math.round(tresoIr), resteExploitant: h.remunerationExploitant + retraitsIr - impotFoyerIr, remuneration: h.remunerationExploitant },
       is: { msa: msaIs, impot: is, impotFoyer: impotFoyerIs, resultatComptable: resultatIs, revenuMsa: h.remunerationExploitant, totalPrelevements: msaIs + is + impotFoyerIs, caf: cafIs, disponible: dispoIs, tresorerieFin: Math.round(tresoIs), resteExploitant: remIs - impotFoyerIs, remuneration: remIs },
