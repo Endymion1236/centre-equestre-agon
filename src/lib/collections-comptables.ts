@@ -53,6 +53,7 @@ export const COLLECTIONS_FISCALES = [
   "mandats-sepa",         // mandats signés — valeur juridique
   "bons-cadeaux",         // dettes envers les clients
   "tva-declarations-cabinet", // CA3 déposées par le cabinet, à comparer au calcul
+  "recaps-cartes",        // récapitulatifs mensuels des frais de carte (justificatif des commissions)
 ] as const;
 
 export type CollectionFiscale = (typeof COLLECTIONS_FISCALES)[number];

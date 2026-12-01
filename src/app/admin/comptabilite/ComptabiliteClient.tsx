@@ -10,6 +10,7 @@ import { Card, Badge } from "@/components/ui";
 import { Loader2, Download, FileText, Building2, Receipt, Calculator, Printer, Sparkles, Bot, EyeOff } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
 import { BoutonControleBanque } from "./ControleBanque";
+import { BoutonRecapCartes } from "./RecapCartes";
 import { PLAN_COMPTABLE } from "@/lib/ventilation-comptable";
 import PanneauxDebug from "./PanneauxDebug";
 import OngletRemise from "./OngletRemise";
@@ -709,6 +710,8 @@ export default function ComptabilitePage() {
             </button>
             {/* Le relevé face à la banque du FEC (demande de la comptable, 11/2026). */}
             <BoutonControleBanque period={period} />
+            {/* Récapitulatif des frais de carte du Crédit Agricole face à la caisse (01/12/2026). */}
+            <BoutonRecapCartes period={period} />
           </Card>
 
           <Card padding="md">
