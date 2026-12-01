@@ -6,6 +6,8 @@
  *   POST { action: "enregistrer", seances: [...] } → { ok, ids }
  *   POST { action: "supprimer", id }              → { ok }
  *   POST { action: "bilan", mois, regenerer? }    → { bilan } (chiffres + analyse IA du mois)
+ *   POST { action: "envoyer-bilan", mois }        → { envoyes, echecs, ignores } (admin : bilan rangé
+ *        du mois envoyé aux enseignants, sans le gérant — Nicolas, 01/12/2026 : « tu leur renvoies novembre »)
  *
  * Collection `travail-equides` (pas une pièce comptable). Staff : admin ou
  * moniteur. Écritures par le serveur : aucune règle Firestore à déployer.
@@ -17,7 +19,8 @@ import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { MODELE_LEGER, texteReponse } from "@/lib/ia-modeles";
 import { toParisDateString } from "@/lib/date-local";
-import { genererBilanTravail, lireBilanTravail } from "@/lib/travail-bilan-serveur";
+import { envoyerBilanTravail, genererBilanTravail, lireBilanTravail } from "@/lib/travail-bilan-serveur";
+import { isAdminToken } from "@/lib/api-auth";
 import { consigneDicteeTravail, lireDicteeTravail, seanceValide, TYPES_TRAVAIL } from "@/lib/travail-equides";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +90,15 @@ export async function POST(req: NextRequest) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) return NextResponse.json({ error: "Mois invalide" }, { status: 400 });
       const existant = body.regenerer ? null : await lireBilanTravail(mois);
       return NextResponse.json({ bilan: existant || await genererBilanTravail(mois, (auth as any).email || (auth as any).uid || "staff") });
+    }
+    if (body.action === "envoyer-bilan") {
+      if (!isAdminToken(auth)) return NextResponse.json({ error: "Réservé à l'administrateur" }, { status: 403 });
+      const mois = String(body.mois || "");
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) return NextResponse.json({ error: "Mois invalide" }, { status: 400 });
+      const bilan = await lireBilanTravail(mois);
+      if (!bilan) return NextResponse.json({ error: "Aucun bilan calculé pour ce mois : cliquez d'abord sur « Voir le bilan »." }, { status: 404 });
+      if (!bilan.stats?.nbSeances) return NextResponse.json({ error: "Aucune séance notée ce mois-là : rien à envoyer." }, { status: 409 });
+      return NextResponse.json(await envoyerBilanTravail(bilan, { sansGerant: true }));
     }
     if (body.action === "supprimer") {
       const id = String(body.id || "");

@@ -128,6 +128,22 @@ export default function TabTravail({ equides }: { equides: Equide[] }) {
     } catch (e: any) { setMessageBilan(`❌ ${e?.message || "Erreur"}`); }
     setBilanEnCours(false);
   };
+  const [envoiEnCours, setEnvoiEnCours] = useState(false);
+  const envoyerAuxEnseignants = async () => {
+    if (!bilan || !confirm(`Envoyer le bilan de ${nomMois(bilan.mois)} par email à chaque enseignant (fiche moniteur active avec email) ?`)) return;
+    setEnvoiEnCours(true); setMessageBilan("");
+    try {
+      const res = await authFetch("/api/admin/travail-equides", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "envoyer-bilan", mois: bilan.mois }) });
+      const r = await res.json();
+      if (!res.ok) setMessageBilan(`❌ ${r.error || "Envoi impossible"}`);
+      else setMessageBilan([
+        r.envoyes?.length ? `✅ Envoyé à ${r.envoyes.join(", ")}.` : "Aucun enseignant avec un email dans Paramètres → Moniteurs.",
+        r.echecs?.length ? `❌ Échec pour ${r.echecs.join(", ")}.` : "",
+        r.ignores?.length ? `⚠️ Bloqué par le mode restreint des emails : ${r.ignores.join(", ")}.` : "",
+      ].filter(Boolean).join(" "));
+    } catch (e: any) { setMessageBilan(`❌ ${e?.message || "Erreur"}`); }
+    setEnvoiEnCours(false);
+  };
   const imprimerBilan = () => {
     if (!bilan) return;
     const w = window.open("", "_blank");
@@ -266,7 +282,7 @@ export default function TabTravail({ equides }: { equides: Equide[] }) {
 
       <div className="bg-white rounded-xl border border-gray-100 p-4 flex flex-col gap-3">
         <div className="font-body text-sm font-semibold text-blue-800">Bilan du mois — points travaillés et à retravailler</div>
-        <p className="font-body text-xs text-slate-500">Les chiffres viennent des séances notées ; la synthèse est rédigée par l&apos;IA à partir des remarques des moniteurs. Le 1er de chaque mois, le bilan du mois écoulé vous est envoyé par email.</p>
+        <p className="font-body text-xs text-slate-500">Les chiffres viennent des séances notées ; la synthèse est rédigée par l&apos;IA à partir des remarques des moniteurs. Le 1er de chaque mois, le bilan du mois écoulé est envoyé par email à vous et aux enseignants.</p>
         <div className="flex flex-wrap items-center gap-2">
           <input type="month" value={moisBilan} onChange={(e) => { setMoisBilan(e.target.value); setBilan(null); }} className={`${champ} w-auto`} />
           <button type="button" onClick={() => void chargerBilan(false)} disabled={bilanEnCours || !moisBilan}
@@ -276,6 +292,12 @@ export default function TabTravail({ equides }: { equides: Equide[] }) {
           {bilan && bilan.mois === moisBilan && (
             <>
               <button type="button" onClick={() => void chargerBilan(true)} disabled={bilanEnCours} className="px-3 py-2 rounded-lg bg-white text-blue-700 border border-blue-200 font-body text-sm cursor-pointer disabled:opacity-50">Recalculer</button>
+              {bilan.stats.nbSeances > 0 && (
+                <button type="button" onClick={() => void envoyerAuxEnseignants()} disabled={envoiEnCours}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-blue-700 border border-blue-200 font-body text-sm cursor-pointer disabled:opacity-50">
+                  {envoiEnCours ? <Loader2 size={14} className="animate-spin" /> : null} 📧 Envoyer aux enseignants
+                </button>
+              )}
               <button type="button" onClick={imprimerBilan} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-800 text-white font-body text-sm border-none cursor-pointer"><Printer size={14} /> Imprimer</button>
             </>
           )}
