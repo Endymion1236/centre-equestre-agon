@@ -3,7 +3,7 @@
  *   npx tsx tests/unit/travail-bilan.test.ts
  */
 import assert from "node:assert/strict";
-import { consigneBilanTravail, finDeMois, htmlBilanTravail, lireAnalyseBilan, moisPrecedent, statsMois } from "../../src/lib/travail-bilan";
+import { consigneBilanTravail, destinatairesBilanTravail, finDeMois, htmlBilanTravail, lireAnalyseBilan, moisPrecedent, statsMois } from "../../src/lib/travail-bilan";
 
 let n = 0;
 const test = (nom: string, fn: () => void) => { try { fn(); n++; } catch (e) { console.error(`❌ ${nom}`); throw e; } };
@@ -49,5 +49,14 @@ test("consigne : les remarques des moniteurs, rien d'autre ; réponse contrôlé
   assert.ok(html.includes("À retravailler") && html.includes("main droite") && html.includes("Éclair non travaillé"));
   assert.ok(html.includes("Centre &lt;équestre&gt;"));
   assert.ok(htmlBilanTravail(st, null, "Club", true).startsWith("<!doctype html>"));
+});
+test("destinataires : Nicolas + enseignants actifs avec email, sans doublon", () => {
+  const d = destinatairesBilanTravail([
+    { name: "Emmeline", email: " Emmeline@Exemple.fr ", status: "active" },
+    { name: "Ancien", email: "ancien@exemple.fr", status: "inactive" },
+    { name: "Sans mail", email: "", status: "active" },
+    { name: "Nicolas", email: "ceagon50@gmail.com", status: "active" },
+  ], ["ceagon50@gmail.com"]);
+  assert.deepEqual(d.map((x) => x.email), ["ceagon50@gmail.com", "emmeline@exemple.fr"]);
 });
 console.log(`✅ ${n} tests passés`);

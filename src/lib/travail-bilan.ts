@@ -151,3 +151,25 @@ ${blocs}
     ? `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Travail des poneys — ${echap(nomMois(stats.mois))}</title><style>@page{size:A4;margin:12mm}</style></head><body>${corps}<script>window.onload=()=>window.print()</script></body></html>`
     : corps;
 }
+
+/**
+ * Destinataires du bilan mensuel (01/12/2026, Nicolas : « peux-tu le
+ * transférer chaque mois aux enseignants ») : le gérant, plus chaque fiche
+ * moniteur ACTIVE qui a un email — la même liste que le planning du jour
+ * (Paramètres → Moniteurs). Adresses en minuscules, sans doublon.
+ */
+export function destinatairesBilanTravail(
+  moniteurs: { name?: unknown; email?: unknown; status?: unknown }[],
+  gerants: string[],
+): { nom: string; email: string }[] {
+  const vus = new Set<string>();
+  const out: { nom: string; email: string }[] = [];
+  const ajouter = (nom: string, email: unknown) => {
+    const e = String(email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || vus.has(e)) return;
+    vus.add(e); out.push({ nom, email: e });
+  };
+  for (const g of gerants) ajouter("Nicolas", g);
+  for (const m of moniteurs) if (m.status === "active") ajouter(String(m.name ?? "").trim(), m.email);
+  return out;
+}
