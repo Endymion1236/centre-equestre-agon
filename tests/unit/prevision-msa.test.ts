@@ -99,7 +99,7 @@ test("MSA 2027 en triennale : moyenne 2024-2026, moins chère que l'annuelle", (
   const t = assietteDeLAnnee(PARAMETRES_MSA_DEFAUT.exercices, 2027, "triennale")!;
   const a = assietteDeLAnnee(PARAMETRES_MSA_DEFAUT.exercices, 2027, "annuelle")!;
   assert.deepEqual(t.annees, [2026, 2025, 2024]);
-  assert.equal(a.assiette, 28_285);
+  assert.equal(a.assiette, 40_411);
   assert.ok(cotisationsMsa(t.assiette).total < cotisationsMsa(a.assiette).total);
 });
 

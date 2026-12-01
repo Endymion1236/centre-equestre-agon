@@ -261,7 +261,7 @@ export default function ProjetTroisAnsPage() {
               <p className="text-xs font-bold text-slate-600">Exercice {e.libelle}</p>
               <Nombre label="Amortissements existants" valeur={h.amortissementsExistants[i]} onChange={(n) => majTrois("amortissementsExistants", i, n)} pas={500}
                 aide={i === 0 ? "Tableau du cabinet : 23 375 €." : "Recalculé sur la liste des immobilisations du bilan (biens déjà achetés)."} />
-              <Nombre label="Épargne de précaution déduite" valeur={h.epargnePrecaution[i]} onChange={(n) => majTrois("epargnePrecaution", i, n)} pas={1000} aide="2026 : 46 387 €." />
+              <Nombre label="Épargne de précaution déduite" valeur={h.epargnePrecaution[i]} onChange={(n) => majTrois("epargnePrecaution", i, n)} pas={1000} aide="2026 : 30 000 € (46 387 € au projet de bilan)." />
             </div>
           ))}
         </div>

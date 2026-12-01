@@ -19,13 +19,15 @@ export interface ParametresMsa {
  * Les bilans lus (liasse fiscale, imprimé 2151, lignes XB et XP) : 2025 et
  * 2026 le 29/11/2026, 2024 le 30/11/2026. Option triennale : demandée par le
  * cabinet le 30/11/2026 (cotisations sur la moyenne des trois dernières années).
+ * Épargne de précaution 2026 : 30 000 €, choix de Nicolas du 01/12/2026 (le
+ * projet de bilan du 23/11/2026 portait 46 387 €), à confirmer par le cabinet.
  */
 export const PARAMETRES_MSA_DEFAUT: ParametresMsa = {
   option: "triennale",
   exercices: [
     { annee: 2024, resultatFiscal: 34_989, epargnePrecaution: 0, definitif: true, source: "Bilan au 30/06/2024" },
     { annee: 2025, resultatFiscal: 35_394, epargnePrecaution: 0, definitif: true, source: "Bilan au 30/06/2025, signé le 02/12/2025" },
-    { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 46_387, definitif: false, source: "Bilan au 30/06/2026, version du 23/11/2026" },
+    { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 30_000, definitif: false, source: "Bilan au 30/06/2026, version du 23/11/2026 ; épargne de précaution ramenée à 30 000 € le 01/12/2026 (46 387 € au bilan)" },
   ],
   prelevements: {},
   foyer: FOYER_DEFAUT,
