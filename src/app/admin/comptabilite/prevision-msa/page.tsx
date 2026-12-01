@@ -97,9 +97,9 @@ export default function PrevisionMsaPage() {
     const dep = Math.max(0, Number(simulationDep) || 0);
     const modifie = { ...dernier, epargnePrecaution: dep };
     const a = assietteDeLAnnee(p.exercices.map((e) => (e.annee === dernier.annee ? modifie : e)), anneeCible, p.option);
-    return a ? { msa: cotisationsMsa(a.assiette).total, impot: impotDeLAnnee(modifie, p.foyer).impot } : null;
+    return a ? { msa: cotisationsMsa(a.assiette).total, impot: impotDeLAnnee(modifie, p.foyer, p.exercices).impot } : null;
   }, [dernier, anneeCible, simulationDep, p]);
-  const impotActuel = dernier ? impotDeLAnnee(dernier, p.foyer).impot : 0;
+  const impotActuel = dernier ? impotDeLAnnee(dernier, p.foyer, p.exercices).impot : 0;
 
   if (!user || !isAdmin) return <p className="p-6 text-sm text-gray-500">Réservé aux administrateurs.</p>;
 

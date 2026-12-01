@@ -3,7 +3,7 @@
  *   npx tsx tests/unit/prevision-impot.test.ts
  */
 import assert from "node:assert/strict";
-import { FOYER_DEFAUT, impotDeLAnnee, lireFoyer, partsDeLAnnee, plafondPer } from "../../src/lib/prevision-impot";
+import { AVIS_IMPOT, FOYER_DEFAUT, impotDesExercices, revenuImposeDeLAnnee, impotDeLAnnee, lireFoyer, partsDeLAnnee, plafondPer } from "../../src/lib/prevision-impot";
 import { impotSurLeRevenu } from "../../src/lib/projet-trois-ans";
 
 let passes = 0;
@@ -15,7 +15,7 @@ function test(nom: string, fn: () => void) {
 test("parts : 1,5 jusqu'aux revenus 2026, 2 à partir de 2027", () => {
   assert.equal(partsDeLAnnee(FOYER_DEFAUT, 2026), 1.5);
   assert.equal(partsDeLAnnee(FOYER_DEFAUT, 2027), 2);
-  assert.equal(partsDeLAnnee({ parts: {}, autresRevenus: {}, per: {} }, 2030), 2);
+  assert.equal(partsDeLAnnee({ parts: {}, autresRevenus: {}, per: {}, moyenneTriennale: false, beneficesAnterieurs: {} }, 2030), 2);
 });
 
 test("revenus 2026 : bénéfice moins épargne de précaution, payé en 2027", () => {
@@ -51,8 +51,37 @@ test("PER : déduit du revenu dans la limite du plafond ; sans PER, impôt plein
   assert.ok(sans.impot - avec.impot > 1_000, String(sans.impot - avec.impot)); // tranche à 30 %
   assert.equal(plafondPer(2026, 54_610), 5_461);
   assert.equal(plafondPer(2026, 10_000), 4_806); // au moins 10 % du PASS
-  const trop = impotDeLAnnee(e, { ...FOYER_DEFAUT, per: { "2026": 9_000 } });
-  assert.equal(trop.perDeduit, 5_461);
+  // Plafond de l'avis 2025 (plafonds non utilisés compris) pour les versements 2026.
+  const trop = impotDeLAnnee(e, { ...FOYER_DEFAUT, per: { "2026": 20_000 } });
+  assert.equal(trop.perDeduit, 14_751);
+  const sansAvis = impotDeLAnnee({ ...e, annee: 2028 }, { ...FOYER_DEFAUT, per: { "2028": 20_000 } });
+  assert.equal(sansAvis.perDeduit, plafondPer(2028, 54_610));
+});
+
+test("avis 2025 : revenu déclaré, PER et impôt rappelés à côté du calcul", () => {
+  const r = impotDeLAnnee({ annee: 2025, resultatFiscal: 35_394, epargnePrecaution: 0 } as any, FOYER_DEFAUT);
+  assert.equal(r.per, 3_854);
+  assert.equal(r.avis?.revenuAgricoleDeclare, 24_643);
+  assert.equal(r.revenuAgricole - AVIS_IMPOT[2025].revenuAgricoleDeclare, 10_751);
+  // Le calcul retrouve l'impôt nul de l'avis à partir du revenu déclaré.
+  assert.equal(impotSurLeRevenu(24_643 - 3_854, 1.5), 0);
+});
+
+test("moyenne triennale : retrouve les 24 643 € imposés en 2025, lisse 2026", () => {
+  const ex = [
+    { annee: 2024, resultatFiscal: 34_989, epargnePrecaution: 0 },
+    { annee: 2025, resultatFiscal: 35_394, epargnePrecaution: 0 },
+    { annee: 2026, resultatFiscal: 84_610, epargnePrecaution: 30_000 },
+  ] as any[];
+  assert.equal(revenuImposeDeLAnnee(2025, ex, FOYER_DEFAUT), AVIS_IMPOT[2025].revenuAgricoleDeclare);
+  assert.equal(revenuImposeDeLAnnee(2026, ex, FOYER_DEFAUT), Math.round((34_989 + 35_394 + 54_610) / 3));
+  // 2024 : il manque 2022 → bénéfice de l'année seul.
+  assert.equal(revenuImposeDeLAnnee(2024, ex, FOYER_DEFAUT), 34_989);
+  const sans = { ...FOYER_DEFAUT, moyenneTriennale: false };
+  assert.equal(revenuImposeDeLAnnee(2026, ex, sans), 54_610);
+  const [, a2025, a2026] = impotDesExercices(ex, FOYER_DEFAUT);
+  assert.equal(a2025.impot, 0); // comme l'avis
+  assert.ok(a2026.impot < impotDesExercices(ex, sans)[2].impot);
 });
 
 test("lecture : un ancien enregistrement sans PER reçoit les versements par défaut ; un PER vidé reste vide", () => {

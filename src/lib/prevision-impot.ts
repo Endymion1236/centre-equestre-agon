@@ -32,6 +32,17 @@ export interface FoyerFiscal {
   autresRevenus: Record<string, number>;
   /** Versements sur le PER par année (déduits du revenu global). */
   per: Record<string, number>;
+  /**
+   * Moyenne triennale (art. 75-0 B du CGI) : le bénéfice imposé d'une année
+   * est la moyenne de ceux de l'année et des deux précédentes. La
+   * déclaration corrective des revenus 2025 (08/09/2026) porte 24 643 € en
+   * case 5HC (« régime général ou moyenne triennale ») pour un bénéfice de
+   * 35 394 € (revenu social déclaré 35 395 €, part de 100 %) : c'est la
+   * moyenne avec un bénéfice 2023 de 3 546 €. À confirmer par le cabinet.
+   */
+  moyenneTriennale: boolean;
+  /** Bénéfices des années sans exercice dans la prévision (année → €). */
+  beneficesAnterieurs: Record<string, number>;
 }
 
 /** Versement mensuel sur le PER (Nicolas, 01/12/2026). */
@@ -46,7 +57,22 @@ const passDe = (annee: number) => PASS[annee] ?? PASS[Math.max(...Object.keys(PA
 export const plafondPer = (annee: number, revenuActivite: number) =>
   Math.round(Math.min(Math.max(0.1 * Math.max(0, revenuActivite), 0.1 * passDe(annee)), 0.1 * 8 * passDe(annee)));
 
-export const FOYER_DEFAUT: FoyerFiscal = { parts: { "2024": 1.5, "2025": 1.5, "2026": 1.5, "2027": 2, "2028": 2, "2029": 2 }, autresRevenus: {}, per: { "2026": PER_ANNUEL, "2027": PER_ANNUEL, "2028": PER_ANNUEL, "2029": PER_ANNUEL } };
+/**
+ * Ce que disent les avis d'impôt reçus (01/12/2026 : avis de dégrèvement
+ * 2026 sur les revenus 2025, après déclaration corrective du 08/09/2026) :
+ * revenu agricole imposé 24 643 € (moyenne triennale, voir `moyenneTriennale`).
+ * Le plafond PER disponible tient compte des plafonds non utilisés des trois
+ * années précédentes.
+ */
+export const AVIS_IMPOT: Record<number, { revenuAgricoleDeclare: number; per: number; impot: number; tauxPrelevement: number; plafondPerAnneeSuivante: number }> = {
+  2025: { revenuAgricoleDeclare: 24_643, per: 3_854, impot: 0, tauxPrelevement: 0, plafondPerAnneeSuivante: 14_751 },
+};
+
+/** Plafond PER de l'année : celui de l'avis de l'année précédente s'il est connu, sinon l'estimation. */
+export const plafondPerDeLAnnee = (annee: number, revenuActivite: number) =>
+  AVIS_IMPOT[annee - 1]?.plafondPerAnneeSuivante ?? plafondPer(annee, revenuActivite);
+
+export const FOYER_DEFAUT: FoyerFiscal = { parts: { "2024": 1.5, "2025": 1.5, "2026": 1.5, "2027": 2, "2028": 2, "2029": 2 }, autresRevenus: {}, moyenneTriennale: true, beneficesAnterieurs: { "2023": 3_546 }, per: { "2025": 3_854, "2026": PER_ANNUEL, "2027": PER_ANNUEL, "2028": PER_ANNUEL, "2029": PER_ANNUEL } };
 
 export const partsDeLAnnee = (f: FoyerFiscal, annee: number) => f.parts[String(annee)] ?? (annee >= 2027 ? 2 : 1.5);
 
@@ -54,6 +80,8 @@ export interface ImpotAnnee {
   annee: number;
   revenuAgricole: number;
   autresRevenus: number;
+  /** Bénéfice imposé : celui de l'année, ou la moyenne triennale. */
+  revenuImpose: number;
   /** PER versé, et la part déduite (dans la limite du plafond). */
   per: number;
   perDeduit: number;
@@ -65,21 +93,44 @@ export interface ImpotAnnee {
   /** Année où l'impôt est réglé (acomptes et solde). */
   payeEn: number;
   definitif: boolean;
+  /** L'avis reçu pour cette année, s'il est connu. */
+  avis: (typeof AVIS_IMPOT)[number] | null;
 }
 
-export function impotDeLAnnee(e: ExerciceMsa, foyer: FoyerFiscal): ImpotAnnee {
+/**
+ * Bénéfice imposé d'une année : moyenne de l'année et des deux précédentes
+ * quand l'option est prise et que les trois sont connues (exercices de la
+ * prévision, sinon bénéfices antérieurs saisis), sinon le bénéfice de l'année.
+ */
+export function revenuImposeDeLAnnee(annee: number, exercices: ExerciceMsa[], foyer: FoyerFiscal): number {
+  const benef = (a: number) => {
+    const e = exercices.find((x) => x.annee === a);
+    if (e) return revenuProfessionnel(e);
+    const v = foyer.beneficesAnterieurs?.[String(a)];
+    return typeof v === "number" ? v : null;
+  };
+  const n = benef(annee);
+  if (n === null) return 0;
+  if (!foyer.moyenneTriennale) return Math.max(0, Math.round(n));
+  const n1 = benef(annee - 1), n2 = benef(annee - 2);
+  if (n1 === null || n2 === null) return Math.max(0, Math.round(n));
+  return Math.max(0, Math.round((n + n1 + n2) / 3));
+}
+
+export function impotDeLAnnee(e: ExerciceMsa, foyer: FoyerFiscal, exercices: ExerciceMsa[] = [e]): ImpotAnnee {
   const revenuAgricole = Math.max(0, revenuProfessionnel(e));
+  const revenuImpose = revenuImposeDeLAnnee(e.annee, exercices.some((x) => x.annee === e.annee) ? exercices.map((x) => (x.annee === e.annee ? e : x)) : [...exercices, e], foyer);
   const autresRevenus = Math.max(0, Math.round(foyer.autresRevenus[String(e.annee)] ?? 0));
   const parts = partsDeLAnnee(foyer, e.annee);
   const per = Math.max(0, Math.round(foyer.per?.[String(e.annee)] ?? 0));
-  const plafond = plafondPer(e.annee, revenuAgricole + autresRevenus);
+  const plafond = plafondPerDeLAnnee(e.annee, revenuImpose + autresRevenus);
   const perDeduit = Math.min(per, plafond);
-  const base = Math.max(0, revenuAgricole + autresRevenus - perDeduit);
+  const base = Math.max(0, revenuImpose + autresRevenus - perDeduit);
   const impot = impotSurLeRevenu(base, parts);
-  return { annee: e.annee, revenuAgricole, autresRevenus, per, perDeduit, plafondPer: plafond, parts, impot, tauxMoyen: base > 0 ? Math.round((impot / base) * 1000) / 10 : 0, payeEn: e.annee + 1, definitif: !!e.definitif };
+  return { annee: e.annee, revenuAgricole, revenuImpose, autresRevenus, per, perDeduit, plafondPer: plafond, parts, impot, tauxMoyen: base > 0 ? Math.round((impot / base) * 1000) / 10 : 0, payeEn: e.annee + 1, definitif: !!e.definitif, avis: AVIS_IMPOT[e.annee] ?? null };
 }
 
-export const impotDesExercices = (exercices: ExerciceMsa[], foyer: FoyerFiscal) => exercices.map((e) => impotDeLAnnee(e, foyer));
+export const impotDesExercices = (exercices: ExerciceMsa[], foyer: FoyerFiscal) => exercices.map((e) => impotDeLAnnee(e, foyer, exercices));
 
 /** Foyer relu (document Firestore) : parts de 1 à 10, revenus positifs. */
 export function lireFoyer(v: unknown): FoyerFiscal {
@@ -94,5 +145,10 @@ export function lireFoyer(v: unknown): FoyerFiscal {
   };
   // Un enregistrement d'avant le 01/12/2026 n'a pas de PER : les versements par défaut s'appliquent.
   const per = d.per && typeof d.per === "object" ? lire(d.per, 0, 1_000_000) : { ...FOYER_DEFAUT.per };
-  return { parts: { ...FOYER_DEFAUT.parts, ...lire(d.parts, 1, 10) }, autresRevenus: lire(d.autresRevenus, 0, 10_000_000), per };
+  const beneficesAnterieurs = d.beneficesAnterieurs && typeof d.beneficesAnterieurs === "object" ? lire(d.beneficesAnterieurs, -10_000_000, 10_000_000) : { ...FOYER_DEFAUT.beneficesAnterieurs };
+  return {
+    parts: { ...FOYER_DEFAUT.parts, ...lire(d.parts, 1, 10) }, autresRevenus: lire(d.autresRevenus, 0, 10_000_000), per,
+    moyenneTriennale: typeof d.moyenneTriennale === "boolean" ? d.moyenneTriennale : FOYER_DEFAUT.moyenneTriennale,
+    beneficesAnterieurs,
+  };
 }
