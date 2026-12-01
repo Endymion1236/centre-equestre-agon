@@ -12,7 +12,7 @@ const champ = "w-24 rounded-lg border border-gray-200 px-2 py-1 text-sm text-rig
 
 export function ImpotRevenu({ p, setP }: { p: ParametresMsa; setP: (f: (p: ParametresMsa) => ParametresMsa) => void }) {
   const lignes = impotDesExercices(p.exercices, p.foyer);
-  const majFoyer = (cle: "parts" | "autresRevenus", annee: number, v: string) => setP((x) => {
+  const majFoyer = (cle: "parts" | "autresRevenus" | "per", annee: number, v: string) => setP((x) => {
     const valeurs = { ...x.foyer[cle] };
     if (v.trim() === "") delete valeurs[String(annee)]; else valeurs[String(annee)] = Number(v);
     return { ...x, foyer: { ...x.foyer, [cle]: valeurs } };
@@ -31,7 +31,7 @@ export function ImpotRevenu({ p, setP }: { p: ParametresMsa; setP: (f: (p: Param
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead><tr className="text-xs text-gray-500">
-            <th className="text-left py-1">Revenus</th><th className="text-right px-2">Revenu du club</th><th className="text-right px-2">Autres revenus</th>
+            <th className="text-left py-1">Revenus</th><th className="text-right px-2">Revenu du club</th><th className="text-right px-2">Autres revenus</th><th className="text-right px-2">PER versé</th>
             <th className="text-right px-2">Parts</th><th className="text-right px-2">Impôt</th><th className="text-right px-2">Taux moyen</th><th className="text-right px-2">Payé en</th>
           </tr></thead>
           <tbody>
@@ -41,6 +41,11 @@ export function ImpotRevenu({ p, setP }: { p: ParametresMsa; setP: (f: (p: Param
                 <td className="px-2 text-right tabular-nums">{euros(l.revenuAgricole)}</td>
                 <td className="px-2 text-right"><input type="number" step={500} className={champ} value={p.foyer.autresRevenus[String(l.annee)] ?? ""} placeholder="0"
                   onChange={(e) => majFoyer("autresRevenus", l.annee, e.target.value)} aria-label={`Autres revenus ${l.annee}`} /></td>
+                <td className="px-2 text-right">
+                  <input type="number" step={100} className={champ} value={p.foyer.per[String(l.annee)] ?? ""} placeholder="0"
+                    onChange={(e) => majFoyer("per", l.annee, e.target.value)} aria-label={`PER versé ${l.annee}`} />
+                  {l.per > l.perDeduit && <div className="text-[10px] text-amber-700">plafond ≈ {euros(l.plafondPer)}</div>}
+                </td>
                 <td className="px-2 text-right"><input type="number" step={0.25} min={1} className={`${champ} w-16`} value={p.foyer.parts[String(l.annee)] ?? partsDeLAnnee(p.foyer, l.annee)}
                   onChange={(e) => majFoyer("parts", l.annee, e.target.value)} aria-label={`Parts ${l.annee}`} /></td>
                 <td className="px-2 text-right tabular-nums font-semibold">{euros(l.impot)}</td>
@@ -53,6 +58,9 @@ export function ImpotRevenu({ p, setP }: { p: ParametresMsa; setP: (f: (p: Param
       </div>
       <p className="text-xs text-gray-500">
         « Autres revenus » : ce que tu déclares en plus du club (Emmeline n&apos;est pas dans ton foyer fiscal tant que vous n&apos;êtes ni mariés ni pacsés).
+        « PER versé » : versements de l&apos;année sur ton plan d&apos;épargne retraite (327,74 € par mois = 3 933 € par an, mis à partir des revenus 2026),
+        déduits du revenu comme sur ta déclaration (case 6NS), dans la limite d&apos;environ 10 % de tes revenus. Le cabinet ne les déduit pas du bilan
+        (ligne GZ vide en 2024, 2025 et 2026) : ils ne baissent donc pas la MSA.
         Les montants saisis s&apos;enregistrent avec le bouton « Enregistrer » de la prévision MSA.
       </p>
     </section>
