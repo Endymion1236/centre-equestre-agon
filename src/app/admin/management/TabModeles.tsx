@@ -9,6 +9,7 @@ import type {
   JourSemaine, CategorieTache, TachePlanifiee,
 } from "./types";
 import { JOURS, JOURS_LABELS, CATEGORIES, fmtDuree } from "./types";
+import { remplacerTache, saisieDepuisTache, tacheDepuisSaisie } from "./modeles-utils";
 
 interface Props {
   modeles: ModelePlanning[];
@@ -57,6 +58,9 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
     heureDebut: "08:00",
     dureeMinutes: 30,
   });
+  // Tâche en cours de modification (indice dans form.taches) ; null = ajout.
+  const [editTacheIdx, setEditTacheIdx] = useState<number | null>(null);
+  const [editJour, setEditJour] = useState<JourSemaine | null>(null);
 
   const activeSalaries = salaries.filter(s => s.actif);
 
@@ -67,6 +71,7 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
     setEditId(null);
     setShowCreate(false);
     setAddJour(null);
+    setEditTacheIdx(null);
   };
 
   const openEdit = (m: ModelePlanning) => {
@@ -80,6 +85,7 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
     setEditId(m.id);
     setShowCreate(true);
     setAddJour(null);
+    setEditTacheIdx(null);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -91,6 +97,37 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
     onModeleOuvert?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeleAModifier, modeles]);
+
+  const fermerSaisie = () => {
+    setAddJour(null);
+    setEditTacheIdx(null);
+    setEditJour(null);
+    setAddForm({ tacheTypeId: "", salarieId: "", heureDebut: "08:00", dureeMinutes: 30 });
+  };
+
+  const ouvrirModifTache = (idx: number) => {
+    const t = form.taches[idx];
+    if (!t) return;
+    const { jour, ...reste } = saisieDepuisTache(t);
+    setAddForm(reste);
+    setEditJour(jour);
+    setAddJour(jour);
+    setEditTacheIdx(idx);
+  };
+
+  const enregistrerModifTache = () => {
+    if (editTacheIdx === null || !editJour) return;
+    const ancienne = form.taches[editTacheIdx];
+    const nouvelle = tacheDepuisSaisie(
+      { ...addForm, jour: editJour },
+      tachesType.find(t => t.id === addForm.tacheTypeId),
+      activeSalaries.find(s => s.id === addForm.salarieId),
+      ancienne,
+    );
+    if (!nouvelle) { toast("Choisissez une tâche et un salarié", "error"); return; }
+    setForm(prev => ({ ...prev, taches: remplacerTache(prev.taches, editTacheIdx, nouvelle) }));
+    fermerSaisie();
+  };
 
   const addTacheToForm = () => {
     if (!addJour || !addForm.tacheTypeId || !addForm.salarieId) return;
@@ -110,12 +147,12 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
     };
 
     setForm(prev => ({ ...prev, taches: [...prev.taches, newTache] }));
-    setAddJour(null);
-    setAddForm({ tacheTypeId: "", salarieId: "", heureDebut: "08:00", dureeMinutes: 30 });
+    fermerSaisie();
   };
 
   const removeTacheFromForm = (idx: number) => {
     setForm(prev => ({ ...prev, taches: prev.taches.filter((_, i) => i !== idx) }));
+    fermerSaisie();
   };
 
   const handleSave = async () => {
@@ -283,7 +320,8 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-body text-xs font-semibold text-blue-800">{JOURS_LABELS[jour]}</span>
                     <button type="button"
-                      onClick={() => setAddJour(addJour === jour ? null : jour)}
+                      onClick={() => { if (addJour === jour && editTacheIdx === null) fermerSaisie(); else { fermerSaisie(); setAddJour(jour); } }}
+                      title="Ajouter une tâche"
                       className="text-blue-500 bg-transparent border-none cursor-pointer hover:text-blue-400"
                     >
                       <Plus size={14} />
@@ -298,15 +336,23 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                     const realIdx = form.taches.indexOf(t);
                     const cat = CATEGORIES.find(c => c.id === t.categorie);
                     return (
-                      <div key={realIdx} className="flex items-center gap-1 bg-white rounded px-2 py-1.5 mb-1 text-[11px]">
+                      <div key={realIdx} className={`flex items-center gap-1 rounded px-2 py-1.5 mb-1 text-[11px] ${editTacheIdx === realIdx ? "bg-blue-100 ring-1 ring-blue-400" : "bg-white"}`}>
                         <span>{cat?.emoji}</span>
-                        <div className="flex-1 min-w-0">
+                        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => ouvrirModifTache(realIdx)} title="Modifier cette tâche">
                           <div className="font-body font-medium text-gray-800 truncate">{t.tacheLabel}</div>
                           <div className="font-body text-gray-400">{t.heureDebut} · {fmtDuree(t.dureeMinutes)} · {t.salarieName}</div>
                         </div>
                         <button type="button"
+                          onClick={() => ouvrirModifTache(realIdx)}
+                          className="text-blue-500 hover:text-blue-700 bg-transparent border-none cursor-pointer p-0 mr-1"
+                          title="Modifier cette tâche"
+                        >
+                          <Edit2 size={12} />
+                        </button>
+                        <button type="button"
                           onClick={() => removeTacheFromForm(realIdx)}
                           className="text-red-400 hover:text-red-600 bg-transparent border-none cursor-pointer p-0"
+                          title="Supprimer cette tâche"
                         >
                           <X size={12} />
                         </button>
@@ -317,6 +363,19 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                   {/* Formulaire d'ajout inline */}
                   {addJour === jour && (
                     <div className="mt-2 bg-blue-50 rounded-lg p-2 space-y-2">
+                      {editTacheIdx !== null && (
+                        <>
+                          <div className="font-body text-[11px] font-semibold text-blue-800">Modifier la tâche</div>
+                          <select
+                            value={editJour ?? jour}
+                            onChange={e => setEditJour(e.target.value as JourSemaine)}
+                            className="w-full px-2 py-1.5 border border-gray-200 rounded font-body text-xs"
+                            aria-label="Jour"
+                          >
+                            {JOURS.map(j => <option key={j} value={j}>{JOURS_LABELS[j]}</option>)}
+                          </select>
+                        </>
+                      )}
                       <select
                         value={addForm.tacheTypeId}
                         onChange={e => setAddForm(p => ({ ...p, tacheTypeId: e.target.value }))}
@@ -326,6 +385,9 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                         {tachesType.map(t => (
                           <option key={t.id} value={t.id}>{CATEGORIES.find(c => c.id === t.categorie)?.emoji} {t.label}</option>
                         ))}
+                        {editTacheIdx !== null && form.taches[editTacheIdx] && !tachesType.some(t => t.id === form.taches[editTacheIdx].tacheTypeId) && (
+                          <option value={form.taches[editTacheIdx].tacheTypeId}>{form.taches[editTacheIdx].tacheLabel}</option>
+                        )}
                       </select>
                       <select
                         value={addForm.salarieId}
@@ -336,6 +398,9 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                         {activeSalaries.map(s => (
                           <option key={s.id} value={s.id}>{s.nom}</option>
                         ))}
+                        {editTacheIdx !== null && form.taches[editTacheIdx] && !activeSalaries.some(s => s.id === form.taches[editTacheIdx].salarieId) && (
+                          <option value={form.taches[editTacheIdx].salarieId}>{form.taches[editTacheIdx].salarieName} (plus actif)</option>
+                        )}
                       </select>
                       <div className="flex gap-2">
                         <select
@@ -357,14 +422,14 @@ export default function TabModeles({ modeles, tachesType, salaries, onRefresh, m
                       </div>
                       <div className="flex gap-2">
                         <button type="button"
-                          onClick={addTacheToForm}
+                          onClick={editTacheIdx !== null ? enregistrerModifTache : addTacheToForm}
                           disabled={!addForm.tacheTypeId || !addForm.salarieId}
                           className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 bg-blue-500 text-white rounded font-body text-xs font-medium border-none cursor-pointer disabled:opacity-40"
                         >
-                          <Plus size={12} /> Ajouter
+                          {editTacheIdx !== null ? <><Save size={12} /> Valider</> : <><Plus size={12} /> Ajouter</>}
                         </button>
                         <button type="button"
-                          onClick={() => setAddJour(null)}
+                          onClick={fermerSaisie}
                           className="px-2 py-1.5 bg-gray-200 text-gray-600 rounded font-body text-xs border-none cursor-pointer"
                         >
                           Annuler
