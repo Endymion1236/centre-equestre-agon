@@ -14,6 +14,7 @@ import { PARAMETRES_MSA_DEFAUT, type ParametresMsa } from "@/lib/prevision-msa-d
 import { EstimationExercice } from "./EstimationExercice";
 import { ImpotRevenu } from "./ImpotRevenu";
 import { impotDeLAnnee } from "@/lib/prevision-impot";
+import { ControleDep } from "./ControleDep";
 
 const endpoint = "/api/admin/msa-prevision";
 const euros = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -115,7 +116,7 @@ export default function PrevisionMsaPage() {
 
       <section className={carte}>
         <h2 className="font-semibold text-blue-900">Exercices (chiffres des bilans du cabinet)</h2>
-        <p className="text-xs text-gray-500">Résultat fiscal = ligne XB de l&apos;imprimé 2151 de la liasse ; épargne de précaution = ligne XP.</p>
+        <p className="text-xs text-gray-500">Résultat fiscal = ligne XB de l&apos;imprimé 2151 de la liasse ; épargne de précaution = ligne XP. Sous chaque exercice : le plafond que la loi autorise pour cette épargne.</p>
         <div className="space-y-2">
           {p.exercices.map((e) => {
             const revenu = revenuProfessionnel(e);
@@ -130,6 +131,7 @@ export default function PrevisionMsaPage() {
                 <label className="flex items-center gap-1 text-xs text-gray-600">
                   <input type="checkbox" checked={!!e.definitif} onChange={(ev) => majExercice(e.annee, "definitif", ev.target.checked)} /> Bilan définitif</label>
                 <button type="button" onClick={() => retirerExercice(e.annee)} className="text-xs text-red-600 underline">Retirer</button>
+                <ControleDep exercice={e} exercices={p.exercices} className="col-span-2 sm:col-span-6" />
                 <input className={`${champ} col-span-2 sm:col-span-6`} placeholder="Source (bilan, date)" value={e.source ?? ""} onChange={(ev) => majExercice(e.annee, "source", ev.target.value)} />
               </div>
             );
@@ -203,6 +205,9 @@ export default function PrevisionMsaPage() {
           <h2 className="font-semibold text-blue-900">Et si l&apos;épargne de précaution {dernier.annee} était différente ?</h2>
           <label className="block text-sm">Épargne de précaution (€)
             <input type="number" className={champ} placeholder={String(dernier.epargnePrecaution ?? 0)} value={simulationDep} onChange={(e) => setSimulationDep(e.target.value)} /></label>
+          {simulationDep.trim() !== "" && (
+            <ControleDep exercice={{ ...dernier, epargnePrecaution: Math.max(0, Number(simulationDep) || 0) }} exercices={p.exercices} />
+          )}
           {simulation !== null && prevision && (
             <p className="text-sm">MSA {anneeCible} : <b>{euros(simulation.msa)}</b> ({simulation.msa >= prevision.calcul.total ? "+" : ""}{euros(simulation.msa - prevision.calcul.total)} par rapport à la prévision)
               {" "}· impôt sur les revenus {dernier.annee} : <b>{euros(simulation.impot)}</b> ({simulation.impot >= impotActuel ? "+" : ""}{euros(simulation.impot - impotActuel)}).

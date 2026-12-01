@@ -358,5 +358,20 @@ export const CHAPITRE_QUESTIONS_COMPTABLES: ManualChapter = {
         "Chaque trimestre, reporte la déclaration déposée par la comptable (bouton « Saisir la déclaration du cabinet » sous la préparation) : l'écart ligne par ligne s'affiche, et la veille le signale tant qu'il n'est pas expliqué.",
       ],
     },
+    {
+      id: "epargne-precaution-plafond",
+      title: "Combien puis-je mettre en épargne de précaution ?",
+      text: `
+        <p>L'épargne de précaution (DEP) retire une somme du bénéfice imposable : moins d'impôt et de MSA cette année-là, et la somme redevient un revenu l'année où elle est utilisée (dans les 10 ans).</p>
+        <p><strong>Plafond de l'exercice</strong> (clôtures de 2026, revalorisé chaque année) : tout le bénéfice jusqu'à 33 234 € ; ensuite 33 234 € + 30 % de ce qui dépasse, jusqu'à 61 544 € de bénéfice ; puis 41 728 € + 20 % de ce qui dépasse, jusqu'à 92 317 € ; au-delà + 10 %, avec un maximum d'environ 51 000 €.</p>
+        <p><strong>Gestion → Prévision MSA</strong> affiche ce plafond sous chaque exercice et dans la simulation : vert dans le plafond, orange pour un écart de moins de 100 € (le cabinet calcule sur le bénéfice exact de la liasse), rouge au-delà.</p>
+      `,
+      href: "/admin/comptabilite/prevision-msa",
+      tips: [
+        "Au moins la moitié de la somme déduite doit être déposée sur un compte bancaire réservé à cela, dans les 6 mois de la clôture.",
+        "Les épargnes pas encore réutilisées ne doivent pas dépasser 150 000 € au total.",
+        "Le montant définitif est celui du cabinet (ligne XP de la liasse).",
+      ],
+    },
   ],
 };
