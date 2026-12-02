@@ -8,6 +8,17 @@
 import { useState } from "react";
 import { Landmark, Loader2, X } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
+import Link from "next/link";
+import { actionLigne, phraseEcart, type ActionLigne } from "@/lib/controle-banque";
+
+/** Ce qu'il faut faire pour une ligne, et le lien vers l'écran (02/12/2026). */
+function Action({ a }: { a: ActionLigne }) {
+  return (
+    <div className="text-[11px] text-blue-900 bg-blue-50/60 rounded px-2 py-1 mt-1">
+      → {a.texte} <Link href={a.lien} className="underline font-semibold whitespace-nowrap">Ouvrir {a.ecran}</Link>
+    </div>
+  );
+}
 
 const eur = (n: number) => `${(Number(n) || 0).toFixed(2).replace(".", ",")} €`;
 const dateFr = (iso: string) => String(iso || "").split("-").reverse().join("/");
@@ -77,51 +88,77 @@ export function BoutonControleBanque({ period }: { period: string }) {
                       {res.avertissements.map((a: string, i: number) => <div key={i}>• {a}</div>)}
                     </div>
                   )}
+                  <div className={`rounded-xl p-3 text-base font-semibold ${Math.abs(res.ecart) < 0.01 ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-900"}`}>
+                    {phraseEcart(res.ecart)}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">Mouvements du relevé</div><div className="text-lg font-semibold">{eur(res.totalReleve)}</div></div>
-                    <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">Compte 512 du FEC</div><div className="text-lg font-semibold">{eur(res.totalFec)}</div></div>
+                    <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">Entrées − sorties à la banque</div><div className="text-lg font-semibold">{eur(res.totalReleve)}</div></div>
+                    <div className="rounded-xl bg-slate-50 p-3"><div className="text-xs text-slate-500">Entrées − sorties en comptabilité</div><div className="text-lg font-semibold">{eur(res.totalFec)}</div></div>
                     <div className={`rounded-xl p-3 ${Math.abs(res.ecart) < 0.01 ? "bg-green-50" : "bg-red-50"}`}>
-                      <div className="text-xs text-slate-500">Écart (FEC − relevé)</div>
+                      <div className="text-xs text-slate-500">Différence</div>
                       <div className={`text-lg font-semibold ${Math.abs(res.ecart) < 0.01 ? "text-green-700" : "text-red-700"}`}>{eur(res.ecart)}</div>
                     </div>
                   </div>
-                  <div className="text-xs text-slate-500">
-                    {res.apparies} mouvement(s) rapproché(s). {Math.abs(res.ecart) >= 0.01 && (res.ecart > 0
-                      ? "Le FEC compte plus d'argent en banque que le relevé : un encaissement en double ou jamais reçu, ou un débit du relevé absent du FEC."
-                      : "Le FEC compte moins d'argent en banque que le relevé : une sortie comptée deux fois, ou un crédit du relevé absent du FEC.")}
-                  </div>
+                  {res.soldes && res.soldes.debut != null && res.soldes.fin != null && (
+                    <div className="rounded-xl border border-slate-200 p-3 text-xs">
+                      <div className="font-semibold text-slate-700 mb-1">Soldes du compte ({res.soldes.compte}, saisis dans Trésorerie)</div>
+                      <div>Début du mois : <b>{eur(res.soldes.debut)}</b> · fin du mois à la banque : <b>{eur(res.soldes.fin)}</b> · fin du mois selon la comptabilité : <b>{eur(res.soldes.finComptable)}</b></div>
+                      {res.soldes.mouvementsComplets === false && (
+                        <div className="text-red-700 mt-1">
+                          ⚠ Début + mouvements importés = {eur(res.soldes.finSelonMouvements)}, pas le solde de fin : des mouvements de la banque n&apos;ont pas été importés (CSV du mois au Rapprochement, débits dans Dépenses). Le contrôle ne peut être juste qu&apos;une fois tout importé.
+                        </div>
+                      )}
+                      {res.soldes.mouvementsComplets === true && <div className="text-green-700 mt-1">✓ Tous les mouvements de la banque du mois sont importés.</div>}
+                    </div>
+                  )}
+                  {res.bouclage?.postes?.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 p-3 text-xs">
+                      <div className="font-semibold text-slate-700 mb-1">D&apos;où vient la différence</div>
+                      {res.bouclage.postes.map((p: any) => (
+                        <div key={p.libelle} className="flex justify-between gap-3 py-0.5"><span>{p.libelle} ({p.nb})</span><span className="font-semibold whitespace-nowrap">{eur(p.montant)}</span></div>
+                      ))}
+                      <div className={`mt-1 font-semibold ${Math.abs(res.bouclage.reste) < 0.01 ? "text-green-700" : "text-red-700"}`}>
+                        {Math.abs(res.bouclage.reste) < 0.01 ? `= ${eur(res.ecart)} : toute la différence est expliquée par les lignes ci-dessous.` : `Reste ${eur(res.bouclage.reste)} que les lignes ci-dessous n'expliquent pas.`}
+                      </div>
+                    </div>
+                  )}
+                  <div className="text-[11px] text-slate-500">{res.apparies} mouvement(s) identiques des deux côtés, rien à faire. Sous chaque ligne à expliquer : ce qu&apos;il faut vérifier, et où.</div>
 
                   {res.releveSeul?.length > 0 && (
                     <div>
-                      <div className="font-semibold text-red-700 mb-1">Au relevé, absent du FEC ({res.releveSeul.length})</div>
+                      <div className="font-semibold text-red-700 mb-1">À la banque, absent de la comptabilité ({res.releveSeul.length})</div>
                       {res.releveSeul.map((r: any) => (
                         <div key={r.id} className="flex justify-between gap-3 py-1 border-b border-gray-50 text-xs">
                           <span>{dateFr(r.date)} · {r.libelle}{r.note ? <span className="text-amber-700"> — {r.note}</span> : null}{!r.note && r.montant > 0 && estRemiseSepa(r.libelle) ? <span className="text-amber-700"> — remise de prélèvements : leurs écritures sont peut-être datées du mois précédent (voir Prélèvements SEPA → Remises)</span> : null}</span>
                           <span className="font-semibold whitespace-nowrap">{eur(r.montant)}</span>
                         </div>
-                      ))}
+                      )).flatMap((el: any, i: number) => [el, <Action key={`a-${i}`} a={actionLigne("releveSeul", res.releveSeul[i].libelle, res.releveSeul[i].montant)} />])}
                       {res.remisesSepa?.filter((x: any) => res.releveSeul.some((r: any) => r.id === x.releveId)).map((x: any) => <div key={x.releveId} className="text-xs"><DetailRemise remise={x} /></div>)}
                     </div>
                   )}
                   {res.fecSeul?.length > 0 && (
                     <div>
-                      <div className="font-semibold text-red-700 mb-1">Dans le FEC, absent du relevé ({res.fecSeul.length})</div>
+                      <div className="font-semibold text-red-700 mb-1">Dans la comptabilité, sans mouvement à la banque ({res.fecSeul.length})</div>
                       {res.fecSeul.map((f: any, i: number) => (
-                        <div key={i} className="flex justify-between gap-3 py-1 border-b border-gray-50 text-xs">
-                          <span>{dateFr(f.date)} · {f.journal} n° {f.numero} · {f.libelle}</span>
-                          <span className="font-semibold whitespace-nowrap">{eur(f.montant)}</span>
+                        <div key={i} className="py-1 border-b border-gray-50 text-xs">
+                          <div className="flex justify-between gap-3">
+                            <span>{dateFr(f.date)} · {f.libelle} <span className="text-slate-400">({f.journal} n° {f.numero})</span></span>
+                            <span className="font-semibold whitespace-nowrap">{eur(f.montant)}</span>
+                          </div>
+                          <Action a={actionLigne("fecSeul", f.libelle, f.montant, f.journal)} />
                         </div>
                       ))}
                     </div>
                   )}
                   {res.remisesIncompletes?.length > 0 && (
                     <div>
-                      <div className="font-semibold text-red-700 mb-1">Remises que le FEC n&apos;a qu&apos;en partie ({res.remisesIncompletes.length})</div>
+                      <div className="font-semibold text-red-700 mb-1">Remises que la comptabilité n&apos;a qu&apos;en partie ({res.remisesIncompletes.length})</div>
                       {res.remisesIncompletes.map((x: any, i: number) => (
                         <div key={i} className="py-1 border-b border-gray-50 text-xs">
                           <div className="flex justify-between gap-3"><span>{dateFr(x.releve.date)} · {x.releve.libelle}</span><span className="font-semibold whitespace-nowrap">{eur(x.releve.montant)}</span></div>
                           <div className="text-slate-600">{x.nb} ligne(s) du {dateFr(x.date)} au FEC pour {eur(x.total)} : <b className="text-red-700">écart {eur(x.ecart)}</b>{estRemiseSepa(x.releve.libelle) && !res.remisesSepa?.some((r: any) => r.releveId === x.releve.id) ? " — comparez à la remise dans Prélèvements SEPA : une échéance prélevée sans encaissement, ou encaissée à une autre date." : ""}</div>
                           <DetailRemise remise={res.remisesSepa?.find((r: any) => r.releveId === x.releve.id)} />
+                          <Action a={actionLigne("remise", x.releve.libelle, x.releve.montant)} />
                         </div>
                       ))}
                     </div>
@@ -135,7 +172,7 @@ export function BoutonControleBanque({ period }: { period: string }) {
                           <span className="font-semibold whitespace-nowrap text-red-700">{eur(x.ecart)}</span>
                         </div>
                       ))}
-                      <div className="text-[11px] text-slate-500 mt-1">Les « points à regarder » du FEC disent quelles écritures expliquent l&apos;écart (mode de paiement mal saisi, rapprochement à revoir).</div>
+                      <Action a={actionLigne("montant", "", 0)} />
                     </div>
                   )}
                   {res.annulations?.length > 0 && (

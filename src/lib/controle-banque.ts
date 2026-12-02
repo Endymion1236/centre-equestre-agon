@@ -277,3 +277,106 @@ export function texteControleBanque(mois: string, c: ControleBanque, avertisseme
   if (c.decales.length) lignes.push("", "Même montant, dates différentes (décalage, sans écart d'argent) :", ...c.decales.map((x) => `  relevé ${d(x.releve.date)} / FEC ${d(x.fec.date)}  ${x.releve.libelle}  ${e(x.releve.montant)}`));
   return lignes.join("\n");
 }
+
+// ── Lecture en clair (02/12/2026) ────────────────────────────────────────
+// Nicolas : « c'est bien clair, le contrôle de banque ? » — non : jargon,
+// signes, et rien ne disait quoi faire. Ce qui suit est pour l'écran (mots
+// simples, une action par ligne) et pour le fichier du cabinet (soldes et
+// bouclage de l'écart).
+
+const eurFr = (n: number) => `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const arr = (n: number) => Math.round(n * 100) / 100;
+
+/** L'écart dit en une phrase, sans signe à interpréter. */
+export function phraseEcart(ecart: number): string {
+  if (Math.abs(ecart) < 0.01) return "La comptabilité et la banque sont d'accord : aucun écart ce mois-ci.";
+  return ecart > 0
+    ? `D'après la comptabilité, il y a ${eurFr(ecart)} de plus sur le compte que ce que dit la banque.`
+    : `D'après la comptabilité, il y a ${eurFr(-ecart)} de moins sur le compte que ce que dit la banque.`;
+}
+
+export interface PosteBouclage { libelle: string; nb: number; montant: number }
+
+/**
+ * L'écart, poste par poste : la somme des postes doit redonner l'écart. Ce
+ * qui reste (`reste`) n'est expliqué par aucune ligne listée.
+ */
+export function bouclageControle(c: ControleBanque): { postes: PosteBouclage[]; explique: number; reste: number } {
+  const somme = (xs: number[]) => arr(xs.reduce((s, x) => s + x, 0));
+  const postes: PosteBouclage[] = [
+    { libelle: "Dans la comptabilité, sans mouvement en banque", nb: c.fecSeul.length, montant: somme(c.fecSeul.map((f) => f.montant)) },
+    { libelle: "Corrections d'un mois précédent (virements encaissés en trop)", nb: (c.correctionsAnterieures || []).length, montant: somme((c.correctionsAnterieures || []).map((f) => f.montant)) },
+    { libelle: "À la banque, absent de la comptabilité", nb: c.releveSeul.length, montant: -somme(c.releveSeul.map((r) => r.montant)) },
+    { libelle: "Remises que la comptabilité n'a qu'en partie", nb: c.remisesIncompletes.length, montant: somme(c.remisesIncompletes.map((x) => x.ecart)) },
+    { libelle: "Même opération, montant différent", nb: c.montantsDifferents.length, montant: somme(c.montantsDifferents.map((x) => x.ecart)) },
+  ].filter((p) => p.nb > 0 && Math.abs(p.montant) >= 0.005);
+  const explique = somme(postes.map((p) => p.montant));
+  return { postes, explique, reste: arr(c.ecart - explique) };
+}
+
+export interface ActionLigne { texte: string; lien: string; ecran: string }
+
+/** Quoi faire pour une ligne à expliquer, et où. */
+export function actionLigne(type: "fecSeul" | "releveSeul" | "remise" | "montant" | "correction", libelle: string, montant: number, journal = ""): ActionLigne {
+  const l = String(libelle || "");
+  const sepa = /pr[ée]l[èe]vement sepa|prlv|avis de pr[ée]l|prel ech|remise prlv/i.test(l);
+  const rappro = { lien: "/admin/comptabilite?tab=rapprochement", ecran: "Rapprochement" };
+  if (type === "correction") return { texte: "Annule un virement encaissé en trop un mois précédent : normal, rien à faire si l'encaissement annulé n'avait pas non plus de virement à la banque.", lien: "/admin/paiements", ecran: "Paiements → Journal" };
+  if (type === "remise") return sepa
+    ? { texte: "Remise de prélèvements : comparez-la, échéance par échéance, à la remise dans Prélèvements SEPA (échéance prélevée sans encaissement, ou encaissée un autre jour).", lien: "/admin/sepa", ecran: "Prélèvements SEPA" }
+    : { texte: "Remise carte : comparez-la aux paiements carte du jour (bouton « Cartes : banque / caisse »).", lien: "/admin/comptabilite", ecran: "Comptabilité → FEC" };
+  if (type === "montant") return { texte: "Même opération des deux côtés, montant différent : corrigez le montant dans Dépenses ou l'encaissement au journal.", lien: "/admin/comptabilite/depenses", ecran: "Dépenses" };
+  if (type === "releveSeul") return montant > 0
+    ? { texte: "Argent reçu à la banque sans encaissement correspondant : pointez-le au Rapprochement (ou classez-le s'il ne vient pas d'une famille).", ...rappro }
+    : { texte: "Débit de la banque absent de la comptabilité : classez-le dans Dépenses.", lien: "/admin/comptabilite/depenses", ecran: "Dépenses" };
+  // Dans la comptabilité, sans mouvement en banque.
+  if (sepa) return { texte: "Prélèvement encaissé dans l'application mais introuvable à la banque : vérifiez la remise dans Prélèvements SEPA (date de prélèvement, échéance rejetée ?) et que le crédit de la remise est bien importé au Rapprochement.", lien: "/admin/sepa", ecran: "Prélèvements SEPA" };
+  if (journal === "BQ") return { texte: "Débit du tableau des opérations sans ligne à la banque : saisi deux fois, ou daté d'un autre mois ?", lien: "/admin/comptabilite/depenses", ecran: "Dépenses" };
+  if (/virement/i.test(l)) return { texte: "Virement encaissé sans virement reçu à la banque ce mois-ci : vérifiez au Rapprochement (reçu un autre mois, ou encaissé par erreur).", ...rappro };
+  if (/carte|\bcb\b/i.test(l)) return { texte: "Paiement carte sans remise correspondante : vérifiez la remise carte du jour.", ...rappro };
+  return { texte: "Écriture sans mouvement à la banque : vérifiez le mode de paiement (espèces ou chèque saisi comme virement ?).", lien: "/admin/paiements", ecran: "Paiements → Journal" };
+}
+
+/** Le compte de Trésorerie qui correspond au 512 (Crédit Agricole). */
+export function choisirCompte512(comptes: string[], horsTotal: string[] = [], estCa: (nom: string) => boolean = (n) => /cr[ée]dit agricole|\bca\b/i.test(n)): string | null {
+  const ca = comptes.find(estCa);
+  if (ca) return ca;
+  const comptes_ = comptes.filter((c) => !horsTotal.includes(c));
+  return comptes_.length === 1 ? comptes_[0] : comptes.find((c) => /courant/i.test(c)) || null;
+}
+
+export interface SoldesControle {
+  compte: string;
+  debut: number | null;
+  fin: number | null;
+  /** Début + mouvements importés du relevé : doit retomber sur le solde de fin. */
+  finSelonMouvements: number | null;
+  /** Début + mouvements du 512 du FEC : le solde que la comptabilité donne. */
+  finComptable: number | null;
+  /** Les mouvements importés expliquent-ils le passage du solde de début au solde de fin ? */
+  mouvementsComplets: boolean | null;
+}
+
+export function soldesControle(compte: string, debut: number | null, fin: number | null, c: Pick<ControleBanque, "totalReleve" | "totalFec">): SoldesControle {
+  const finSelonMouvements = debut == null ? null : arr(debut + c.totalReleve);
+  return {
+    compte, debut, fin, finSelonMouvements,
+    finComptable: debut == null ? null : arr(debut + c.totalFec),
+    mouvementsComplets: finSelonMouvements == null || fin == null ? null : Math.abs(finSelonMouvements - fin) < 0.01,
+  };
+}
+
+/** Bloc de texte pour le cabinet : soldes et bouclage. */
+export function texteSoldesBouclage(s: SoldesControle | null, b: ReturnType<typeof bouclageControle>): string {
+  const l: string[] = [];
+  if (s && s.debut != null && s.fin != null) {
+    l.push("", `Soldes du relevé (${s.compte}) : début ${eurFr(s.debut)}, fin ${eurFr(s.fin)}.`);
+    l.push(`Solde de fin selon la comptabilité (début + compte 512 du mois) : ${eurFr(s.finComptable!)}.`);
+    if (s.mouvementsComplets === false) l.push(`Attention : début + mouvements importés du relevé = ${eurFr(s.finSelonMouvements!)}, pas le solde de fin : des mouvements du relevé manquent à l'import (CSV au Rapprochement ou débits dans Dépenses).`);
+  }
+  if (b.postes.length) {
+    l.push("", "Écart expliqué par :", ...b.postes.map((p) => `  ${p.libelle} (${p.nb}) : ${eurFr(p.montant)}`));
+    l.push(Math.abs(b.reste) < 0.01 ? "  → l'écart est entièrement expliqué par les lignes ci-dessous." : `  → reste ${eurFr(b.reste)} non expliqué.`);
+  }
+  return l.join("\n");
+}

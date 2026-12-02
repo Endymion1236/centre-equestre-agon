@@ -23,7 +23,7 @@ import { genererPdfSyntheseCompta } from "@/lib/compta-synthese-pdf";
 import { adressesComptable, construireColisComptable, corpsEmailComptable, encaissementsDuMois, facturesDuMois, fecDuMois, nomMoisLong, dateFactureSecondes } from "@/lib/envoi-comptable-utils";
 import { archiverPiecesDuMois, chargerLignesMois } from "@/lib/lignes-mois";
 import type { CreditBancaireFec } from "@/lib/fec-achats-banque";
-import { avertissementsControle, comparerBanque, lignesBanqueDuFec, texteControleBanque, type MouvementReleve } from "@/lib/controle-banque";
+import { avertissementsControle, bouclageControle, choisirCompte512, comparerBanque, lignesBanqueDuFec, soldesControle, texteControleBanque, texteSoldesBouclage, type ControleBanque, type MouvementReleve, type SoldesControle } from "@/lib/controle-banque";
 import { banqueDepense, type SourceBanqueDepense } from "@/lib/banque-depense";
 import { avoirsDuMois } from "@/lib/avoir-fournisseur";
 import { detailRemiseSepa, remisePourCredit, type DetailRemiseSepa, type EncaissementSepa } from "@/lib/remise-sepa-controle";
@@ -172,14 +172,44 @@ export async function controleBanqueDepuis(
   const releveImporte = { debits: debits.length, credits: releve.length - debits.length };
   const tableauIncomplet = !tableau || !!tableau.limite;
   const avertissements = avertissementsControle({ ...releveImporte, tableauIncomplet, moisCeleris: fec.source === "celeris", autresComptes: debitsDuMois.length - debits.length });
+  const [soldes, bouclage] = [await soldesTresorerie(mois, c), bouclageControle(c)];
   const remisesSepa = await detaillerRemisesSepa(mois, [...c.remisesIncompletes.map((x) => x.releve), ...c.releveSeul].filter((r) => r.montant > 0))
     .catch((e) => { console.error("[controle-banque] remises SEPA illisibles", e); return []; });
   return {
     mois, ...c, remisesSepa,
     releveImporte, tableauIncomplet, avertissements,
     bloquants: fec.bloquants,
-    texte: texteControleBanque(mois, c, avertissements) + texteRemisesSepa(remisesSepa),
+    soldes, bouclage,
+    texte: texteControleBanque(mois, c, avertissements) + texteSoldesBouclage(soldes, bouclage) + texteRemisesSepa(remisesSepa),
   };
+}
+
+/**
+ * Soldes de début et de fin du mois saisis dans Trésorerie, pour le compte
+ * du Crédit Agricole (512) : le cabinet valide un solde, pas une somme de
+ * mouvements (02/12/2026). Null si les soldes ne sont pas saisis.
+ */
+async function soldesTresorerie(mois: string, c: ControleBanque): Promise<SoldesControle | null> {
+  try {
+    const d = new Date(`${mois}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1);
+    const precedent = d.toISOString().slice(0, 7);
+    const [reglages, snap] = await Promise.all([
+      adminDb.collection("settings").doc("tresorerie").get(),
+      adminDb.collection("tresorerie-releves").where("mois", "in", [precedent, mois]).get(),
+    ]);
+    const r = reglages.exists ? (reglages.data() as any) : {};
+    const comptes: string[] = Array.isArray(r.comptes) && r.comptes.length ? r.comptes.map(String) : ["Compte courant"];
+    const compte = choisirCompte512(comptes, Array.isArray(r.horsTotal) ? r.horsTotal.map(String) : []);
+    if (!compte) return null;
+    const solde = (m: string) => {
+      const x = snap.docs.map((doc) => doc.data() as any).find((x) => x.mois === m && String(x.compte || "Compte courant") === compte);
+      return x && Number.isFinite(Number(x.montant)) ? Number(x.montant) : null;
+    };
+    return soldesControle(compte, solde(precedent), solde(mois), c);
+  } catch (e) {
+    console.error("[controle-banque] soldes de Trésorerie", (e as Error)?.message);
+    return null;
+  }
 }
 
 /**
@@ -301,6 +331,7 @@ export async function envoyerEcrituresComptable(params: {
       totalReleve: controle.totalReleve, totalFec: controle.totalFec, ecart: controle.ecart, apparies: controle.apparies,
       releveSeul: controle.releveSeul.length, fecSeul: controle.fecSeul.length,
       aExpliquer: controle.releveSeul.length + controle.fecSeul.length + controle.remisesIncompletes.length + controle.montantsDifferents.length,
+      resteInexplique: controle.bouclage.reste,
     };
     colis.pieces.push({ filename: `controle-banque_${mois}.txt`, contenu: controle.texte, contentType: "text/plain; charset=utf-8" });
   }

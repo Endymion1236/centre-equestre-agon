@@ -2,7 +2,7 @@
  * Contrôle de banque : relevé du mois face au compte 512 du FEC.
  */
 import assert from "node:assert/strict";
-import { avertissementsControle, comparerBanque, lignesBanqueDuFec, texteControleBanque } from "../../src/lib/controle-banque";
+import { actionLigne, avertissementsControle, bouclageControle, choisirCompte512, comparerBanque, lignesBanqueDuFec, phraseEcart, soldesControle, texteControleBanque, texteSoldesBouclage } from "../../src/lib/controle-banque";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -104,6 +104,31 @@ if (process.exitCode) { console.error("❌ échec"); } else test("novembre 2026 
   assert.deepEqual(c.correctionsAnterieures.map((f) => f.numero), ["105", "106"]);
   assert.deepEqual(c.fecSeul.map((f) => f.numero), ["47"]);
   assert.match(texteControleBanque("2026-11", c), /mois précédent/);
+});
+
+test("lecture en clair : phrase, bouclage de l'écart, action par ligne, soldes", () => {
+  const fec = lignesBanqueDuFec([ENTETE,
+    l("RG", 47, "20261104", "51200000", "Règlement Prélèvement SEPA GODEFROY zola", "69,90", ""),
+    l("BQ", 158, "20261101", "51200000", "Remboursement leclerc pascal", "", "129,00"),
+    l("OD", 105, "20261103", "51200000", "Contre-passation — Règlement ANNUL. Virement GAGNARD Emilie", "", "69,90"),
+    l("RG", 50, "20261110", "51200000", "Virement BARBEY", "80,00", ""),
+  ].join("\n"));
+  const c = comparerBanque([r("v", "2026-11-10", "VIR BARBEY", 80), r("x", "2026-11-20", "VIR INCONNU", 40)], fec);
+  assert.match(phraseEcart(c.ecart), /de moins sur le compte/);
+  assert.match(phraseEcart(0), /d'accord/);
+  const b = bouclageControle(c);
+  assert.equal(b.reste, 0, "les postes redonnent l'écart");
+  assert.equal(b.explique, c.ecart);
+  assert.equal(actionLigne("fecSeul", "Règlement Prélèvement SEPA GODEFROY", 69.9, "RG").ecran, "Prélèvements SEPA");
+  assert.equal(actionLigne("fecSeul", "Remboursement leclerc pascal", -129, "BQ").ecran, "Dépenses");
+  assert.equal(actionLigne("releveSeul", "VIR INCONNU", 40).ecran, "Rapprochement");
+  assert.equal(choisirCompte512(["Livret", "Compte courant CA"], ["Livret"]), "Compte courant CA");
+  assert.equal(choisirCompte512(["Compte courant", "Livret"], ["Livret"]), "Compte courant");
+  const so = soldesControle("Compte courant", 1000, 1100, { totalReleve: 120, totalFec: 81.1 });
+  assert.equal(so.mouvementsComplets, false, "début + mouvements ≠ fin : il manque des mouvements");
+  assert.equal(so.finComptable, 1081.1);
+  const t = texteSoldesBouclage(so, b);
+  assert.match(t, /manquent/); assert.match(t, /entièrement expliqué/);
 });
 
 console.log(`✅ ${passes} tests passés`);
