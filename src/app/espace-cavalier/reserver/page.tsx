@@ -9,6 +9,7 @@ import ModaleChoixCavalier from "./ModaleChoixCavalier";
 import { collection, getDocs, getDoc, addDoc, doc, query, where, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { BasculeReserver } from "@/components/espace-cavalier/BasculeReserver";
+import { GuideChoixStage } from "@/components/public/GuideChoixStage";
 import { NotePetitComite } from "./NotePetitComite";
 import { estPromenadeADefinir, niveauDuCreneau, titreAvecNiveau, libelleNiveauCreneau, type NiveauPromenade } from "@/lib/promenade-niveau";
 import { estSurDemande, formuleDuCreneau, formulesProposees, privatisePourAutreFamille, type IdFormule } from "@/lib/creneau-sur-demande";
@@ -713,6 +714,10 @@ export default function ReserverPage() {
       )}
 
       {success && <Card padding="md" className="mb-4 bg-green-50 border-green-200"><p className="font-body text-sm text-green-700"><Check size={16} className="inline mr-1" /> Inscription confirmée ! Rendez-vous au centre équestre.</p></Card>}
+
+      {(filter === "all" || filter === "stage" || filter === "stage_journee") && (
+        <div className="mb-4"><GuideChoixStage /></div>
+      )}
 
       {/* ── VUE TIMELINE ── */}
       {viewMode === "timeline" && filter === "all" && (<>
