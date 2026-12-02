@@ -24,6 +24,16 @@ export const CATEGORIE_REMBOURSEMENT_FAMILLE = "Remboursement à une famille";
 /** Modes d'un remboursement enregistré dans l'application qui sortent par la banque. */
 const MODES_PAR_LA_BANQUE = new Set(["remboursement_virement", "remboursement_cheque"]);
 
+/**
+ * Remboursement sorti par la banque. L'écran Avoirs enregistrait jusqu'au
+ * 02/12/2026 le remboursement d'un avoir en mode « virement » simple
+ * (`isRemboursement`, montant négatif, déjà au 512 par le RG) : non reconnu,
+ * son débit du relevé repassait en BQ et le FEC sortait l'argent deux fois
+ * (LECLERC, 129 €, 11/2026).
+ */
+const sortParLaBanque = (e: any) =>
+  MODES_PAR_LA_BANQUE.has(String(e?.mode || "")) || (e?.isRemboursement === true && String(e?.mode || "") === "virement");
+
 export interface RemboursementEnregistre {
   id: string;
   /** Positif. */
@@ -37,7 +47,7 @@ export interface RemboursementEnregistre {
 export function remboursementsDuJournal(encaissements: any[], dateDe: (e: any) => string | null): RemboursementEnregistre[] {
   const annules = new Set(encaissements.filter((e) => e?.correctionDe).map((e) => String(e.correctionDe)));
   return encaissements
-    .filter((e) => e?.id && MODES_PAR_LA_BANQUE.has(String(e.mode || "")) && Number(e.montant) < 0 && !e.correctionDe && !annules.has(String(e.id)))
+    .filter((e) => e?.id && sortParLaBanque(e) && Number(e.montant) < 0 && !e.correctionDe && !annules.has(String(e.id)))
     .map((e) => ({ id: String(e.id), montant: Math.abs(Number(e.montant)), dateIso: dateDe(e) || "", familyName: e.familyName }))
     .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.dateIso));
 }

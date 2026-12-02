@@ -274,12 +274,14 @@ export default function AvoirsPage() {
         createdAt: serverTimestamp(),
       });
       // Trace dans le journal des encaissements (sortie de trésorerie)
+      // Mode « remboursement_… » (comme Paiements → annuler et rembourser) : le FEC
+      // le reconnaît et ne reprend pas une seconde fois le débit du relevé.
       await createEncaissement({
         paymentId: "",
         familyId: avoir.familyId,
         familyName: avoir.familyName,
         montant: -avoir.remainingAmount,
-        mode: rembMode,
+        mode: `remboursement_${rembMode}`,
         modeLabel: `Remboursement avoir (${rembMode})`,
         ref: avoir.reference,
         activityTitle: `Remboursement avoir ${avoir.reference}`,

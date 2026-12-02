@@ -34,6 +34,17 @@ test("remboursements du journal : virement et chèque, hors annulés et hors aut
   assert.equal(r[0].montant, 57);
 });
 
+test("remboursement d'avoir enregistré en « virement » simple (écran Avoirs avant le 02/12/2026, LECLERC)", () => {
+  const enc = [
+    { id: "a1", mode: "virement", montant: -129, isRemboursement: true, familyName: "LECLERC", d: "2026-11-01" },
+    { id: "a2", mode: "cheque", montant: -50, isRemboursement: true, familyName: "Z", d: "2026-11-01" },
+    { id: "v", mode: "virement", montant: -20, d: "2026-11-01" },
+  ];
+  assert.deepEqual(remboursementsDuJournal(enc, (e) => e.d).map((x) => x.id), ["a1"]);
+  const m = apparierRemboursements([{ id: "d", montant: 129, dateOperation: "2026-11-01", fournisseur: "WEB leclerc pascal" }], remboursementsDuJournal(enc, (e) => e.d));
+  assert.equal(m.get("d")?.id, "a1");
+});
+
 test("appariement : même montant à 15 jours, le nom d'abord", () => {
   const remb = [{ id: "a", montant: 57, dateIso: "2026-09-18", familyName: "BESSE Fanny" }, { id: "b", montant: 57, dateIso: "2026-09-19", familyName: "GAUTIER Thierry" }];
   const m = apparierRemboursements([
