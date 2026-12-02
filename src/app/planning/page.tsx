@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { GuideChoixStage } from "@/components/public/GuideChoixStage";
 import IllustratedFeatureBand from "@/components/public/IllustratedFeatureBand";
 import { compareCreneaux } from "@/lib/creneau-sort";
 import { addCalendarDays, calendarDaysBetween, comparePublicPlanningSlots, renseignementsActivite, type PublicPlanningSlot, tarifJournee } from "@/lib/public-planning";
@@ -205,6 +206,7 @@ export default function PlanningPublic() {
               tone="orange"
               compact
             />
+            <div className="mt-4"><GuideChoixStage /></div>
           </div>
         </section>
 
