@@ -17,7 +17,9 @@ async function appel(body: Record<string, unknown>) {
   const res = await authFetch("/api/admin/depenses/import-bancaire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json(); if (!res.ok) throw new Error(data.error || "Import indisponible."); return data;
 }
-export default function ImportMouvementsBancaires({ pdf, onImported }: { pdf?: ReleveAComparer; onImported?: (mois: string) => void }) {
+export default function ImportMouvementsBancaires({ pdf, onImported, onApercu }: { pdf?: ReleveAComparer; onImported?: (mois: string) => void;
+  /** Résultat du rapprochement, pour afficher ailleurs les catégories retenues (Trésorerie, 02/12/2026). */
+  onApercu?: (r: ApercuImport | null) => void }) {
   const [compte, setCompte] = useState(pdf ? compteBanque(pdf.compte).compte : "");
   const [texte, setTexte] = useState(""), [nom, setNom] = useState("");
   const [debut, setDebut] = useState(""), [fin, setFin] = useState("");
@@ -26,23 +28,32 @@ export default function ImportMouvementsBancaires({ pdf, onImported }: { pdf?: R
   const [filtre, setFiltre] = useState("a-traiter"), [page, setPage] = useState(0);
   const signaturePdf = JSON.stringify(pdf);
   useEffect(() => {
+    let auto: ReturnType<typeof setTimeout> | null = null;
     if (pdf) {
-      setCompte(compteBanque(pdf.compte).compte);
+      const c = compteBanque(pdf.compte).compte;
+      setCompte(c);
       if (/^\d{4}-(0[1-9]|1[0-2])$/.test(pdf.mois)) {
-        setDebut(pdf.mois + "-01");
-        const d = new Date(pdf.mois + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); setFin(d.toISOString().slice(0, 10));
+        const deb = pdf.mois + "-01";
+        const d = new Date(pdf.mois + "-01T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0);
+        const fi = d.toISOString().slice(0, 10);
+        setDebut(deb); setFin(fi);
+        // Rapprochement lancé tout seul (02/12/2026) : les débits déjà dans
+        // Dépenses s'affichent comme tels, avec leur catégorie, sans qu'il
+        // faille penser à cliquer.
+        if (c && pdf.operations.length) auto = setTimeout(() => { void comparer({ compte: c, debut: deb, fin: fi }); }, 700);
       }
     }
-    setResultat(null); setDecisions({}); setInfo(""); setDirty(false); setPage(0);
+    setResultat(null); setDecisions({}); setInfo(""); setDirty(false); setPage(0); onApercu?.(null);
+    return () => { if (auto) clearTimeout(auto); };
     // La signature inclut les corrections apportées à la lecture du PDF.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signaturePdf]);
-  const invalider = () => { setResultat(null); setDecisions({}); setInfo(""); setPage(0); };
-  const source = () => pdf ? { format: "pdf", empreinte: pdf.empreinte, compte, nom: pdf.nom, debut, fin, operations: pdf.operations }
+  const invalider = () => { setResultat(null); setDecisions({}); setInfo(""); setPage(0); onApercu?.(null); };
+  const source = (p?: { compte: string; debut: string; fin: string }) => pdf ? { format: "pdf", empreinte: pdf.empreinte, compte: p?.compte ?? compte, nom: pdf.nom, debut: p?.debut ?? debut, fin: p?.fin ?? fin, operations: pdf.operations }
     : { format: "csv", compte, nom, texte };
-  const comparer = async () => {
+  const comparer = async (p?: { compte: string; debut: string; fin: string }) => {
     setBusy(true); setErreur(""); setInfo("");
-    try { const r = await appel({ action: "apercu", source: source(), decisions }); setResultat(r); setDirty(false); setPage(0); }
+    try { const r = await appel({ action: "apercu", source: source(p), decisions: p ? {} : decisions }); setResultat(r); setDirty(false); setPage(0); onApercu?.(r); }
     catch (e) { setErreur((e as Error).message); setDirty(true); }
     finally { setBusy(false); }
   };
@@ -60,7 +71,7 @@ export default function ImportMouvementsBancaires({ pdf, onImported }: { pdf?: R
         effectuees += r.enregistrees;
         setInfo(`${effectuees} opération(s) traitée(s)…`);
         courant = await appel({ action: "apercu", source: source(), decisions });
-        setResultat(courant);
+        setResultat(courant); onApercu?.(courant);
         if (courant.plan.lignes.some(l => courant.plan.aEnregistrer.includes(l.operation.ref) && choixAttendus.get(l.operation.ref) !== JSON.stringify([l.etat, l.cible, l.operation.poste])))
           throw new Error("Le rapprochement des opérations restantes a changé. Vérifiez le nouvel aperçu avant de confirmer la suite.");
       }
@@ -114,6 +125,7 @@ export default function ImportMouvementsBancaires({ pdf, onImported }: { pdf?: R
             <div className="flex flex-wrap justify-between gap-2"><b className="min-w-0 break-words">{o.date} · {o.libelle}</b><b>{euros(o.centimes / 100)}</b></div>
             <p><b>{etats[l.etat]}</b> — {l.motif}</p>
             {l.cible && <p className="text-slate-600">Catégorie conservée : {l.candidats.find(c => c.id === l.cible)?.poste || "voir la dépense existante"}</p>}
+            {!l.cible && l.posteMemoire && <p className="text-green-800">Catégorie reprise de vos choix précédents : <b>{o.poste}</b></p>}
             {!verrouille && <div className="grid min-w-0 gap-3 md:grid-cols-2">
               <label>Action<select className={champ} value={choix.mode === "lier" ? `lier:${choix.cible}` : choix.mode || "auto"} onChange={e => {
                 const v = e.target.value; choisir(o.ref, v.startsWith("lier:") ? { mode: "lier", cible: v.slice(5) } : { mode: v === "auto" ? undefined : v as DecisionImport["mode"], cible: undefined });

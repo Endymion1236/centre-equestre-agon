@@ -9,7 +9,8 @@ import { CATEGORIE_REMBOURSEMENT_FAMILLE } from "./remboursement-famille";
 
 export class ErreurImportBancaire extends Error {}
 export const CATEGORIES_IMPORT = [...POSTES_DEPENSES.map(p => p.nom), CATEGORIE_IMMOBILISATION, CATEGORIE_COMPTE_FFE, "Salaires", "Cotisations sociales", "Virements internes", CATEGORIE_REMBOURSEMENT_FAMILLE, "Emprunts", CATEGORIE_PERSONNELLE, POSTE_HORS_DEPENSES];
-export type OperationImport = { ref: string; date: string; libelle: string; centimes: number; poste: string };
+/** `posteChoisi` : catégorie corrigée à la main sur la lecture du relevé — elle passe avant la mémoire des choix. */
+export type OperationImport = { ref: string; date: string; libelle: string; centimes: number; poste: string; posteChoisi?: boolean };
 export type SourceImport = { format: "csv" | "pdf"; empreinte: string; compte: string; nom: string; debut: string; fin: string; operations: OperationImport[]; credits: number; creditsCentimes: number };
 export type ExistanteImport = { id: string; collection: "depenses" | "mouvements-rapprochement"; dateOperation: string; mois: string; fournisseur: string; montant: number; compte?: string; compteBanqueConfirme?: string; sourceOperation?: string; source?: string; origineBancaire?: string; poste: string; rapprochementExclu?: boolean; archive?: boolean; dateEstimee?: boolean };
 export type DecisionImport = { mode?: "lier" | "nouveau" | "ignorer"; cible?: string; motif?: string; poste?: string };
@@ -19,7 +20,9 @@ export type LignePlanImport = { operation: OperationImport; etat: "nouveau" | "r
   /** Une trace de l'import précédent couvre déjà cette ligne : rien à réécrire. */
   lienConnu?: boolean;
   /** La place de la ligne (`ref`) porte la trace d'une AUTRE ligne : la sienne s'enregistre sous `cleLienSecondaire`. */
-  refOccupee?: boolean };
+  refOccupee?: boolean;
+  /** Catégorie reprise des choix précédents pour ce fournisseur (à la place de la proposition de la lecture). */
+  posteMemoire?: boolean };
 /**
  * Un PDF est relu à chaque import, et la lecture varie : « Virement Perrine
  * Duchatel » puis « Perrine Duchatel », ou une ligne de plus qui décale les
@@ -126,7 +129,11 @@ export function proposerPosteBancaire(libelle: string) {
  * doit pas empêcher de le reconnaître le mois suivant.
  */
 export const cleFournisseurMemoire = (libelle: string) =>
-  fournisseurNormalise(libelle || "").replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+  fournisseurNormalise(libelle || "").replace(/\d+/g, " ").replace(/\s+/g, " ").trim()
+    // « VIR INST vers demontcuit », « Virement émis vers … », « Prlv SEPA de … » :
+    // les mots du virement ne disent pas qui est payé (02/12/2026).
+    .replace(/^(?:(?:vir|virement|inst|instantane|emis|vers|recu|permanent|sepa|prlv|prelevement|cb|carte|de|du|des|a|au|pour)\s+)+/, "")
+    .trim();
 
 export function memoirePostes(existantes: ExistanteImport[]): Map<string, string> {
   const compte = new Map<string, Map<string, { n: number; date: string }>>();
@@ -236,12 +243,15 @@ export function libellesCompatibles(a: string, b: string): boolean {
   return false;
 }
 
-export function rapprocherImportBancaire(source: SourceImport, existantes: ExistanteImport[], liens: Record<string, LienImport>, decisions: DecisionsImport = {}) {
+export function rapprocherImportBancaire(source: SourceImport, existantes: ExistanteImport[], liens: Record<string, LienImport>, decisions: DecisionsImport = {}, memoireExterne?: Map<string, string>) {
   const refs = new Set(source.operations.map(o => o.ref));
   if (refs.size !== source.operations.length) throw new ErreurImportBancaire("Opération chargée deux fois dans le même import.");
   verifierDecisionsImport(decisions, refs);
   const index = new Map(existantes.map(e => [e.id, { compte: banque(e), centimes: Math.round(e.montant * 100), libelle: fournisseurNormalise(e.fournisseur), date: dateImportValide(e.dateOperation) ? Date.parse(e.dateOperation) : null }]));
-  const memoire = memoirePostes(existantes);
+  // Mémoire des catégories : les douze derniers mois quand le serveur les
+  // fournit (un loyer payé le 1er n'a pas toujours un précédent dans la
+  // période du relevé), sinon les opérations de la période.
+  const memoire = new Map([...(memoireExterne || []), ...memoirePostes(existantes)]);
   const counts = new Map<string, number>();
   for (const o of source.operations) { const k = cle(o.date, o.centimes, o.libelle); counts.set(k, (counts.get(k) || 0) + 1); }
   // Traces des imports précédents attribuées par contenu : d'abord à sa
@@ -264,10 +274,15 @@ export function rapprocherImportBancaire(source: SourceImport, existantes: Exist
     const refOccupee = !!liens[o.ref] && !attribues.has(o.ref);
     let lien = attribues.get(o.ref);
     const libelleNormalise = fournisseurNormalise(o.libelle), dateMs = Date.parse(o.date);
-    // Priorité : le choix explicite de cet import, puis ce que le gérant a
-    // déjà décidé pour ce fournisseur, puis la règle sur le libellé.
-    const posteMemorise = o.poste === POSTE_HORS_DEPENSES ? memoire.get(cleFournisseurMemoire(o.libelle)) : undefined;
-    const r: LignePlanImport = { operation: { ...o, poste: d.poste || posteMemorise || o.poste }, etat: "nouveau", cible: null, motif: "Nouveau mouvement.", candidats: [], manuel: false };
+    // Priorité : le choix explicite de cet import (ou la catégorie corrigée à
+    // la main sur la lecture), puis ce que le gérant a déjà décidé pour ce
+    // fournisseur, puis la proposition de la lecture ou du libellé. Avant le
+    // 02/12/2026, la mémoire ne servait que si la lecture ne proposait rien :
+    // le loyer classé « Locations & loyers » revenait en « Autres dépenses ».
+    const posteMemorise = d.poste || o.posteChoisi ? undefined : memoire.get(cleFournisseurMemoire(o.libelle));
+    const posteMemoire = !!posteMemorise && posteMemorise !== o.poste;
+    const r: LignePlanImport = { operation: { ...o, poste: d.poste || posteMemorise || o.poste }, etat: "nouveau", cible: null,
+      motif: posteMemoire ? "Nouveau mouvement · catégorie reprise de vos choix précédents pour ce fournisseur." : "Nouveau mouvement.", candidats: [], manuel: false, ...(posteMemoire ? { posteMemoire } : {}) };
     const sameAmount = (e: ExistanteImport) => index.get(e.id)!.centimes === o.centimes;
     const sameLabel = (e: ExistanteImport) => !!index.get(e.id)!.libelle && index.get(e.id)!.libelle === libelleNormalise;
     const inAccount = (e: ExistanteImport) => !index.get(e.id)!.compte || index.get(e.id)!.compte === source.compte;

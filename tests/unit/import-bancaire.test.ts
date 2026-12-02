@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lireCsvDepenses, rapprocherImportBancaire, verifierDecisionsImport, type SourceImport, type ExistanteImport, type LienImport, type DecisionsImport } from "../../src/lib/import-bancaire";
+import { lireCsvDepenses, memoirePostes, rapprocherImportBancaire, verifierDecisionsImport, type SourceImport, type ExistanteImport, type LienImport, type DecisionsImport } from "../../src/lib/import-bancaire";
 import { preparerSourceImport, apercuImport, ecrituresImport, idMouvementImport, idLienImport } from "../../src/lib/import-bancaire-ecritures";
 import { doublonPossible } from "../../src/lib/doublons-depenses";
 import { justifierCommissionsBancaires } from "../../src/lib/justification-paie";
@@ -319,4 +319,22 @@ test("Relevé relu (août 2026, commissions) : « Com Carte » au lieu de « Com
   // Trace à sa place, libellé relu : même jour suffit.
   const liens = { [a.ref]: { cible: "c1", date: a.date, centimes: a.centimes, libelle: "Commission carte" } };
   assert.equal(rapprocherImportBancaire(s, [dep(a, "c1"), dep(b, "c2")], liens).ambigus, 0);
+});
+test("Mémoire des catégories (02/12/2026) : le choix déjà fait pour ce fournisseur passe avant la proposition de la lecture", () => {
+  // Loyer d'octobre classé à la main « Locations & loyers » ; le relevé de novembre le lit « Autres dépenses ».
+  const s = pdf(preparerSourceImport({ format: "csv", compte: "51200000", nom: "x.csv", texte: "Date;Libellé;Débit;Crédit\n01/09/2026;VIR INST vers demontcuit francoi;749,39;" }));
+  const op = { ...s.operations[0], poste: "Autres dépenses" };
+  const source = { ...s, operations: [op] };
+  // Mémoire construite depuis la dépense déjà classée, au libellé écrit autrement.
+  const memoire = memoirePostes([{ id: "loyer-oct", collection: "depenses", mois: "2026-10", dateOperation: "2026-10-01", fournisseur: "Virement Demontcuit Francoi", montant: 749.39, poste: "Locations & loyers" }]);
+  const plan = rapprocherImportBancaire(source, [], {}, {}, memoire);
+  assert.equal(plan.lignes[0].operation.poste, "Locations & loyers");
+  assert.equal(plan.lignes[0].posteMemoire, true);
+  assert.match(plan.lignes[0].motif, /choix précédents/);
+  // Catégorie corrigée à la main sur la lecture : elle gagne.
+  const corrigee = rapprocherImportBancaire({ ...source, operations: [{ ...op, poste: "Assurances", posteChoisi: true }] }, [], {}, {}, memoire);
+  assert.equal(corrigee.lignes[0].operation.poste, "Assurances");
+  // Choix dans l'aperçu : il gagne aussi.
+  const decide = rapprocherImportBancaire(source, [], {}, { [op.ref]: { poste: "Carburants" } } as DecisionsImport, memoire);
+  assert.equal(decide.lignes[0].operation.poste, "Carburants");
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  etatsDebitsLus,
   calculerTotauxTresorerieParMois,
   indexerRelevesParMoisCompte,
   moisDe,
@@ -74,6 +75,17 @@ test("au moins un compte doit participer au total", () => {
     normaliserComptesTresorerie([{ nom: "Épargne", compte: false }]).erreur,
     "Au moins un compte doit compter dans le total",
   );
+});
+
+test("débits lus : déjà dans Dépenses avec leur catégorie, nouveaux avec la catégorie mémorisée", () => {
+  const m = etatsDebitsLus([
+    { operation: { ref: "a", poste: "Autres dépenses" }, etat: "deja", cible: "d1", candidats: [{ id: "d1", poste: "Locations & loyers" }] },
+    { operation: { ref: "b", poste: "Assurances" }, etat: "nouveau", cible: null, candidats: [], posteMemoire: true },
+    { operation: { ref: "c", poste: "Autres dépenses" }, etat: "ambigu", cible: null, candidats: [] },
+  ]);
+  assert.deepEqual(m.get("a"), { deja: true, poste: "Locations & loyers", memoire: false, aVerifier: false });
+  assert.equal(m.get("b")!.memoire, true);
+  assert.equal(m.get("c")!.aVerifier, true);
 });
 
 console.log(`\n✅ ${passes} tests passés\n`);

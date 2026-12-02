@@ -31,14 +31,14 @@ export function preparerSourceImport(value: unknown): SourceImport {
       || r.date < (b.debut as string) || r.date > (b.fin as string) || typeof r.libelle !== "string" || !r.libelle.trim() || r.libelle.length > 500
       || typeof r.centimes !== "number" || !Number.isSafeInteger(r.centimes) || r.centimes <= 0 || r.centimes > 1_000_000_000 || typeof r.poste !== "string" || !CATEGORIES_IMPORT.includes(r.poste))
       throw new ErreurImportBancaire("Débit PDF invalide ou date hors période. Vérifiez la lecture et les dates du relevé.");
-    return { ref: r.ref, date: r.date, libelle: r.libelle.trim(), centimes: r.centimes, poste: r.poste };
+    return { ref: r.ref, date: r.date, libelle: r.libelle.trim(), centimes: r.centimes, poste: r.poste, ...(r.posteChoisi === true ? { posteChoisi: true } : {}) };
   });
   if (new Set(operations.map(o => o.ref)).size !== operations.length) throw new ErreurImportBancaire("Ligne PDF répétée dans la lecture.");
   return { ...base, format: "pdf", empreinte: b.empreinte, debut: b.debut, fin: b.fin, operations, credits: 0, creditsCentimes: 0 };
 }
 
-export function apercuImport(s: SourceImport, existantes: ExistanteImport[], liens: Record<string, LienImport>, decisions: DecisionsImport) {
-  const plan = rapprocherImportBancaire(s, existantes, liens, decisions);
+export function apercuImport(s: SourceImport, existantes: ExistanteImport[], liens: Record<string, LienImport>, decisions: DecisionsImport, memoire?: Map<string, string>) {
+  const plan = rapprocherImportBancaire(s, existantes, liens, decisions, memoire);
   const version = hashImport([s, existantes.slice().sort((a, b) => a.id.localeCompare(b.id)), Object.entries(liens).sort(), Object.entries(decisions).sort()]);
   return { source: s, plan, version };
 }

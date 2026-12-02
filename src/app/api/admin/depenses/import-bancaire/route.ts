@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, type Transaction, type DocumentData } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuth } from "@/lib/api-auth";
-import { ErreurImportBancaire, cleLienSecondaire, type SourceImport, type ExistanteImport, type LienImport, verifierDecisionsImport } from "@/lib/import-bancaire";
+import { ErreurImportBancaire, cleLienSecondaire, memoirePostes, type SourceImport, type ExistanteImport, type LienImport, verifierDecisionsImport } from "@/lib/import-bancaire";
 import { apercuImport, ecrituresImport, idLienImport, preparerSourceImport } from "@/lib/import-bancaire-ecritures";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +58,23 @@ async function lireEtat(source: SourceImport, tx?: Transaction) {
   }
   return { existantes: [...existantes.values()], liens };
 }
+/**
+ * Mémoire des catégories sur les douze mois avant le relevé (02/12/2026) :
+ * la période du relevé seule ne voyait pas toujours le choix déjà fait pour
+ * un fournisseur (loyer, assurance, abonnement payés une fois par mois).
+ * Lecture hors transaction : elle ne sert qu'à proposer une catégorie.
+ */
+async function lireMemoire(source: SourceImport): Promise<Map<string, string>> {
+  try {
+    const d = new Date(source.debut + "T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 12);
+    const snap = await adminDb.collection("depenses").where("mois", ">=", d.toISOString().slice(0, 7)).where("mois", "<=", source.fin.slice(0, 7))
+      .select("fournisseur", "poste", "dateOperation", "mois", "montant", "rapprochementExclu").limit(8000).get();
+    return memoirePostes(snap.docs.map(doc => projeter(doc.id, "depenses", doc.data())));
+  } catch (e) {
+    console.error("[import-bancaire] mémoire des catégories", (e as Error)?.message);
+    return new Map();
+  }
+}
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req, { adminOnly: true }); if (auth instanceof NextResponse) return auth;
   try {
@@ -68,15 +85,16 @@ export async function POST(req: NextRequest) {
     const source = preparerSourceImport(b.source);
     const decisions = verifierDecisionsImport(b.decisions || {}, new Set(source.operations.map(o => o.ref)));
     if (b.action === "apercu") {
-      const { existantes, liens } = await lireEtat(source);
-      const apercu = apercuImport(source, existantes, liens, decisions);
+      const [{ existantes, liens }, memoire] = await Promise.all([lireEtat(source), lireMemoire(source)]);
+      const apercu = apercuImport(source, existantes, liens, decisions, memoire);
       if (Buffer.byteLength(JSON.stringify(apercu)) > 3_500_000) throw new ErreurImportBancaire("Aperçu trop volumineux : importez une période plus courte. Aucune opération n’a été écartée.");
       return NextResponse.json(apercu, { headers: { "Cache-Control": "private, no-store" } });
     }
     if (typeof b.version !== "string" || !/^[a-f0-9]{64}$/.test(b.version) || !Array.isArray(b.selection) || b.selection.some((r: unknown) => typeof r !== "string")) throw new ErreurImportBancaire("Vérifiez l’aperçu avant d’enregistrer.");
+    const memoire = await lireMemoire(source);
     const resultat = await adminDb.runTransaction(async tx => {
       const { existantes, liens } = await lireEtat(source, tx);
-      const apercu = apercuImport(source, existantes, liens, decisions);
+      const apercu = apercuImport(source, existantes, liens, decisions, memoire);
       if (apercu.version !== b.version) throw new ApercuPerime("Des opérations ont changé. Actualisez le rapprochement avant de confirmer à nouveau.");
       const writes = ecrituresImport(source, apercu.plan, existantes, b.selection, auth.uid, new Date().toISOString());
       for (const w of writes) {

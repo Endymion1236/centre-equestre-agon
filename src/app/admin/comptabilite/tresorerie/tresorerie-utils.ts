@@ -61,3 +61,25 @@ export function normaliserComptesTresorerie(lignes: Array<{ nom: string; compte:
   }
   return { comptes, erreur: null as string | null };
 }
+
+/**
+ * Ce que le rapprochement dit de chaque débit lu sur le relevé (02/12/2026,
+ * Nicolas : « tout est catégorisé dans Dépenses et quand je reprends le
+ * relevé ça me redemande tout ») : déjà dans Dépenses (avec la catégorie qui
+ * y est retenue), ou nouveau avec la catégorie qui sera enregistrée.
+ */
+export interface EtatDebitLu { deja: boolean; poste: string; memoire: boolean; aVerifier: boolean }
+export function etatsDebitsLus(lignes: { operation: { ref: string; poste: string }; etat: string; cible: string | null; candidats: { id: string; poste: string }[]; posteMemoire?: boolean }[]): Map<string, EtatDebitLu> {
+  const m = new Map<string, EtatDebitLu>();
+  for (const l of lignes) {
+    const existant = l.cible ? l.candidats.find((c) => c.id === l.cible) : undefined;
+    const deja = ["deja", "rapproche", "archive"].includes(l.etat) && !!l.cible;
+    m.set(l.operation.ref, {
+      deja,
+      poste: deja ? existant?.poste || l.operation.poste : l.operation.poste,
+      memoire: !deja && !!l.posteMemoire,
+      aVerifier: l.etat === "ambigu",
+    });
+  }
+  return m;
+}

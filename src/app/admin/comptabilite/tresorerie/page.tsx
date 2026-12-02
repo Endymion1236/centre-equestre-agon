@@ -13,6 +13,8 @@ import {
   MOIS_SAISON,
   NOMS_MOIS_TRESORERIE as NOMS_MOIS,
   calculerTotauxTresorerieParMois,
+  etatsDebitsLus,
+  type EtatDebitLu,
   indexerRelevesParMoisCompte,
   moisDe,
   normaliserComptesTresorerie,
@@ -36,7 +38,9 @@ import {
 interface Releve { id: string; mois: string; compte: string; montant: number; creditsClients?: number | null; note: string; source: string; }
 
 // Un débit lu sur le relevé PDF, avec le poste de dépense proposé.
-interface OperationProposee { date: string; mois: string; libelle: string; montant: number; poste: string; garder: boolean; sourceOperation?: string; pageReleve?: number; }
+interface OperationProposee { date: string; mois: string; libelle: string; montant: number; poste: string; garder: boolean; sourceOperation?: string; pageReleve?: number;
+  /** Catégorie corrigée à la main ici : elle passe avant la mémoire des choix précédents. */
+  posteChoisi?: boolean; }
 interface PropositionReleve {
   banque: string; compte: string; mois: string;
   soldeFin: number | null; soldeDebut: number | null; dateSoldeFin: string;
@@ -101,6 +105,8 @@ export default function TresoreriePage() {
   const [lectureReleve, setLectureReleve] = useState(0);
   const [soldeUniquement, setSoldeUniquement] = useState(false);
   const [propositions, setPropositions] = useState<PropositionReleve[]>([]);
+  // Par relevé : ce que le rapprochement dit de chaque débit lu (déjà dans Dépenses, catégorie retenue).
+  const [etatsDebits, setEtatsDebits] = useState<Record<string, Map<string, EtatDebitLu>>>({});
   const lectures = useRef(new Map<string, { pdf: Awaited<ReturnType<typeof preparerRelevePdf>>; pages: PageLue[]; mois: string }>());
 
   const api = useCallback(async (init?: RequestInit) => {
@@ -509,15 +515,30 @@ export default function TresoreriePage() {
           )}
           {p.operations.length > 0 && p.operationsEtat === "ok" && <div className="space-y-3">
             <details className="rounded-lg border bg-white p-3">
-              <summary className="cursor-pointer font-semibold text-sm">Vérifier ou corriger les débits lus ({p.operations.length})</summary>
-              <p className="text-xs text-slate-600 my-2">Contrôlez la lecture avant de rapprocher. Pour une opération déjà saisie, choisissez sa correspondance dans l’aperçu ci-dessous.</p>
+              {(() => {
+                const etats = etatsDebits[p.id];
+                const nbDeja = etats ? p.operations.filter(o => etats.get(o.sourceOperation || "")?.deja).length : 0;
+                return <summary className="cursor-pointer font-semibold text-sm">
+                  Vérifier ou corriger les débits lus ({p.operations.length}{etats ? ` · ${nbDeja} déjà dans Dépenses, ${p.operations.length - nbDeja} nouveaux` : ""})
+                </summary>;
+              })()}
+              <p className="text-xs text-slate-600 my-2">
+                Contrôlez la lecture (date, montant, libellé). Les débits <b>déjà dans Dépenses</b> gardent la catégorie et le justificatif que vous leur avez donnés : rien à refaire.
+                Pour les nouveaux, la catégorie proposée reprend vos choix précédents pour le même fournisseur.
+              </p>
               <div className="space-y-2">{p.operations.map((o, oi) => {
                 const corriger = (patch: Partial<OperationProposee>) => setPropositions(prev => prev.map((x, i) => i === idx ? { ...x, operations: x.operations.map((y, yi) => yi === oi ? { ...y, ...patch } : y) } : x));
-                return <div key={o.sourceOperation || oi} className="grid min-w-0 gap-2 rounded border p-2 sm:grid-cols-2">
+                const etat = etatsDebits[p.id]?.get(o.sourceOperation || "");
+                if (etat?.deja) return <div key={o.sourceOperation || oi} className="flex flex-wrap items-center justify-between gap-2 rounded border border-green-200 bg-green-50 p-2 text-xs">
+                  <span className="min-w-0 break-words">{o.date.split("-").reverse().join("/")} · {o.libelle}</span>
+                  <span className="whitespace-nowrap"><b>{eur(o.montant)}</b> · ✓ déjà dans Dépenses : <b>{etat.poste}</b></span>
+                </div>;
+                return <div key={o.sourceOperation || oi} className={`grid min-w-0 gap-2 rounded border p-2 sm:grid-cols-2 ${etat?.aVerifier ? "border-amber-400 bg-amber-50" : ""}`}>
                   <label className="text-xs">Date<input type="date" className="block min-w-0 w-full rounded border p-2" value={o.date} onChange={e => corriger({ date: e.target.value, mois: e.target.value.slice(0, 7) })} /></label>
                   <label className="text-xs">Montant débité (€)<input type="number" min="0.01" step="0.01" className="block min-w-0 w-full rounded border p-2" value={o.montant} onChange={e => corriger({ montant: Number(e.target.value) })} /></label>
                   <label className="text-xs">Libellé<input className="block min-w-0 w-full rounded border p-2" value={o.libelle} maxLength={500} onChange={e => corriger({ libelle: e.target.value })} /></label>
-                  <label className="text-xs">Catégorie<select className="block min-w-0 w-full rounded border p-2" value={o.poste} onChange={e => corriger({ poste: e.target.value })}>
+                  <label className="text-xs">Catégorie{etat?.memoire && !o.posteChoisi ? <span className="text-green-700"> · reprise de vos choix précédents</span> : null}{etat?.aVerifier ? <span className="text-amber-800"> · correspondance à vérifier plus bas</span> : null}
+                    <select className="block min-w-0 w-full rounded border p-2" value={o.posteChoisi ? o.poste : etat?.poste || o.poste} onChange={e => corriger({ poste: e.target.value, posteChoisi: true })}>
                     {POSTES_DEPENSES.map(ps => <option key={ps.nom} value={ps.nom}>{ps.nom}</option>)}<option value={POSTE_HORS_DEPENSES}>À classer / hors dépenses</option>
                   </select></label>
                 </div>;
@@ -525,8 +546,8 @@ export default function TresoreriePage() {
               <button type="button" onClick={() => void completerDatesReleve(idx)} disabled={saving || !p.compteChoisi} className="underline mt-3 text-sm">Compléter les anciennes dates sans créer de dépenses</button>
             </details>
             <ImportMouvementsBancaires pdf={{ empreinte: lectures.current.get(p.id)?.pdf.empreinte || "", nom: p.fichier, compte: p.compteChoisi, mois: p.mois,
-              operations: p.operations.map(o => ({ ref: o.sourceOperation || "", date: o.date, libelle: o.libelle, centimes: Math.round(o.montant * 100), poste: o.poste }))
-            }} onImported={() => setInfo("Débits enregistrés : les dépenses et leurs justificatifs restent dans Dépenses et justificatifs. Pour l'argent reçu (cartes, chèques, virements), importez aussi le fichier CSV du mois dans Comptabilité → onglet Rapprochement : le FEC et le contrôle de banque en ont besoin.")} />
+              operations: p.operations.map(o => ({ ref: o.sourceOperation || "", date: o.date, libelle: o.libelle, centimes: Math.round(o.montant * 100), poste: o.poste, ...(o.posteChoisi ? { posteChoisi: true } : {}) }))
+            }} onApercu={r => setEtatsDebits(prev => { const n = { ...prev }; if (r) n[p.id] = etatsDebitsLus(r.plan.lignes); else delete n[p.id]; return n; })} onImported={() => setInfo("Débits enregistrés : les dépenses et leurs justificatifs restent dans Dépenses et justificatifs. Pour l'argent reçu (cartes, chèques, virements), importez aussi le fichier CSV du mois dans Comptabilité → onglet Rapprochement : le FEC et le contrôle de banque en ont besoin.")} />
           </div>}
 
         </Card>
