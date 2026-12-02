@@ -456,7 +456,60 @@ export function fusionnerLignesBancaires<T extends { date: string; label: string
     if (mode === "csv-import" && ancienne?.matched && !nouvelle.matched) continue;
     fusion.set(k, nouvelle);
   }
-  return Array.from(fusion.values());
+  const lignes = Array.from(fusion.values());
+  return mode === "csv-import" ? retirerDoublonsDeLignesPointees(lignes, new Set((nouvelles || []).map(cle))) : lignes;
+}
+
+// Mots qui décrivent l'opération, pas qui ni quoi : ils ne suffisent pas à
+// dire que deux libellés sont la même opération.
+const MOTS_BANCAIRES = new Set(["REMISE", "CARTE", "VIREMENT", "FAVEUR", "VOTRE", "AVIS", "PRELEVEMENT", "EMIS", "PREL", "INST", "SEPA", "VERSEMENT", "ESPECES"]);
+const libelleNorm = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+
+/**
+ * Deux lignes de relevé sont-elles la même opération, écrite autrement par
+ * deux exports ? Même montant, dates à 3 jours (date d'opération ou de
+ * valeur), et libellés dont l'un contient l'autre ou qui partagent deux mots
+ * ou numéros porteurs (nom, n° de remise) — pas seulement « REMISE CARTE ».
+ *
+ * Décembre 2026 : un CSV du mois réimporté pour contrôle a « dé-pointé » le
+ * virement HENDRICKS, un versement d'espèces et une remise carte : leur
+ * libellé ou leur date ne s'écrivait plus pareil, la nouvelle ligne arrivait
+ * « à traiter » à côté de l'ancienne pointée, et ne pouvait plus être
+ * pointée (l'encaissement était déjà attaché à l'ancienne).
+ */
+export function memeOperationBancaire(a: { date: string; label: string; amount: number }, b: { date: string; label: string; amount: number }): boolean {
+  if (Math.round((a.amount || 0) * 100) !== Math.round((b.amount || 0) * 100)) return false;
+  const da = parserDateBancaire(a.date), db = parserDateBancaire(b.date);
+  if (!da || !db || Math.abs(da.getTime() - db.getTime()) > 3 * JOUR_MS_RAPPROCHEMENT) return false;
+  const na = libelleNorm(a.label), nb = libelleNorm(b.label);
+  if (!na || !nb) return false;
+  if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+  const mots = (x: string) => new Set(x.split(" ").filter((m) => m.length >= 4 && !MOTS_BANCAIRES.has(m)));
+  const ma = mots(na);
+  let communs = 0;
+  for (const m of mots(nb)) if (ma.has(m)) communs++;
+  return communs >= 2;
+}
+
+/**
+ * Une ligne « à traiter » qui est la même opération qu'une ligne déjà
+ * pointée (voir memeOperationBancaire) est retirée : la pointée fait foi.
+ * Seule une ligne pointée ABSENTE telle quelle du fichier importé
+ * (`clesImportees`) peut absorber un doublon : si le fichier la contient
+ * aussi, l'autre ligne est une vraie seconde opération (deux virements de la
+ * même famille, même montant, à deux jours). Chaque pointée n'en absorbe qu'un.
+ */
+export function retirerDoublonsDeLignesPointees<T extends { date: string; label: string; amount: number; matched?: boolean }>(lignes: T[], clesImportees: Set<string>): T[] {
+  const cle = (b: T) => `${b.date}|${b.label}|${Math.round((b.amount || 0) * 100)}`;
+  const pointees = lignes.filter((l) => l.matched && !clesImportees.has(cle(l)));
+  const prises = new Set<T>();
+  return lignes.filter((l) => {
+    if (l.matched) return true;
+    const jumelle = pointees.find((p) => !prises.has(p) && memeOperationBancaire(p, l));
+    if (!jumelle) return true;
+    prises.add(jumelle);
+    return false;
+  });
 }
 
 /**

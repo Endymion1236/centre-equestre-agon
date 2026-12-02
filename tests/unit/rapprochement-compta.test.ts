@@ -8,6 +8,7 @@ import {
   encaissementEnDetail,
   estDansFenetreBancaire,
   fusionnerLignesBancaires,
+  memeOperationBancaire,
   parserCsvBancaire,
   parserDateBancaire,
   parserDetailCa,
@@ -361,6 +362,34 @@ test("relevé d'un mois passé importé plus tard : pas d'alerte s'il couvre le 
   assert.deepEqual(analyserPeriodeCsv(raw, nov, "2026-08")?.alertes, []);
   assert.match(analyserPeriodeCsv(raw, nov, "2026-10")!.alertes.join(" "), /il y a 66 jours/);
   assert.match(analyserPeriodeCsv(raw, nov)!.alertes.join(" "), /il y a/);
+});
+
+test("CSV réimporté (12/2026) : une ligne écrite autrement ne dé-pointe plus l'ancienne", () => {
+  const deja = [
+    ligne("10/11/2026", "VIR INST DE MR LE VAN GEORGES HENDRICKS", 420, { matched: true, matchType: "Virement" }),
+    ligne("08/11/2026", "Remise carte CARTE 1535134 001 738440 08/11", 21, { matched: true, matchType: "Manuel" }),
+  ];
+  const nouvelles = [
+    ligne("10/11/2026", "Virement en votre faveur DE MR LE VAN GEORGES HENDRICKS", 420),
+    ligne("09/11/2026", "Remise carte CARTE 1535134 001 738440 08/11", 21),
+    ligne("12/11/2026", "Remise carte CARTE 1535134 001 999999 12/11", 21),
+  ];
+  const fusion = fusionnerLignesBancaires(deja, nouvelles, "csv-import");
+  assert.equal(fusion.length, 3, "les deux réécritures sont absorbées, la vraie nouvelle remise reste");
+  assert.equal(fusion.filter((l) => !l.matched).length, 1);
+  assert.equal(fusion.find((l) => !l.matched)!.label.includes("999999"), true);
+  // Un 2e import avait déjà laissé les doublons « à traiter » en base : réimporter les retire.
+  const sale = [...deja, ...nouvelles.slice(0, 2)];
+  assert.equal(fusionnerLignesBancaires(sale, nouvelles, "csv-import").length, 3);
+});
+
+test("deux vrais virements de la même famille, même montant, à deux jours : jamais fusionnés", () => {
+  const deja = [ligne("03/11/2026", "VIREMENT GAGNARD EMILIE", 69.9, { matched: true })];
+  const nouvelles = [ligne("03/11/2026", "VIREMENT GAGNARD EMILIE", 69.9), ligne("05/11/2026", "VIREMENT GAGNARD EMILIE", 69.9)];
+  const fusion = fusionnerLignesBancaires(deja, nouvelles, "csv-import");
+  assert.equal(fusion.length, 2);
+  assert.equal(fusion.filter((l) => !l.matched).length, 1);
+  assert.equal(memeOperationBancaire(ligne("01/11/2026", "REMISE CARTE CARTE 1535134 001 111111", 50), ligne("02/11/2026", "REMISE CARTE CARTE 1535134 001 222222", 50)), false, "deux remises du même terminal");
 });
 
 console.log(`\n✅ ${passes} tests passés\n`);
