@@ -796,3 +796,26 @@ export function versementManuelCorrespondant<T extends { id: string; montant?: n
     .sort((a, b) => a.jours - b.jours);
   return candidats[0]?.e || null;
 }
+
+/**
+ * Encaissement resté marqué « rapproché » alors qu'aucune ligne pointée du
+ * relevé affiché ne le cite (02/12/2026, chèques-vacances Connect de 150 €
+ * viré net 146,25 € par l'ANCV) : la synchronisation ne retire la marque
+ * qu'aux écritures du mois affiché, et une écriture d'un autre mois dont la
+ * ligne a été dé-pointée restait cachée de « Pointer » pour toujours.
+ * Elle est reproposée, signalée : sa ligne d'origine peut être dans un
+ * autre mois, c'est au gérant de le vérifier.
+ */
+export function marqueRapprocheOrpheline(
+  e: { familyName?: string; montant?: number; date?: { seconds?: number } | null; reconciledByBank?: boolean },
+  lignes: { matched?: boolean; matchType?: string; matchedEncs?: { familyName: string; montant: number; date: string }[] | null }[],
+  periode: string,
+): boolean {
+  if (!e.reconciledByBank || !e.date?.seconds) return false;
+  const d = new Date(e.date.seconds * 1000);
+  const mois = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  if (mois === periode) return false; // celles du mois affiché sont resynchronisées
+  const detail = encaissementEnDetail(e);
+  return !lignes.some((l) => l.matched && l.matchType !== "Ignoré" && (l.matchedEncs || []).some((m) =>
+    m.familyName === detail.familyName && Math.abs((m.montant || 0) - detail.montant) < 0.02 && m.date === detail.date));
+}

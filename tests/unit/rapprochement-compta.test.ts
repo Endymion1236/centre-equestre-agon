@@ -9,6 +9,7 @@ import {
   estDansFenetreBancaire,
   fusionnerLignesBancaires,
   memeOperationBancaire,
+  marqueRapprocheOrpheline,
   parserCsvBancaire,
   parserDateBancaire,
   parserDetailCa,
@@ -390,6 +391,17 @@ test("deux vrais virements de la même famille, même montant, à deux jours : j
   assert.equal(fusion.length, 2);
   assert.equal(fusion.filter((l) => !l.matched).length, 1);
   assert.equal(memeOperationBancaire(ligne("01/11/2026", "REMISE CARTE CARTE 1535134 001 111111", 50), ligne("02/11/2026", "REMISE CARTE CARTE 1535134 001 222222", 50)), false, "deux remises du même terminal");
+});
+
+test("chèques-vacances d'octobre restés « rapprochés » après dé-pointage : reproposés en novembre", () => {
+  const oct = Math.floor(new Date("2026-10-20T12:00:00").getTime() / 1000);
+  const nov = Math.floor(new Date("2026-11-03T12:00:00").getTime() / 1000);
+  const enc = { familyName: "DUPONT", montant: 150, date: { seconds: oct }, reconciledByBank: true };
+  const detail = { familyName: "DUPONT", montant: 150, date: new Date(oct * 1000).toLocaleDateString("fr-FR") };
+  assert.equal(marqueRapprocheOrpheline(enc, [], "2026-11"), true, "aucune ligne pointée ne la cite");
+  assert.equal(marqueRapprocheOrpheline(enc, [{ matched: true, matchType: "Manuel", matchedEncs: [detail] }], "2026-11"), false, "toujours pointée");
+  assert.equal(marqueRapprocheOrpheline({ ...enc, date: { seconds: nov } }, [], "2026-11"), false, "le mois affiché se resynchronise seul");
+  assert.equal(marqueRapprocheOrpheline({ ...enc, reconciledByBank: false }, [], "2026-11"), false);
 });
 
 console.log(`\n✅ ${passes} tests passés\n`);

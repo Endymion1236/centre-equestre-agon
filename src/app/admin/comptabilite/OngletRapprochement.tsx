@@ -20,7 +20,7 @@ import { Loader2, Upload, Search, Sparkles, AlertTriangle, EyeOff, RefreshCw } f
 import { modeLabels } from "./libelles-modes";
 import {
   apparierRemiseCarte, bordereauxChequesCandidats, chequeARemettre, candidatsRemiseCarte, CANAUX_REMISE_CARTE,
-  encaissementEnDetail, encaissementsDeRemiseSepa,
+  encaissementEnDetail, encaissementsDeRemiseSepa, marqueRapprocheOrpheline,
   parserDateBancaire, parserDetailCa,
   estEncaissementCarte, estLibellePrelevement, estLigneRemiseCheques, jourDuLibelleRemise, virementsAttendus,
   estLigneVersementEspeces, bordereauxEspecesCandidats,
@@ -857,7 +857,7 @@ export default function OngletRapprochement({
                 // dans aucun bordereau (déposés sans passer par l'onglet Remise).
                 const ligneChequesSeule = !ligneAncv && !remiseCarte && estLigneRemiseCheques(ligne.label || "");
                 const encsVirement = (encaissementsCompta || [])
-                  .filter((e: any) => (ligneAncv ? estModeAncv(e.mode) : remiseCarte ? estEncaissementCarte(e.mode) && !e.remiseId : ligneChequesSeule ? chequeARemettre(e) : (e.mode === "virement" || e.mode === "sepa" || e.mode === "prelevement_sepa")) && !e.reconciledByBank)
+                  .filter((e: any) => (ligneAncv ? estModeAncv(e.mode) : remiseCarte ? estEncaissementCarte(e.mode) && !e.remiseId : ligneChequesSeule ? chequeARemettre(e) : (e.mode === "virement" || e.mode === "sepa" || e.mode === "prelevement_sepa")) && (!e.reconciledByBank || marqueRapprocheOrpheline(e, bankLines as any, `${(ligne.date || "").slice(6, 10)}-${(ligne.date || "").slice(3, 5)}`)))
                   .filter((e: any) => {
                     if (!dateLigne || !e.date?.seconds) return true;
                     const ecart = Math.abs(dateLigne.getTime() - e.date.seconds * 1000) / 86_400_000;
@@ -1158,6 +1158,9 @@ export default function OngletRapprochement({
                               {d} · {e.activityTitle || "—"}{e.ref ? ` · ${e.ref}` : ""}
                               {jourRemiseCarte && jourEnc(e) === jourRemiseCarte && <span className="ml-1 text-green-700 font-semibold">· jour de la remise</span>}
                             </div>
+                            {e.reconciledByBank && (
+                              <div className="font-body text-[10px] text-amber-700">Encore marqué « rapproché » d&apos;un autre mois : à cocher si sa ligne de banque n&apos;est plus pointée</div>
+                            )}
                           </div>
                           <div className="text-right">
                             <div className={`font-body text-sm font-bold ${amountMatch ? "text-green-600" : "text-blue-500"}`}>{(e.montant || 0).toFixed(2)}€</div>
