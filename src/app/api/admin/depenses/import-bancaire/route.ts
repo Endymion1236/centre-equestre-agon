@@ -67,9 +67,12 @@ async function lireEtat(source: SourceImport, tx?: Transaction) {
 async function lireMemoire(source: SourceImport): Promise<Map<string, string>> {
   try {
     const d = new Date(source.debut + "T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 12);
-    const snap = await adminDb.collection("depenses").where("mois", ">=", d.toISOString().slice(0, 7)).where("mois", "<=", source.fin.slice(0, 7))
-      .select("fournisseur", "poste", "dateOperation", "mois", "montant", "rapprochementExclu").limit(8000).get();
-    return memoirePostes(snap.docs.map(doc => projeter(doc.id, "depenses", doc.data())));
+    // Dépenses suivies, et mouvements hors dépenses (emprunts, salaires, MSA, virements internes).
+    const snaps = await Promise.all((["depenses", "mouvements-rapprochement"] as const).map(c => adminDb.collection(c)
+      .where("mois", ">=", d.toISOString().slice(0, 7)).where("mois", "<=", source.fin.slice(0, 7))
+      .select("fournisseur", "poste", "dateOperation", "mois", "montant", "rapprochementExclu").limit(8000).get()
+      .then(snap => snap.docs.map(doc => projeter(doc.id, c, doc.data())))));
+    return memoirePostes(snaps.flat());
   } catch (e) {
     console.error("[import-bancaire] mémoire des catégories", (e as Error)?.message);
     return new Map();

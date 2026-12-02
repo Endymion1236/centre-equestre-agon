@@ -281,7 +281,10 @@ export function rapprocherImportBancaire(source: SourceImport, existantes: Exist
     // le loyer classé « Locations & loyers » revenait en « Autres dépenses ».
     const posteMemorise = d.poste || o.posteChoisi ? undefined : memoire.get(cleFournisseurMemoire(o.libelle));
     const posteMemoire = !!posteMemorise && posteMemorise !== o.poste;
-    const r: LignePlanImport = { operation: { ...o, poste: d.poste || posteMemorise || o.poste }, etat: "nouveau", cible: null,
+    // Lecture du PDF « à classer » (elle y range emprunts, salaires, MSA) : la
+    // règle du libellé reconnaît « Capital prêt … » ou « Intérêts prêt … » (Emprunts).
+    const posteRegle = !d.poste && !o.posteChoisi && !posteMemorise && o.poste === POSTE_HORS_DEPENSES ? proposerPosteBancaire(o.libelle) : POSTE_HORS_DEPENSES;
+    const r: LignePlanImport = { operation: { ...o, poste: d.poste || posteMemorise || (posteRegle !== POSTE_HORS_DEPENSES ? posteRegle : o.poste) }, etat: "nouveau", cible: null,
       motif: posteMemoire ? "Nouveau mouvement · catégorie reprise de vos choix précédents pour ce fournisseur." : "Nouveau mouvement.", candidats: [], manuel: false, ...(posteMemoire ? { posteMemoire } : {}) };
     const sameAmount = (e: ExistanteImport) => index.get(e.id)!.centimes === o.centimes;
     const sameLabel = (e: ExistanteImport) => !!index.get(e.id)!.libelle && index.get(e.id)!.libelle === libelleNormalise;

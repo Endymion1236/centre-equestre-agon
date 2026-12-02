@@ -6,7 +6,8 @@ import { useAuth } from "@/lib/auth-context";
 import { Card } from "@/components/ui";
 import { Landmark, Loader2, RefreshCw, FileUp, Check, Pencil, Settings2, FileText } from "lucide-react";
 import ImportMouvementsBancaires from "../depenses/ImportMouvementsBancaires";
-import { POSTES_DEPENSES, POSTE_HORS_DEPENSES } from "@/lib/postes-depenses";
+import { POSTE_HORS_DEPENSES } from "@/lib/postes-depenses";
+import { CATEGORIES_IMPORT } from "@/lib/import-bancaire";
 import { remplacerPage, regrouperPages, type PageLue, type ResultatPage } from "@/lib/import-releve-pages";
 import type { preparerRelevePdf } from "@/lib/releve-pdf-pages";
 import {
@@ -107,6 +108,8 @@ export default function TresoreriePage() {
   const [propositions, setPropositions] = useState<PropositionReleve[]>([]);
   // Par relevé : ce que le rapprochement dit de chaque débit lu (déjà dans Dépenses, catégorie retenue).
   const [etatsDebits, setEtatsDebits] = useState<Record<string, Map<string, EtatDebitLu>>>({});
+  // Débits déjà dans Dépenses : cachés de la vérification sauf demande (02/12/2026).
+  const [voirDeja, setVoirDeja] = useState<Record<string, boolean>>({});
   const lectures = useRef(new Map<string, { pdf: Awaited<ReturnType<typeof preparerRelevePdf>>; pages: PageLue[]; mois: string }>());
 
   const api = useCallback(async (init?: RequestInit) => {
@@ -519,7 +522,9 @@ export default function TresoreriePage() {
                 const etats = etatsDebits[p.id];
                 const nbDeja = etats ? p.operations.filter(o => etats.get(o.sourceOperation || "")?.deja).length : 0;
                 return <summary className="cursor-pointer font-semibold text-sm">
-                  Vérifier ou corriger les débits lus ({p.operations.length}{etats ? ` · ${nbDeja} déjà dans Dépenses, ${p.operations.length - nbDeja} nouveaux` : ""})
+                  {!etats ? `Débits lus : ${p.operations.length} — ${p.compteChoisi ? "comparaison avec Dépenses en cours…" : "choisissez le compte du relevé ci-dessus pour les comparer à Dépenses"}`
+                    : nbDeja === p.operations.length ? `✓ Les ${nbDeja} débits sont déjà dans Dépenses : rien à vérifier`
+                    : `${p.operations.length - nbDeja} débit(s) pas encore dans Dépenses à vérifier (${nbDeja} déjà dans Dépenses, rien à faire)`}
                 </summary>;
               })()}
               <p className="text-xs text-slate-600 my-2">
@@ -529,6 +534,7 @@ export default function TresoreriePage() {
               <div className="space-y-2">{p.operations.map((o, oi) => {
                 const corriger = (patch: Partial<OperationProposee>) => setPropositions(prev => prev.map((x, i) => i === idx ? { ...x, operations: x.operations.map((y, yi) => yi === oi ? { ...y, ...patch } : y) } : x));
                 const etat = etatsDebits[p.id]?.get(o.sourceOperation || "");
+                if (etat?.deja && !voirDeja[p.id]) return null;
                 if (etat?.deja) return <div key={o.sourceOperation || oi} className="flex flex-wrap items-center justify-between gap-2 rounded border border-green-200 bg-green-50 p-2 text-xs">
                   <span className="min-w-0 break-words">{o.date.split("-").reverse().join("/")} · {o.libelle}</span>
                   <span className="whitespace-nowrap"><b>{eur(o.montant)}</b> · ✓ déjà dans Dépenses : <b>{etat.poste}</b></span>
@@ -539,10 +545,15 @@ export default function TresoreriePage() {
                   <label className="text-xs">Libellé<input className="block min-w-0 w-full rounded border p-2" value={o.libelle} maxLength={500} onChange={e => corriger({ libelle: e.target.value })} /></label>
                   <label className="text-xs">Catégorie{etat?.memoire && !o.posteChoisi ? <span className="text-green-700"> · reprise de vos choix précédents</span> : null}{etat?.aVerifier ? <span className="text-amber-800"> · correspondance à vérifier plus bas</span> : null}
                     <select className="block min-w-0 w-full rounded border p-2" value={o.posteChoisi ? o.poste : etat?.poste || o.poste} onChange={e => corriger({ poste: e.target.value, posteChoisi: true })}>
-                    {POSTES_DEPENSES.map(ps => <option key={ps.nom} value={ps.nom}>{ps.nom}</option>)}<option value={POSTE_HORS_DEPENSES}>À classer / hors dépenses</option>
+                    {CATEGORIES_IMPORT.filter(c => c !== POSTE_HORS_DEPENSES).map(c => <option key={c} value={c}>{c}</option>)}<option value={POSTE_HORS_DEPENSES}>À classer / hors dépenses</option>
                   </select></label>
                 </div>;
               })}</div>
+              {etatsDebits[p.id] && p.operations.some(o => etatsDebits[p.id].get(o.sourceOperation || "")?.deja) && (
+                <button type="button" className="underline mt-2 text-xs block" onClick={() => setVoirDeja(v => ({ ...v, [p.id]: !v[p.id] }))}>
+                  {voirDeja[p.id] ? "Masquer les débits déjà dans Dépenses" : "Afficher aussi les débits déjà dans Dépenses"}
+                </button>
+              )}
               <button type="button" onClick={() => void completerDatesReleve(idx)} disabled={saving || !p.compteChoisi} className="underline mt-3 text-sm">Compléter les anciennes dates sans créer de dépenses</button>
             </details>
             <ImportMouvementsBancaires pdf={{ empreinte: lectures.current.get(p.id)?.pdf.empreinte || "", nom: p.fichier, compte: p.compteChoisi, mois: p.mois,

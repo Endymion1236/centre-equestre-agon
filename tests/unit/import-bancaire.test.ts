@@ -338,3 +338,9 @@ test("Mémoire des catégories (02/12/2026) : le choix déjà fait pour ce fourn
   const decide = rapprocherImportBancaire(source, [], {}, { [op.ref]: { poste: "Carburants" } } as DecisionsImport, memoire);
   assert.equal(decide.lignes[0].operation.poste, "Carburants");
 });
+test("Relevé PDF : « Capital prêt » et « Intérêts prêt » lus « à classer » sont proposés en Emprunts", () => {
+  const s = pdf(preparerSourceImport({ format: "csv", compte: "51200000", nom: "x.csv", texte: "Date;Libellé;Débit;Crédit\n01/09/2026;Capital prêt 10003551300;165,25;\n01/09/2026;Intérêts prêt 10003551300;12,81;" }));
+  const source = { ...s, operations: s.operations.map(o => ({ ...o, poste: POSTE_HORS_DEPENSES })) };
+  const plan = rapprocherImportBancaire(source, [], {}, {});
+  assert.deepEqual(plan.lignes.map(l => l.operation.poste), ["Emprunts", "Emprunts"]);
+});
