@@ -24,6 +24,13 @@ const montant = (v: unknown): number | null => {
 };
 
 /** La facture électronique (en_invoice de l'API) traduite en pièce, sans lecture de PDF. */
+/** Date d'échéance (BT-9) de la facture électronique, quel que soit le nom du champ. */
+export function echeanceDepuisPlateforme(en: any): string {
+  const c = [en?.payment_due_date, en?.due_date, en?.payment_terms?.due_date, en?.payment?.due_date, en?.payment_instructions?.due_date, en?.payment_means?.due_date];
+  const v = c.map((x) => String(x || "").slice(0, 10)).find((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
+  return v || "";
+}
+
 export function pieceDepuisPlateforme(en: any): PieceExtraite {
   const t = en?.totals || {};
   return {

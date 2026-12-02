@@ -8,7 +8,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, adminStorage } from "@/lib/firebase-admin";
 import { appelSuperPdp, roleConfigure } from "@/lib/superpdp";
-import { pieceDepuisPlateforme } from "@/lib/superpdp-depenses";
+import { echeanceDepuisPlateforme, pieceDepuisPlateforme } from "@/lib/superpdp-depenses";
 import { nettoyerPiece } from "@/lib/justificatifs";
 import { compteDeProductionDuClub, estAvoirPlateforme, facturesAImporter, idPiecePlateforme, mimeFichierRecu, nomPiecePlateforme } from "@/lib/superpdp-reception";
 
@@ -47,6 +47,9 @@ export async function importerFacturesRecues(auteur: string, max = 20): Promise<
       const mime = mimeFichierRecu(res.headers.get("content-type"), bytes);
       if (!mime) throw new Error("format du fichier non reconnu");
       const extraction = nettoyerPiece(pieceDepuisPlateforme(f.en_invoice || {}) as any);
+      // L'échéance sert au rapprochement : un prélèvement part souvent à l'échéance.
+      const echeance = echeanceDepuisPlateforme(f.en_invoice || {});
+      if (echeance) (extraction as any).echeance = echeance;
       // Avoir fournisseur : jamais rapproché d'un débit ; il se joint au crédit
       // du relevé dans Rapprochement (« Joindre l'avoir »).
       const avoir = estAvoirPlateforme(f.en_invoice);

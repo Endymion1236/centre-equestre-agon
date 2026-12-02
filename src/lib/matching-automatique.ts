@@ -61,6 +61,18 @@ export type PieceMatching = {
 
 /** Délai maximal entre la date de la pièce et le débit bancaire. */
 export const DELAI_DEBIT_JOURS = 7;
+/**
+ * Facture électronique (Super PDP) : débit de 20 jours avant la facture
+ * (prélèvement puis facture, Leasecom) à 45 jours après (prélèvement à
+ * l'échéance, Engie), ou à 7 jours de l'échéance quand elle est connue. Le
+ * montant exact et l'unicité du débit restent exigés (02/12/2026).
+ */
+export const FENETRE_FACTURE_ELECTRONIQUE = { avant: 20, apres: 45 };
+const dansFenetre = (p: PieceExtraite, jours: number, date: string | null) => {
+  if (!p.factureElectronique) return jours >= 0 && jours <= DELAI_DEBIT_JOURS;
+  if (p.echeance && date && Math.abs(Date.parse(date) - Date.parse(p.echeance)) <= DELAI_DEBIT_JOURS * 86400000) return true;
+  return !!date && jours >= -FENETRE_FACTURE_ELECTRONIQUE.avant && jours <= FENETRE_FACTURE_ELECTRONIQUE.apres;
+};
 
 const normaliser = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -170,9 +182,9 @@ export function candidatsAutomatiques(p: PieceExtraite, depenses: DepenseCandida
       // un seul débit candidat, une seule pièce prétendante, et le veto du
       // nom s'applique comme avant.
       const viaMois = !date && !!d.mois && (d.mois === moisPiece || d.mois === moisSuivant(moisPiece));
-      return { d, jours, viaMois, concordance: concordanceFournisseur(p.fournisseur, d.fournisseur, alias) };
+      return { d, jours, date, viaMois, concordance: concordanceFournisseur(p.fournisseur, d.fournisseur, alias) };
     })
-    .filter(({ jours, viaMois, concordance }) => (viaMois || (jours >= 0 && jours <= DELAI_DEBIT_JOURS)) && (ignorerVeto || concordance !== "contradictoire"))
+    .filter(({ jours, date, viaMois, concordance }) => (viaMois || dansFenetre(p, jours, date)) && (ignorerVeto || concordance !== "contradictoire"))
     .map(({ d, concordance, viaMois }) => ({ ...d, concordance, ...(viaMois ? { viaMois: true } : {}) }));
 }
 
@@ -397,7 +409,10 @@ export function planifierRapprochementAuto(
     // Hors du mois traité : rien à corriger, la pièce attend simplement son
     // tour. On le dit avant tout autre motif, sinon le rapport reproche à une
     // facture d'août de n'avoir pas de débit en juillet.
-    if (mois && e.date && (e.date < debut || e.date > fin)) { ignorer(`Pièce du ${e.date} : hors du mois traité, relancez sur ${e.date.slice(0, 7)}.`, "hors-periode"); continue; }
+    const horsPeriode = e.factureElectronique
+      ? !!mois && !!e.date && (Date.parse(e.date) < Date.parse(debut) - FENETRE_FACTURE_ELECTRONIQUE.apres * 86400000 || Date.parse(e.date) > Date.parse(`${mois}-28`) + (FENETRE_FACTURE_ELECTRONIQUE.avant + 3) * 86400000)
+      : !!mois && !!e.date && (e.date < debut || e.date > fin);
+    if (horsPeriode) { ignorer(`Pièce du ${e.date} : hors du mois traité, relancez sur ${e.date.slice(0, 7)}.`, "hors-periode"); continue; }
     // Un bulletin de salaire ne se rapproche jamais ici : il se classe depuis
     // l'écran Masse salariale. Le compter parmi les refus faisait figurer
     // vingt-trois « problèmes » là où il n'y en avait aucun.
@@ -432,7 +447,7 @@ export function planifierRapprochementAuto(
         }
       }
       const { texte, famille } = indiceProximite(e, depenses);
-      ignorer(`Aucun débit de ${e.ttc?.toFixed(2)} € entre le ${e.date} et les ${DELAI_DEBIT_JOURS} jours suivants.${texte || " Un achat de fin de mois est souvent débité le mois d'après : relancez sur le mois suivant."}`, famille);
+      ignorer(`Aucun débit de ${e.ttc?.toFixed(2)} € ${e.factureElectronique ? `entre ${FENETRE_FACTURE_ELECTRONIQUE.avant} jours avant et ${FENETRE_FACTURE_ELECTRONIQUE.apres} jours après la facture du ${e.date}${e.echeance ? ` (échéance ${e.echeance})` : ""}` : `entre le ${e.date} et les ${DELAI_DEBIT_JOURS} jours suivants`}.${texte || " Un achat de fin de mois est souvent débité le mois d'après : relancez sur le mois suivant."}`, famille);
       continue;
     }
     // Départage des débits SANS DATE par leur mois exact.

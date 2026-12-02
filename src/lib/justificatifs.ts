@@ -1,6 +1,15 @@
 import { nettoyerNatures, type PartNature } from "./aliments-natures";
 /** Matching indicatif : aucune décision comptable ni écriture de paiement. */
 export interface PieceExtraite {
+  /**
+   * Facture reçue par la plateforme agréée (Super PDP) : montant et dates
+   * exacts, sans lecture. Le rapprochement automatique lui accorde une
+   * fenêtre plus large (02/12/2026 : Engie prélevé à l'échéance, Leasecom
+   * avant sa facture).
+   */
+  factureElectronique?: boolean;
+  /** Date d'échéance de la facture (AAAA-MM-JJ), quand elle est connue. */
+  echeance?: string;
   devise?: string;
   typeDocument?: "achat" | "vente" | "paie" | "autre" | "inconnu";
   salarie?: string;

@@ -425,3 +425,19 @@ test("quand le nom est le seul obstacle, l'association est proposée à confirme
   assert.deepEqual(sur.associations.map(a => a.depenseId), ["d1"]);
   assert.deepEqual(sur.probables, []);
 });
+
+test("facture Super PDP (02/12/2026) : Engie prélevé à l'échéance, Leasecom avant sa facture", () => {
+  const engie = piece({ fournisseur: "ENGIE", numero: "620001739550", date: "2026-11-17", ttc: 627.8, ht: 523.17, tva: 104.63, factureElectronique: true });
+  const prlvEngie = debit("e", { mois: "2026-12", dateOperation: "2026-12-05", fournisseur: "PRLV SEPA ENGIE", montant: 627.8 });
+  assert.deepEqual(candidatsAutomatiques(engie, [prlvEngie]).map(c => c.id), ["e"], "18 jours après la facture");
+  assert.deepEqual(candidatsAutomatiques({ ...engie, factureElectronique: false }, [prlvEngie]), [], "une pièce lue garde 7 jours");
+  // Échéance connue : le débit à l'échéance passe même au-delà de 45 jours.
+  const lointaine = debit("e2", { mois: "2027-01", dateOperation: "2027-01-10", fournisseur: "PRLV SEPA ENGIE", montant: 627.8 });
+  assert.deepEqual(candidatsAutomatiques({ ...engie, echeance: "2027-01-08" }, [lointaine]).map(c => c.id), ["e2"]);
+  const leasecom = piece({ fournisseur: "LEASECOM", numero: "F26/1070900", date: "2026-11-23", ttc: 36.72, ht: 30.6, tva: 6.12, factureElectronique: true });
+  const prlvLease = debit("l", { mois: "2026-11", dateOperation: "2026-11-10", fournisseur: "PRLV SEPA LEASECOM", montant: 36.72 });
+  assert.deepEqual(candidatsAutomatiques(leasecom, [prlvLease]).map(c => c.id), ["l"], "prélevé 13 jours avant la facture");
+  // Le rapprochement du mois de décembre accepte la facture de novembre.
+  const plan = planifierRapprochementAuto([{ id: "pe", extraction: engie }], [prlvEngie], new Set(), "2026-12");
+  assert.deepEqual(plan.associations.map(a => a.depenseId), ["e"]);
+});

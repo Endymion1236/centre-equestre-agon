@@ -3,7 +3,7 @@
  *   npx tsx tests/unit/superpdp-depenses.test.ts
  */
 import assert from "node:assert/strict";
-import { apercuDepense, pieceDepuisPlateforme } from "../../src/lib/superpdp-depenses";
+import { apercuDepense, echeanceDepuisPlateforme, pieceDepuisPlateforme } from "../../src/lib/superpdp-depenses";
 
 let n = 0;
 const test = (nom: string, fn: () => void) => { try { fn(); n++; } catch (e) { console.error(`❌ ${nom}`); throw e; } };
@@ -43,5 +43,11 @@ test("facture incomplète : alertes des dépenses", () => {
 test("TVA totale envoyée comme objet { value, currency_code } (factures de Tricatel)", () => {
   const p = pieceDepuisPlateforme({ ...agrial, totals: { total_without_vat: "1560.46", total_vat_amount: { value: "303.33", currency_code: "EUR" }, total_with_vat: "1863.79" } });
   assert.deepEqual([p.ht, p.tva, p.ttc], [1560.46, 303.33, 1863.79]);
+});
+test("échéance de paiement lue où la plateforme la met (Engie, 02/12/2026)", () => {
+  assert.equal(echeanceDepuisPlateforme({ ...agrial, payment_due_date: "2026-12-02" }), "2026-12-02");
+  assert.equal(echeanceDepuisPlateforme({ ...agrial, payment_terms: { due_date: "2026-12-05T00:00:00Z" } }), "2026-12-05");
+  assert.equal(echeanceDepuisPlateforme(agrial), "");
+  assert.equal(echeanceDepuisPlateforme({ due_date: "à réception" }), "");
 });
 console.log(`✅ ${n} tests passés`);

@@ -28,6 +28,11 @@ import { verifyAuth } from "@/lib/api-auth";
 import { nettoyerPiece, type DepenseCandidate } from "@/lib/justificatifs";
 import { cleAlias, diagnostiquerDebit, planifierRapprochementAuto, resumerRefus, type PieceMatching } from "@/lib/matching-automatique";
 
+/** Facture reçue par Super PDP : fenêtre de rapprochement élargie, échéance gardée (02/12/2026). */
+const avecOrigine = (e: ReturnType<typeof nettoyerPiece>, v: any) => v?.lueDepuis === "facture-electronique"
+  ? { ...e, factureElectronique: true, ...(/^\d{4}-\d{2}-\d{2}$/.test(String(v.extraction?.echeance || "")) ? { echeance: String(v.extraction.echeance) } : {}) }
+  : e;
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -61,7 +66,7 @@ export async function POST(req: NextRequest) {
         const v = d.data();
         return {
           id: d.id, nom: v.nom || v.driveNom || "",
-          extraction: v.extraction ? nettoyerPiece(v.extraction) : null,
+          extraction: v.extraction ? avecOrigine(nettoyerPiece(v.extraction), v) : null,
           retire: v.retire === true, depenseId: v.depenseId || null,
           decisionAssociation: v.controleManuel === true || v.paieValidee === true,
           paiementsAssocies: v.paiementsAssocies || [],
@@ -93,7 +98,7 @@ export async function POST(req: NextRequest) {
       return {
         id: d.id,
         nom: v.nom || v.driveNom || "",
-        extraction: v.extraction ? nettoyerPiece(v.extraction) : null,
+        extraction: v.extraction ? avecOrigine(nettoyerPiece(v.extraction), v) : null,
         retire: v.retire === true,
         depenseId: v.depenseId || null,
         // Seule une décision d'ASSOCIATION met la pièce hors circuit : le
