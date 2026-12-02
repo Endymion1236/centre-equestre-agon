@@ -21,6 +21,7 @@ import {
 } from "./cloture-mois-utils";
 import { completudeJustificatifs, bilanTvaMois, type LigneMois } from "@/lib/bilan-justificatifs";
 import EncartTvaAPayer from "../EncartTvaAPayer";
+import AccesCabinet from "./AccesCabinet";
 import { trimestreDe } from "@/lib/tva-a-payer";
 
 /**
@@ -277,6 +278,7 @@ export default function ClotureMoisPage() {
                     )}
                   </>
                 )}
+                <AccesCabinet />
               </div>
             </div>
           </Card>

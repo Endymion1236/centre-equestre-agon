@@ -258,34 +258,15 @@ function texteRemisesSepa(remises: { numero: number | null; date: string; montan
   return lignes.length ? "\n" + lignes.join("\n") : "";
 }
 
-export async function envoyerEcrituresComptable(params: {
-  mois: string;
-  declenche: "manuel" | "auto";
-  /** Adresse imposée (test) ; sinon celle des paramètres. */
-  destinataire?: string;
-  message?: string;
-  /** Qui déclenche (journal des emails) et reçoit une copie : l'admin qui clique. */
-  declenchePar?: { uid?: string; email?: string };
-}): Promise<{ ok: true; to: string; copie: string[]; pieces: string[]; resume: any } | { ok: false; error: string; code: "adresse" | "restreint" | "resend" | "vide" | "donnees" | "bloquant" }> {
-  const { mois, declenche } = params;
-  const reglages = await reglagesEnvoiComptable();
-  // Une ou plusieurs adresses (la collaboratrice du cabinet, l'expert en copie).
-  const { valides: destinataires, invalides } = adressesComptable(params.destinataire || reglages.emailComptable);
-  if (destinataires.length === 0 || invalides.length > 0) {
-    return { ok: false, code: "adresse", error: invalides.length
-      ? `Adresse(s) de comptable invalide(s) : ${invalides.join(", ")} — corrige-les dans Paramètres → Identité du centre.`
-      : "Aucune adresse de comptable valide — renseigne-la dans Paramètres → Identité du centre." };
-  }
-  const to = destinataires.join(", ");
-
-  await refreshEmailMode();
-  const bloquees = destinataires.filter((a) => !isRecipientAllowed(a));
-  if (bloquees.length) {
-    return { ok: false, code: "restreint", error: `Les emails sont en mode restreint : « ${bloquees.join(", ")} » n'est pas dans la liste blanche. Ajoute l'adresse à EMAIL_ALLOWLIST (Vercel) ou passe EMAIL_RESTRICTED_MODE à off.` };
-  }
-  const resendKey = process.env.RESEND_API_KEY;
-  if (!resendKey) return { ok: false, code: "resend", error: "Clé d'envoi d'email absente (RESEND_API_KEY)." };
-
+/**
+ * Le colis d'un mois, assemblé sans être envoyé : utilisé par l'envoi à la
+ * comptable et par l'espace du cabinet (téléchargement, lib/acces-cabinet).
+ * Mêmes refus : tableau incomplet, mois vide, FEC bloquant.
+ */
+export async function preparerColisComptable(mois: string): Promise<
+  | { ok: true; colis: ReturnType<typeof construireColisComptable>; attachments: { filename: string; content: Buffer; contentType: string }[]; archive: { zip: Uint8Array | null; nb: number; nonJointes: number } | null; club: Awaited<ReturnType<typeof getClubInfo>> }
+  | { ok: false; error: string; code: "vide" | "donnees" | "bloquant" }
+> {
   const [paySnap, encSnap, depSnap, club, tableau, celerisSnap, creditsReleve] = await Promise.all([
     adminDb.collection("payments").get(),
     adminDb.collection("encaissements").get(),
@@ -343,6 +324,40 @@ export async function envoyerEcrituresComptable(params: {
     { filename: `synthese-compta-${mois}.pdf`, content: pdf, contentType: "application/pdf" },
     ...(archive?.zip ? [{ filename: `pieces_${mois}.zip`, content: Buffer.from(archive.zip), contentType: "application/zip" }] : []),
   ];
+  return { ok: true, colis, attachments, archive, club };
+}
+
+export async function envoyerEcrituresComptable(params: {
+  mois: string;
+  declenche: "manuel" | "auto";
+  /** Adresse imposée (test) ; sinon celle des paramètres. */
+  destinataire?: string;
+  message?: string;
+  /** Qui déclenche (journal des emails) et reçoit une copie : l'admin qui clique. */
+  declenchePar?: { uid?: string; email?: string };
+}): Promise<{ ok: true; to: string; copie: string[]; pieces: string[]; resume: any } | { ok: false; error: string; code: "adresse" | "restreint" | "resend" | "vide" | "donnees" | "bloquant" }> {
+  const { mois, declenche } = params;
+  const reglages = await reglagesEnvoiComptable();
+  // Une ou plusieurs adresses (la collaboratrice du cabinet, l'expert en copie).
+  const { valides: destinataires, invalides } = adressesComptable(params.destinataire || reglages.emailComptable);
+  if (destinataires.length === 0 || invalides.length > 0) {
+    return { ok: false, code: "adresse", error: invalides.length
+      ? `Adresse(s) de comptable invalide(s) : ${invalides.join(", ")} — corrige-les dans Paramètres → Identité du centre.`
+      : "Aucune adresse de comptable valide — renseigne-la dans Paramètres → Identité du centre." };
+  }
+  const to = destinataires.join(", ");
+
+  await refreshEmailMode();
+  const bloquees = destinataires.filter((a) => !isRecipientAllowed(a));
+  if (bloquees.length) {
+    return { ok: false, code: "restreint", error: `Les emails sont en mode restreint : « ${bloquees.join(", ")} » n'est pas dans la liste blanche. Ajoute l'adresse à EMAIL_ALLOWLIST (Vercel) ou passe EMAIL_RESTRICTED_MODE à off.` };
+  }
+  const resendKey = process.env.RESEND_API_KEY;
+  if (!resendKey) return { ok: false, code: "resend", error: "Clé d'envoi d'email absente (RESEND_API_KEY)." };
+
+  const prepare = await preparerColisComptable(mois);
+  if (!prepare.ok) return prepare;
+  const { colis, attachments, archive, club } = prepare;
   const nomsPieces = attachments.map((a) => a.filename);
 
   // Copie au club : l'admin qui clique, et l'adresse de copie générale si
