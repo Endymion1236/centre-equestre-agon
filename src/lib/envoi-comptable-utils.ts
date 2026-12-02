@@ -33,6 +33,7 @@ import { casParticuliersAchats, construireExportCasParticuliers, phraseCas } fro
 import { bilanVentilationAchats, construireExportVentilationAchats } from "@/lib/ventilation-achats";
 import { rejetsDuJournal } from "@/lib/rejet-prelevement";
 import { toParisDateString } from "@/lib/date-local";
+import { pieceDuColis } from "@/lib/colis-comptable-contenu";
 
 export interface PieceJointe {
   filename: string;
@@ -41,6 +42,8 @@ export interface PieceJointe {
 }
 
 export interface ResumeColis {
+  /** Contrôle de banque du mois (relevé face au 512 du FEC), joint au colis depuis le 02/12/2026. */
+  controleBanque?: { totalReleve: number; totalFec: number; ecart: number; apparies: number; releveSeul: number; fecSeul: number; aExpliquer: number };
   nbFactures: number;
   totalTTC: number;
   totalHT: number;
@@ -369,6 +372,7 @@ export function corpsEmailComptable(params: {
       ${resume.completude ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Justificatifs</td><td style="padding:4px 0;"><b>${resume.completude.justifies}/${resume.completude.total}</b> dépenses justifiées${resume.completude.sansPiece ? ` — <span style="color:#b45309;">${eur(resume.completude.montantSansPiece)} sans pièce sur ${resume.completude.sansPiece} ligne(s)</span>` : ""}${resume.completude.perdues ? ` — ${resume.completude.perdues} pièce(s) déclarée(s) perdue(s), relevé conservé (${eur(resume.completude.montantPerdues || 0)}, motif dans le CSV justificatifs, sans TVA déduite)` : ""}</td></tr>` : ""}
       ${resume.tvaDeductibleJustifiee != null ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">TVA documentée — paiements uniques</td><td style="padding:4px 0;"><b>${eur(resume.tvaDeductibleJustifiee)}</b>${resume.tvaAVerifier?.nb ? ` — ${resume.tvaAVerifier.nb} ligne(s) à vérifier (${eur(resume.tvaAVerifier.ttc)} TTC)` : ""}</td></tr>` : ""}
       ${resume.fec ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">FEC</td><td style="padding:4px 0;"><b>${resume.fec.fichier}</b> — ${resume.fec.source === "celeris" ? `${resume.fec.ecrituresVentes} écriture(s) reprises de Céleris, journaux d'origine conservés` : `${resume.fec.ecrituresVentes} écriture(s) de ventes (VE), ${resume.fec.ecrituresReglements} de règlements clients (RG)${resume.fec.ecrituresOd ? `, ${resume.fec.ecrituresOd} d'opérations diverses (OD : corrections, avoirs imputés, TVA rendue exigible)` : ""}`}${resume.fec.ecrituresAchats || resume.fec.ecrituresBanque ? `, ${resume.fec.ecrituresAchats || 0} d'achats (HA), ${resume.fec.ecrituresBanque || 0} de banque (BQ)` : ""}${resume.fec.nbAnomalies ? ` — <span style="color:#b45309;">${resume.fec.nbAnomalies} point(s) à regarder, ci-dessous</span>` : ""}</td></tr>` : ""}
+      ${resume.controleBanque ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Contrôle de banque</td><td style="padding:4px 0;">relevé ${eur(resume.controleBanque.totalReleve)}, compte 512 du FEC ${eur(resume.controleBanque.totalFec)} — ${Math.abs(resume.controleBanque.ecart) < 0.01 ? "<b>aucun écart</b>" : `<b style="color:#b45309;">écart ${eur(resume.controleBanque.ecart)}</b>, ${resume.controleBanque.aExpliquer} mouvement(s) à expliquer (détail dans le fichier controle-banque)`}</td></tr>` : ""}
       ${resume.ventilationAchats ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Ventilation des achats</td><td>${resume.ventilationAchats.total} opérations, <b>${resume.ventilationAchats.aVentiler} à ventiler</b> (${eur(resume.ventilationAchats.montantAVentiler)}). Comptes proposés à valider.</td></tr>` : ""}
     </table>
     ${resume.tvaDeductibleJustifiee != null ? "<p>Les paiements fractionnés et les factures partagées restent à vérifier, hors total TVA automatique : la TVA totale de la facture ne doit pas être cumulée entre paiements. Chacun est expliqué, avec une TVA proposée, dans le fichier des cas particuliers.</p>" : ""}
@@ -377,7 +381,8 @@ export function corpsEmailComptable(params: {
     ${resume.casParticuliers?.nb ? `<p style="font-size:13px;color:#374151;"><b>Cas particuliers des achats (${resume.casParticuliers.nb})</b> — paiements en plusieurs fois, escomptes, devises, écarts entre facture et paiement ; détail, TVA proposée et point à trancher dans <b>cas-particuliers_${mois}.csv</b> :<br/>${resume.casParticuliers.lignes.slice(0, 15).map((a) => `• ${a.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`).join("<br/>")}${resume.casParticuliers.nb > 15 ? `<br/>… et ${resume.casParticuliers.nb - 15} autre(s), dans le fichier.` : ""}</p>` : ""}
     ${resume.fec?.nbAnomalies ? `<p style="font-size:13px;color:#b45309;"><b>Points à regarder dans le FEC :</b><br/>${resume.fec.anomalies.map((a) => `• ${a.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`).join("<br/>")}${resume.fec.nbAnomalies > resume.fec.anomalies.length ? `<br/>… et ${resume.fec.nbAnomalies - resume.fec.anomalies.length} autre(s).` : ""}</p>` : ""}
     ${archive ? `<p style="font-size:13px;color:#374151;">L'archive des pièces contient <b>${archive.nb}</b> justificatif(s), nommés « date - fournisseur - montant ».${archive.nonJointes ? ` <span style="color:#b45309;">${archive.nonJointes} pièce(s) n'ont pas pu être jointes (taille) : elles restent consultables dans l'application.</span>` : ""}</p>` : ""}
-    <p style="font-size:13px;color:#374151;"><b>Pièces jointes :</b><br/>${pieces.map((p) => `• ${p}`).join("<br/>")}</p>
+    <p style="font-size:13px;color:#374151;"><b>Ce que contient ce colis :</b></p>
+    <ul style="font-size:13px;color:#374151;padding-left:18px;margin-top:4px;">${pieces.map((p) => { const d = pieceDuColis(p); return `<li style="margin-bottom:4px;"><b>${p}</b>${d ? ` — ${d.titre} : ${d.description}` : ""}</li>`; }).join("")}</ul>
     <p style="font-size:12px;color:#6b7280;">Le journal des encaissements est celui du logiciel de caisse (écritures inaltérables, chaînées). Les CSV sont en point-virgule, encodés UTF-8. Le FEC réunit les ventes (VE) et les règlements clients (RG) du mois ; les achats sont à saisir sur les pièces de l'archive.</p>
     <p>Bien cordialement,<br/>${nomCentre}</p>
   </div>`;

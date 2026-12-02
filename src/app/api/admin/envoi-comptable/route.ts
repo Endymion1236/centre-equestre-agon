@@ -13,7 +13,7 @@ import { messageErreur } from "@/lib/message-erreur";
 import { MOIS_RE, envoyerEcrituresComptable, etatEnvoiComptable, reglagesEnvoiComptable } from "@/lib/envoi-comptable";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 export async function GET(req: NextRequest) {
   const auth = await verifyAuth(req, { adminOnly: true });

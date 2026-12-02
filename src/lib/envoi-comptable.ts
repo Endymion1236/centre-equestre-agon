@@ -139,6 +139,19 @@ export async function controleBanqueMois(mois: string) {
     chargerLignesMois(mois).catch((e) => { console.error("[controle-banque] lignes du mois illisibles", e); return null; }),
     chargerCreditsReleve(mois),
   ]);
+  return controleBanqueDepuis(mois, { contenu: fec.contenu, source: fec.source, bloquants: fec.bloquants }, tableau, credits);
+}
+
+/**
+ * Le même contrôle à partir d'un FEC et d'un relevé déjà chargés : le colis
+ * mensuel l'ajoute sans tout relire (demande de Nicolas du 02/12/2026).
+ */
+export async function controleBanqueDepuis(
+  mois: string,
+  fec: { contenu: string; source?: string; bloquants?: string[] },
+  tableau: Awaited<ReturnType<typeof chargerLignesMois>> | null,
+  credits: Awaited<ReturnType<typeof chargerCreditsReleve>>,
+) {
   const iso = (d: string) => { const m = String(d || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(d || "").slice(0, 10); };
   const debitsDuMois = (tableau?.lignes || []).filter((l) => (l.mois || l.dateOperation?.slice(0, 7)) === mois && Number(l.montant) > 0 && (!l.source || l.source === "releve-bancaire"));
   // Le FEC passe chaque débit sur le compte qui l'a prélevé (banqueDepense) :
@@ -276,6 +289,21 @@ export async function envoyerEcrituresComptable(params: {
     return { ok: false, code: "bloquant", error: `FEC de ${nomMoisLong(mois)} non transmis : ${bloquants.join(" ; ")}` };
   }
 
+  // Contrôle de banque joint au colis (02/12/2026) : le même que le bouton de
+  // l'écran FEC, sur le FEC qui part. Une erreur ne bloque pas l'envoi.
+  const fecPiece = colis.resume.fec ? colis.pieces.find((p) => p.filename === colis.resume.fec!.fichier) : undefined;
+  const controle = fecPiece
+    ? await controleBanqueDepuis(mois, { contenu: fecPiece.contenu, source: colis.resume.fec!.source, bloquants: colis.resume.fec!.bloquants }, tableau, creditsReleve)
+      .catch((e) => { console.error("[envoi-comptable] contrôle de banque", e); return null; })
+    : null;
+  if (controle) {
+    colis.resume.controleBanque = {
+      totalReleve: controle.totalReleve, totalFec: controle.totalFec, ecart: controle.ecart, apparies: controle.apparies,
+      releveSeul: controle.releveSeul.length, fecSeul: controle.fecSeul.length,
+      aExpliquer: controle.releveSeul.length + controle.fecSeul.length + controle.remisesIncompletes.length + controle.montantsDifferents.length,
+    };
+    colis.pieces.push({ filename: `controle-banque_${mois}.txt`, contenu: controle.texte, contentType: "text/plain; charset=utf-8" });
+  }
   const pdf = await genererPdfSyntheseCompta({ period: mois, payments: colis.factures, encaissements: colis.encaissements });
   // Les pièces elles-mêmes, en archive : la comptable n'a plus rien à réclamer.
   const archive = tableau ? await archiverPiecesDuMois(tableau.lignes) : null;

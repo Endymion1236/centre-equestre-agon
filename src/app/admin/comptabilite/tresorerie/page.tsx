@@ -104,7 +104,9 @@ export default function TresoreriePage() {
   const [cellReports, setCellReports] = useState<Set<string>>(new Set());
   // Relevés PDF déposés, en cours de lecture / de validation.
   const [lectureReleve, setLectureReleve] = useState(0);
-  const [soldeUniquement, setSoldeUniquement] = useState(false);
+  // Coché par défaut (02/12/2026) : les débits passent déjà par le CSV dans Dépenses ;
+  // la lecture complète du PDF ne sert que si le CSV du mois n'a pas été importé.
+  const [soldeUniquement, setSoldeUniquement] = useState(true);
   const [propositions, setPropositions] = useState<PropositionReleve[]>([]);
   // Par relevé : ce que le rapprochement dit de chaque débit lu (déjà dans Dépenses, catégorie retenue).
   const [etatsDebits, setEtatsDebits] = useState<Record<string, Map<string, EtatDebitLu>>>({});
@@ -414,7 +416,7 @@ export default function TresoreriePage() {
           <p className="w-full text-xs text-slate-600">Lecture des mouvements page par page. Gardez cette page ouverte ; les pages en échec peuvent être relancées. Un PDF doit concerner un seul compte.</p>
           <label className="flex items-center gap-2 text-xs text-slate-700">
             <input type="checkbox" checked={soldeUniquement} disabled={lectureReleve > 0} onChange={e => setSoldeUniquement(e.target.checked)} />
-            Solde uniquement (sans mouvements)
+            Solde uniquement (sans mouvements) — décochez seulement si le CSV du mois n&apos;a pas été importé dans Dépenses
           </label>
           <button type="button" onClick={() => setComptesEdit(comptesEdit === null ? comptes.map(c => ({ nom: c, compte: !horsTotal.includes(c) })) : null)}
             title="Régler la liste des comptes bancaires suivis"

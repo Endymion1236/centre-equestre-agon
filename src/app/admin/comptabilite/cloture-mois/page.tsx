@@ -1,5 +1,6 @@
 "use client";
 
+import { CONTENU_COLIS } from "@/lib/colis-comptable-contenu";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
@@ -229,8 +230,16 @@ export default function ClotureMoisPage() {
               <div className="flex-1 min-w-0">
                 <div className="font-body text-sm font-semibold text-slate-800">Envoyer les écritures de {NOMS_MOIS[mois.slice(5)].toLowerCase()} à la comptable</div>
                 <p className="font-body text-xs text-slate-500 mt-0.5">
-                  Factures, ventes détaillées, journal des encaissements, dépenses, justificatifs, TVA, FEC, PDF de synthèse et archive des pièces, en pièces jointes d&apos;un seul email.
+                  Un seul email au cabinet, avec tout le mois en pièces jointes. L&apos;email reprend aussi les chiffres clés (factures, encaissements, justificatifs, TVA, écart de banque) et les points à regarder.
                 </p>
+                <details className="mt-1">
+                  <summary className="font-body text-xs text-blue-700 cursor-pointer">Ce que contient le colis</summary>
+                  <ul className="font-body text-xs text-slate-600 mt-1 space-y-1 list-disc pl-4">
+                    {CONTENU_COLIS.map((p) => (
+                      <li key={p.prefixe}><b>{p.titre}</b>{p.condition ? ` (${p.condition})` : ""} : {p.description}</li>
+                    ))}
+                  </ul>
+                </details>
                 {envoi === null ? (
                   <p className="font-body text-xs text-slate-400 mt-2">État de l&apos;envoi indisponible.</p>
                 ) : !envoi.emailComptable ? (
