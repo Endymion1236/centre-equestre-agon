@@ -146,6 +146,18 @@ export function BoutonControleBanque({ period }: { period: string }) {
                       ))}
                     </div>
                   )}
+                  {res.correctionsAnterieures?.length > 0 && (
+                    <div>
+                      <div className="font-semibold text-slate-600 mb-1">Contre-passations d&apos;un mois précédent ({res.correctionsAnterieures.length}) — à vérifier, pas d&apos;erreur en soi</div>
+                      {res.correctionsAnterieures.map((f: any, i: number) => (
+                        <div key={i} className="flex justify-between gap-3 py-1 border-b border-gray-50 text-xs text-slate-600">
+                          <span>{dateFr(f.date)} · {f.journal} n° {f.numero} · {f.libelle}</span>
+                          <span className="whitespace-nowrap">{eur(f.montant)}</span>
+                        </div>
+                      ))}
+                      <div className="text-[11px] text-slate-500 mt-1">Chacune annule une écriture d&apos;un mois précédent (virement encaissé deux fois, mauvais mode de paiement). Aucun mouvement au relevé, c&apos;est normal si l&apos;écriture annulée n&apos;en avait pas non plus : elle figurait alors « dans le FEC, absent du relevé » ce mois-là.</div>
+                    </div>
+                  )}
                   {res.decales?.length > 0 && (
                     <div>
                       <div className="font-semibold text-slate-600 mb-1">Même montant, dates différentes ({res.decales.length}) — décalage, sans écart d&apos;argent</div>

@@ -93,7 +93,20 @@ test("août 2026 : pas de crédits au rapprochement, mois Céleris — dit avant
   assert.deepEqual(avertissementsControle({ debits: 10, credits: 10, tableauIncomplet: false, moisCeleris: false }), []);
 });
 
-if (process.exitCode) { console.error("❌ échec"); } else console.log(`✅ ${passes} tests passés`);
+if (process.exitCode) { console.error("❌ échec"); } else test("novembre 2026 : une contre-passation ne s'annule qu'avec une écriture au même nom ; celles d'un mois précédent sont mises à part", () => {
+  const fec = lignesBanqueDuFec([ENTETE,
+    l("OD", 105, "20261103", "51200000", "Contre-passation — Règlement ANNUL. Virement GAGNARD Emilie", "", "69,90"),
+    l("RG", 47, "20261104", "51200000", "Règlement Prélèvement SEPA GODEFROY zola", "69,90", ""),
+    l("OD", 106, "20261104", "51200000", "Contre-passation — Règlement ANNUL. Virement BARBEY", "", "80,00"),
+  ].join("\n"));
+  const c = comparerBanque([], fec);
+  assert.equal(c.annulations.length, 0, "GODEFROY n'annule pas GAGNARD");
+  assert.deepEqual(c.correctionsAnterieures.map((f) => f.numero), ["105", "106"]);
+  assert.deepEqual(c.fecSeul.map((f) => f.numero), ["47"]);
+  assert.match(texteControleBanque("2026-11", c), /mois précédent/);
+});
+
+console.log(`✅ ${passes} tests passés`);
 
 test("un doublon probable du relevé ne prend pas la ligne du FEC d'un autre débit", () => {
   const releve = [

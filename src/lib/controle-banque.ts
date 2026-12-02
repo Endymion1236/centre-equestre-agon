@@ -75,6 +75,13 @@ export interface ControleBanque {
   remisesIncompletes: { releve: MouvementReleve; date: string; nb: number; total: number; ecart: number }[];
   /** Lignes du FEC qui s'annulent entre elles (correction puis ressaisie) : aucun effet sur la banque. */
   annulations: { a: LigneBanqueFec; b: LigneBanqueFec }[];
+  /**
+   * Contre-passations d'une écriture d'un mois précédent (encaissement en
+   * double, mode de paiement erroné) : sans mouvement au relevé, normal quand
+   * l'écriture annulée n'en avait pas non plus (02/12/2026, GAGNARD, BARBEY,
+   * SIMON en novembre 2026).
+   */
+  correctionsAnterieures: LigneBanqueFec[];
   releveSeul: MouvementReleve[];
   fecSeul: LigneBanqueFec[];
 }
@@ -82,7 +89,7 @@ export interface ControleBanque {
 const libelleCle = (l: string) => String(l || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().slice(0, 40);
 
 // Mots qui décrivent l'opération, pas la personne.
-const MOTS_GENERIQUES = new Set(["VIREMENT", "REGLEMENT", "FAVEUR", "VOTRE", "INST", "PRELEVEMENT", "SEPA", "STAGE", "REMISE", "CARTE", "AVIS", "EMIS", "FACTURE", "ECHEANCE", "FORFAIT", "COMMISSION", "VENTE", "DISTANCE", "CONTRE", "PASSATION"]);
+const MOTS_GENERIQUES = new Set(["ANNUL", "ANNULATION", "CORRECTION", "CHEQUE", "ESPECES", "VIREMENT", "REGLEMENT", "FAVEUR", "VOTRE", "INST", "PRELEVEMENT", "SEPA", "STAGE", "REMISE", "CARTE", "AVIS", "EMIS", "FACTURE", "ECHEANCE", "FORFAIT", "COMMISSION", "VENTE", "DISTANCE", "CONTRE", "PASSATION"]);
 // Libellé entier (libelleCle s'arrête à 40 caractères : « … VIR INST DE ODI »).
 const motsNom = (l: string) => new Set(String(l || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim().split(" ").filter((m) => m.length >= 4 && !/\d/.test(m) && !MOTS_GENERIQUES.has(m)));
 /** Les deux libellés partagent-ils un nom (« SIMON », « ODILE ») ? */
@@ -166,12 +173,14 @@ export function comparerBanque(releve: MouvementReleve[], fec: LigneBanqueFec[])
     if (meilleur >= 0) { decales.push({ releve: r, fec: fec[meilleur], jours: Math.round(ecartMin) }); libresFec.delete(meilleur); libresReleve.delete(i); }
   }
 
-  // 4. Lignes du FEC qui s'annulent (une correction et sa ressaisie).
+  // 4. Lignes du FEC qui s'annulent (une correction et sa ressaisie), au même
+  //    nom : sans ce contrôle, le prélèvement GODEFROY de 69,90 € « annulait »
+  //    la contre-passation du virement GAGNARD du même montant (11/2026).
   const annulations: ControleBanque["annulations"] = [];
   for (const a of [...libresFec]) {
     if (!libresFec.has(a)) continue;
     for (const b of libresFec) {
-      if (b === a || ct(fec[b].montant) !== -ct(fec[a].montant) || jours(fec[a].date, fec[b].date) > 7) continue;
+      if (b === a || ct(fec[b].montant) !== -ct(fec[a].montant) || jours(fec[a].date, fec[b].date) > 7 || !memeNom(fec[a].libelle, fec[b].libelle)) continue;
       annulations.push({ a: fec[a], b: fec[b] }); libresFec.delete(a); libresFec.delete(b); break;
     }
   }
@@ -211,10 +220,21 @@ export function comparerBanque(releve: MouvementReleve[], fec: LigneBanqueFec[])
     libresReleve.delete(i);
   }
 
+  // 7. Contre-passations de virements restées seules : elles annulent une écriture d'un mois précédent.
+  const correctionsAnterieures: LigneBanqueFec[] = [];
+  for (const j of [...libresFec]) {
+    // Seulement l'annulation d'un VIREMENT (encaissé deux fois, sur la mauvaise
+    // commande) : celle d'un prélèvement peut cacher un rejet compté deux fois
+    // (SAMSON, 10/2026) et reste « dans le FEC, absent du relevé ».
+    if (!/^\s*contre-passation.*\bvirement\b/i.test(fec[j].libelle)) continue;
+    correctionsAnterieures.push(fec[j]); libresFec.delete(j);
+  }
+  correctionsAnterieures.sort((a, b) => a.date.localeCompare(b.date));
+
   const totalReleve = total(releve), totalFec = total(fec);
   return {
     totalReleve, totalFec, ecart: Math.round((totalFec - totalReleve) * 100) / 100,
-    apparies, decales, montantsDifferents, remisesIncompletes, annulations,
+    apparies, decales, montantsDifferents, remisesIncompletes, annulations, correctionsAnterieures,
     releveSeul: [...libresReleve].map((i) => releve[i]).sort((a, b) => a.date.localeCompare(b.date)),
     fecSeul: [...libresFec].map((j) => fec[j]).sort((a, b) => a.date.localeCompare(b.date)),
   };
@@ -253,6 +273,7 @@ export function texteControleBanque(mois: string, c: ControleBanque, avertisseme
   if (c.remisesIncompletes.length) lignes.push("", "Remises du relevé que le FEC n'a qu'en partie :", ...c.remisesIncompletes.map((x) => `  ${d(x.releve.date)}  ${x.releve.libelle}  ${e(x.releve.montant)} : ${x.nb} ligne(s) du ${d(x.date)} au FEC pour ${e(x.total)}, écart ${e(x.ecart)}`));
   if (c.montantsDifferents.length) lignes.push("", "Même mouvement, montants différents :", ...c.montantsDifferents.map((x) => `  ${d(x.releve.date)}  ${x.releve.libelle} : relevé ${e(x.releve.montant)}, FEC ${e(x.fec.montant)}, écart ${e(x.ecart)}`));
   if (c.annulations.length) lignes.push("", "Lignes du FEC qui s'annulent (sans effet sur la banque) :", ...c.annulations.map((x) => `  ${d(x.a.date)}  ${x.a.libelle} ${e(x.a.montant)} / ${x.b.libelle} ${e(x.b.montant)}`));
+  if (c.correctionsAnterieures?.length) lignes.push("", "Contre-passations d'écritures d'un mois précédent (sans mouvement au relevé si l'écriture annulée n'en avait pas) :", ...c.correctionsAnterieures.map((f) => `  ${d(f.date)}  ${f.journal} n° ${f.numero}  ${f.libelle}  ${e(f.montant)}`));
   if (c.decales.length) lignes.push("", "Même montant, dates différentes (décalage, sans écart d'argent) :", ...c.decales.map((x) => `  relevé ${d(x.releve.date)} / FEC ${d(x.fec.date)}  ${x.releve.libelle}  ${e(x.releve.montant)}`));
   return lignes.join("\n");
 }
