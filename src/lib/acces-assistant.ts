@@ -28,6 +28,23 @@ export function peutLirePlanningAssistant(
     && droit?.actif === true && droit.email === email && droit.planningLecture === true);
 }
 
+export function peutLireInscritsAssistant(
+  identite: IdentiteAssistant,
+  droit: { actif?: unknown; email?: unknown; planningLecture?: unknown; inscritsLecture?: unknown } | undefined,
+): boolean {
+  return peutLirePlanningAssistant(identite, droit) && droit?.inscritsLecture === true;
+}
+
+// Ne renvoyer que le nom nécessaire au pointage visuel ; pas la fiche du cavalier.
+export function inscritsLectureAssistant(valeur: unknown): { nom: string }[] {
+  if (!Array.isArray(valeur)) return [];
+  return valeur.flatMap((inscrit: unknown) => {
+    if (!inscrit || typeof inscrit !== "object" || !("childName" in inscrit)) return [];
+    const nom = typeof inscrit.childName === "string" ? inscrit.childName.trim() : "";
+    return nom ? [{ nom }] : [];
+  });
+}
+
 function jourIso(valeur: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur)) return null;
   const ms = Date.parse(valeur + "T00:00:00Z");

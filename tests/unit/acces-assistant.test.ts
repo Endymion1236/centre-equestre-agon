@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cibleAssistantValide, creneauLectureAssistant, peutLirePlanningAssistant, periodePlanningValide } from "../../src/lib/acces-assistant";
+import { cibleAssistantValide, creneauLectureAssistant, inscritsLectureAssistant, peutLireInscritsAssistant, peutLirePlanningAssistant, periodePlanningValide } from "../../src/lib/acces-assistant";
 
 const compte = { uid: "assistant", email: "Assistant@example.test", email_verified: true };
 const droit = { actif: true, email: "assistant@example.test", planningLecture: true };
@@ -37,4 +37,21 @@ test("la projection ne transmet aucun champ d'inscription, de famille ou de cont
   assert.deepEqual(creneauLectureAssistant("slot", { date: "2026-12-03", activityTitle: "Cours",
     type: "cours", enrolled: [{ familyId: "prive" }], notes: "privé", contact: "prive@example.test" }),
     { id: "slot", date: "2026-12-03", debut: null, fin: null, titre: "Cours", type: "cours" });
+});
+
+test("les noms des inscrits nécessitent un droit distinct en plus du planning", () => {
+  assert.equal(peutLireInscritsAssistant(compte, droit), false);
+  assert.equal(peutLireInscritsAssistant(compte, { ...droit, inscritsLecture: "true" }), false);
+  assert.equal(peutLireInscritsAssistant(compte, { ...droit, inscritsLecture: true }), true);
+  assert.equal(peutLireInscritsAssistant(compte, { ...droit, inscritsLecture: true, planningLecture: false }), false);
+  assert.equal(peutLireInscritsAssistant(compte, { ...droit, inscritsLecture: true, actif: false }), false);
+});
+
+test("la liste nominative ne transmet ni identifiant, ni fiche famille, ni paiement", () => {
+  assert.deepEqual(inscritsLectureAssistant([
+    { childName: " Camille Exemple ", childId: "prive", familyId: "prive", paymentSource: "prive",
+      certificat: "prive", contact: "prive@example.test" },
+    { childName: " " }, { childName: 42 }, null,
+  ]), [{ nom: "Camille Exemple" }]);
+  assert.deepEqual(inscritsLectureAssistant(null), []);
 });
