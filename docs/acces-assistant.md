@@ -1,11 +1,26 @@
 # Accès assistant : fondation, non activée
 
-Les routes sont désactivées par défaut. Ne pas activer en production à ce stade. Cette première étape traite la lecture bornée du planning. Elle et ne crée aucun compte ni droit Firebase global. Le rôle n'est pas ajouté à l'espace admin existant.
+Les routes sont désactivées par défaut. Ne pas activer en production à ce stade. Cette étape traite uniquement la lecture du planning et, avec un droit distinct, les noms des inscrits. Elle ne crée aucun compte ni droit Firebase global. Le rôle n'est pas ajouté à l'espace admin existant.
 
-- Attribution à un UID existant par un administrateur vérifié, uniquement après vérification de l'adresse de l'identité dédiée. Le droit et son journal sont écrits ensemble. La révocation retire le droit sans supprimer le compte.
-- Les collections privées sont fermées au navigateur par les règles par défaut. La vérification a lieu à chaque lecture, dans la même transaction que le contrôle du droit et le journal. Aucune saisie d'un identifiant par adresse non vérifiée.
-- À vérifier dans un environnement isolé avant toute activation : refus de toutes les opérations sans autorisation, attribution puis lecture, révocation avec un jeton encore valide, vérification des données rendues et de la trace. Auditer également les droits Firestore déjà accordés à tout compte Firebase ordinaire (notamment les créneaux) : la projection de cette nouvelle route ne limite pas ces accès préexistants. Ne pas provisionner d'identité réelle avant ce contrôle.
+- Identité : seule une identité neuve et distincte, marquée `assistantDedie: true` côté Auth avant sa première connexion, peut recevoir un accès. Ne pas convertir un compte existant : ses anciens jetons ne porteraient pas le marqueur. L'endpoint ne provisionne jamais cette identité.
+- Accès : un administrateur vérifié peut activer ou révoquer. La révocation retire le droit mais ne supprime pas le marqueur de l'identité. Le marqueur ferme les permissions authentifiées directes Firestore et Storage et le helper d'authentification des routes ordinaires. Les informations publiques restent publiques.
+- Planning : borné à 14 jours, sans noms par défaut. L'administrateur doit autoriser explicitement `inscritsLecture: true` ; l'appelant doit demander `inclure=inscrits`. Seuls les noms des inscrits sortent, sans identifiant de famille, contact, justificatif ni donnée de paiement.
+- Le contrôle, la lecture et la trace serveur sont effectués dans la même transaction. Les collections de droits et de journal restent inaccessibles au navigateur.
 
-Suite nécessaire avant de proposer au club une activation : interface administrateur d'attribution/révocation, authentification dédiée, puis opérations réellement permises. Pour les inscriptions, préserver les contrôles d'appartenance, capacité et doublons de la Boîte, ajouter le contrôle partagé de chevauchement et vérifier la reprise après échec de la commande provisoire. Ne pas appeler la route de l'agent IA administrateur et ne pas lui étendre les droits. Pour les justificatifs, n'autoriser que la consultation utile et l'association à une dépense existante. Ni tarifs, ni paiements, ni remboursements, ni réglages.
+## Répétition locale (sans comptes réels)
 
-La lecture du planning exclut les inscrits par défaut. L’option `inclure=inscrits` demande un droit serveur distinct `inscritsLecture`, contrôlé à chaque appel et non attribué par l’activation actuelle. La projection nominative contient uniquement les noms des inscrits, sans identifiant de famille, contact, justificatif ni donnée de paiement. La recherche d’un cavalier et la lecture de ses autres réservations ne sont pas incluses. Aucun droit client Firestore n’a été modifié.
+Depuis un checkout sans fichier d'environnement de production ni accès au projet réel, avec Java, Firebase CLI et les dépendances npm :
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" \
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assistant ASSISTANT_ACCESS_ENABLED=true \
+  firebase emulators:exec --config firebase.assistant-emulator.json \
+  --project demo-club-assistant --only auth,firestore \
+  "node --import tsx --test tests/integration/acces-assistant.test.ts"
+```
+
+Le test s'arrête si les deux émulateurs et l'identifiant de démonstration local ne sont pas explicitement présents. Il appelle les handlers du planning et de l'administration, et vérifie les règles Firestore via l'API cliente, avec des comptes fictifs. Il ne valide ni une interface ni des règles Storage dans l'émulateur. Ne pas utiliser les suites admin Playwright standard pour cette répétition : elles peuvent utiliser le projet Firebase réel.
+
+## Suite
+
+Avant toute activation réelle : vérifier l'isolation sur les API qui n'utilisent pas le helper commun et tester Storage ; ajouter le provisionnement contrôlé par le propriétaire, puis l'interface d'activation et de révocation. La recherche d'un cavalier, ses réservations et les inscriptions doivent passer par le parcours métier existant et ses contrôles d'appartenance, d'éligibilité, de capacité, de retenues, de doublons et de chevauchement. Les justificatifs restent hors de ce brouillon. Ne pas appeler ni ouvrir l'API agent d'administration à ce rôle.

@@ -4,7 +4,10 @@ service cloud.firestore {
 
     // ── Helpers ───────────────────────────────────────────────────────────
     function isAuth() {
-      return request.auth != null;
+      // Le compte assistant passe exclusivement par ses routes serveur. Le
+      // marqueur est posé sur une identité neuve avant sa première connexion,
+      // puis conservé même si les droits de l'assistant sont révoqués.
+      return request.auth != null && request.auth.token.get('assistantDedie', false) != true;
     }
     // L'autorité est le custom claim `admin`. Le repli par email exige que
     // l'adresse soit VÉRIFIÉE : un jeton porte l'adresse déclarée au compte,

@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cibleAssistantValide, creneauLectureAssistant, inscritsLectureAssistant, peutLireInscritsAssistant, peutLirePlanningAssistant, periodePlanningValide } from "../../src/lib/acces-assistant";
 
-const compte = { uid: "assistant", email: "Assistant@example.test", email_verified: true };
+const compte = { uid: "assistant", email: "Assistant@example.test", email_verified: true, assistantDedie: true };
 const droit = { actif: true, email: "assistant@example.test", planningLecture: true };
 
 test("la lecture exige une identité vérifiée et le droit exact, actif et rattaché à l'adresse", () => {
   assert.equal(peutLirePlanningAssistant(compte, droit), true);
   assert.equal(peutLirePlanningAssistant(compte, undefined), false);
+  assert.equal(peutLirePlanningAssistant({ ...compte, assistantDedie: undefined }, droit), false);
   assert.equal(peutLirePlanningAssistant(compte, { ...droit, actif: false }), false);
   assert.equal(peutLirePlanningAssistant(compte, { ...droit, planningLecture: "true" }), false);
   assert.equal(peutLirePlanningAssistant({ ...compte, email_verified: false }, droit), false);
@@ -20,6 +21,7 @@ test("la lecture exige une identité vérifiée et le droit exact, actif et ratt
 test("l'attribution refuse une identité non vérifiée, le compte admin courant et les autres rôles", () => {
   assert.equal(cibleAssistantValide("proprietaire", compte), true);
   assert.equal(cibleAssistantValide("assistant", compte), false);
+  assert.equal(cibleAssistantValide("proprietaire", { ...compte, assistantDedie: false }), false);
   assert.equal(cibleAssistantValide("proprietaire", { ...compte, email_verified: false }), false);
   for (const role of ["admin", "moniteur", "service"]) {
     assert.equal(cibleAssistantValide("proprietaire", { ...compte, [role]: true }), false);

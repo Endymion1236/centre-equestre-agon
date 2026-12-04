@@ -2,6 +2,7 @@ export type IdentiteAssistant = {
   uid?: string;
   email?: string;
   email_verified?: boolean;
+  assistantDedie?: boolean;
   admin?: boolean;
   moniteur?: boolean;
   service?: boolean;
@@ -16,7 +17,7 @@ export function emailVerifie(identite: IdentiteAssistant): string | null {
 }
 
 export function cibleAssistantValide(uidAdmin: string, cible: IdentiteAssistant): boolean {
-  return Boolean(cible.uid && cible.uid !== uidAdmin && !cible.admin && !cible.moniteur && !cible.service && emailVerifie(cible));
+  return Boolean(cible.uid && cible.uid !== uidAdmin && cible.assistantDedie === true && !cible.admin && !cible.moniteur && !cible.service && emailVerifie(cible));
 }
 
 export function peutLirePlanningAssistant(
@@ -24,7 +25,7 @@ export function peutLirePlanningAssistant(
   droit: { actif?: unknown; email?: unknown; planningLecture?: unknown } | undefined,
 ): boolean {
   const email = emailVerifie(identite);
-  return Boolean(identite.uid && email && !identite.admin && !identite.moniteur && !identite.service
+  return Boolean(identite.uid && email && identite.assistantDedie === true && !identite.admin && !identite.moniteur && !identite.service
     && droit?.actif === true && droit.email === email && droit.planningLecture === true);
 }
 

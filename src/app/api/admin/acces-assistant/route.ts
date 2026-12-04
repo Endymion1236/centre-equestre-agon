@@ -14,32 +14,36 @@ export async function POST(req: NextRequest) {
   const admin = await verifierSessionAssistant(req);
   if (!admin) return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
   // Un vrai compte administrateur vérifié est exigé, jamais le jeton du cron ni le repli par adresse.
-  if (admin.admin !== true || !emailVerifie(admin)) {
+  if (admin.admin !== true || admin.assistantDedie === true || !emailVerifie(admin)) {
     return NextResponse.json({ error: "Accès réservé à un administrateur vérifié." }, { status: 403 });
   }
 
   const body: unknown = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
-  const { action, adresse, uid } = body as Record<string, unknown>;
+  const { action, adresse, uid, inscritsLecture } = body as Record<string, unknown>;
 
   try {
-    if (action === "activer" && typeof adresse === "string" && /^[^\s@]+@[^\s@]+$/.test(adresse.trim()) && adresse.length <= 254) {
+    if (action === "activer" && typeof adresse === "string" && /^[^\s@]+@[^\s@]+$/.test(adresse.trim()) && adresse.length <= 254
+      && (inscritsLecture === undefined || typeof inscritsLecture === "boolean")) {
       // Ne crée ni compte ni invitation ; aucun droit par simple déclaration d'une adresse.
       const cible = await adminAuth.getUserByEmail(adresse.trim().toLowerCase());
       const identite = { uid: cible.uid, email: cible.email, email_verified: cible.emailVerified,
-        admin: cible.customClaims?.admin === true, moniteur: cible.customClaims?.moniteur === true };
+        assistantDedie: cible.customClaims?.assistantDedie === true,
+        admin: cible.customClaims?.admin === true, moniteur: cible.customClaims?.moniteur === true,
+        service: cible.customClaims?.service === true };
       const email = emailVerifie(identite);
       if (!email || cible.disabled || estEmailAdmin(email) || !cibleAssistantValide(admin.uid, identite)) {
-        return NextResponse.json({ error: "Un compte distinct, actif et vérifié est nécessaire." }, { status: 409 });
+        return NextResponse.json({ error: "Un compte assistant dédié, actif et vérifié est nécessaire." }, { status: 409 });
       }
+      const lireInscrits = inscritsLecture === true;
       const batch = adminDb.batch();
       batch.set(droitsAssistant().doc(cible.uid), {
-        actif: true, email, planningLecture: true, par: admin.uid, modifieLe: FieldValue.serverTimestamp(),
+        actif: true, email, planningLecture: true, inscritsLecture: lireInscrits, par: admin.uid, modifieLe: FieldValue.serverTimestamp(),
       });
-      batch.set(journalAssistant().doc(), { action: "activation-planning", acteur: admin.uid,
+      batch.set(journalAssistant().doc(), { action: "activation-planning", acteur: admin.uid, inscritsLecture: lireInscrits,
         cible: cible.uid, date: FieldValue.serverTimestamp() });
       await batch.commit();
-      return NextResponse.json({ actif: true, uid: cible.uid, planningLecture: true });
+      return NextResponse.json({ actif: true, uid: cible.uid, planningLecture: true, inscritsLecture: lireInscrits });
     }
 
     if (action === "revoquer" && typeof uid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
