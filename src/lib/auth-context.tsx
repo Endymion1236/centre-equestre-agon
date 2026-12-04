@@ -74,8 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const tokenResult = await firebaseUser.getIdTokenResult();
         const isStaff = tokenResult.claims.admin === true || tokenResult.claims.moniteur === true;
 
-        if (isStaff) {
-          // Admin ou moniteur : pas de fiche famille
+        if (isStaff || tokenResult.claims.assistantDedie === true) {
+          // Staff et compte assistant dédié : jamais de fiche famille.
           setFamily(null);
           setEmailAConfirmer(false);
         } else {

@@ -21,6 +21,7 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   const { GET } = await import("../../src/app/api/assistant/planning/route");
   const { GET: lireDroits, POST } = await import("../../src/app/api/admin/acces-assistant/route");
   const { verifyAuth } = await import("../../src/lib/api-auth");
+  const { provisionnerNouvelleIdentiteAssistant } = await import("../../src/lib/provision-assistant");
 
   const authStatus = await fetch(`http://${authHost}/emulator/v1/projects/${projectId}/config`);
   assert.equal(authStatus.status, 200);
@@ -51,7 +52,18 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   }
   const admin = await identite("gestionnaire", { admin: true });
   const ordinaire = await identite("famille", {});
-  const assistant = await identite("assistant", { assistantDedie: true });
+  const adresseAssistant = id("assistant") + "@example.test";
+  await assert.rejects(() => provisionnerNouvelleIdentiteAssistant(adminAuth, ordinaire.email), { code: "auth/email-already-exists" });
+  assert.equal((await adminAuth.getUser(ordinaire.uid)).customClaims?.assistantDedie, undefined);
+  const compte = await provisionnerNouvelleIdentiteAssistant(adminAuth, adresseAssistant);
+  const nouvelAssistant = await adminAuth.getUser(compte.uid);
+  assert.equal(nouvelAssistant.disabled, false);
+  assert.equal(nouvelAssistant.emailVerified, false);
+  assert.deepEqual(nouvelAssistant.customClaims, { assistantDedie: true });
+  assert.equal((await adminDb.collection("assistant-acces").doc(compte.uid).get()).exists, false);
+  await adminAuth.updateUser(compte.uid, { password: secretFictif }); // identifiants fictifs de l'émulateur
+  const tokenNonVerifie = await connecter(adresseAssistant);
+  const assistant = { uid: compte.uid, email: adresseAssistant, token: "" };
   const ref = adminDb.collection("creneaux").doc(id("seance"));
   const date = "2030-01-03";
   await ref.set({ date, startTime: "10:00", endTime: "11:00", activityTitle: "Essai fictif", type: "cours",
@@ -80,12 +92,16 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
     }));
   }
   assert.equal((await etatDroits()).status, 401);
-  assert.equal((await etatDroits(assistant.token)).status, 403);
+  assert.equal((await etatDroits(tokenNonVerifie)).status, 403);
   const initial = await etatDroits(admin.token);
   assert.equal(initial.status, 200);
   assert.equal(initial.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(await initial.json(), { acces: [] });
 
+  assert.equal((await lecture(tokenNonVerifie)).status, 403);
+  assert.equal((await commande(admin.token, { action: "activer", adresse: assistant.email })).status, 409);
+  await adminAuth.updateUser(assistant.uid, { emailVerified: true }); // aucun envoi : simulé dans Firebase Auth démo
+  assistant.token = await connecter(assistant.email);
   assert.equal((await lecture()).status, 401);
   assert.equal((await lecture(assistant.token)).status, 403);
   assert.equal((await lireBrut(ordinaire.token)).status, 200);

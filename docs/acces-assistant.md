@@ -25,3 +25,19 @@ Le test s'arrête si les deux émulateurs et l'identifiant de démonstration loc
 ## Suite
 
 Avant toute activation réelle : vérifier l'isolation sur les API qui n'utilisent pas le helper commun et tester Storage ; ajouter le provisionnement contrôlé par le propriétaire et valider l’interface d’activation et de révocation dans un navigateur isolé. La recherche d'un cavalier, ses réservations et les inscriptions doivent passer par le parcours métier existant et ses contrôles d'appartenance, d'éligibilité, de capacité, de retenues, de doublons et de chevauchement. Les justificatifs restent hors de ce brouillon. Ne pas appeler ni ouvrir l'API agent d'administration à ce rôle.
+
+## Connexion dédiée (brouillon, flags désactivés par défaut)
+
+`/espace-assistant` est masqué tant que les deux flags ne sont pas actifs. Il
+ouvre une session Firebase distincte (isolée de la session famille/admin et
+limitée à l’onglet), refuse les identités non dédiées ou non vérifiées et appelle
+uniquement l’API de planning. L’API revérifie les droits à chaque lecture.
+
+`provisionnerNouvelleIdentiteAssistant` est une fonction serveur, non exposée par
+un endpoint. Elle ne modifie aucun compte existant : l’identité neuve commence
+désactivée, sans e-mail vérifié, avec un secret aléatoire non conservé ni
+retourné. Elle reçoit le marqueur strict avant d’être rendue accessible. Aucun
+droit n’est créé à cette étape. Il reste à raccorder et valider la remise
+sécurisée pour la vérification d’adresse et le choix du secret par le
+destinataire autorisé. Aucun mot de passe ni lien d’activation dans un journal,
+un dépôt ou une conversation. Ne pas activer en production avec ce seul jalon.
