@@ -19,7 +19,7 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   const { NextRequest } = await import("next/server");
   const { adminAuth, adminDb } = await import("../../src/lib/firebase-admin");
   const { GET } = await import("../../src/app/api/assistant/planning/route");
-  const { POST } = await import("../../src/app/api/admin/acces-assistant/route");
+  const { GET: lireDroits, POST } = await import("../../src/app/api/admin/acces-assistant/route");
   const { verifyAuth } = await import("../../src/lib/api-auth");
 
   const authStatus = await fetch(`http://${authHost}/emulator/v1/projects/${projectId}/config`);
@@ -31,11 +31,7 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   const stamp = Date.now();
   const id = (suffixe: string) => `test-${stamp}-${suffixe}`;
   const secretFictif = "Secret-Fictif-Non-Reutilisable-26!";
-  async function identite(suffixe: string, claims: Record<string, boolean>) {
-    const uid = id(suffixe);
-    const email = `${uid}@example.test`;
-    await adminAuth.createUser({ uid, email, emailVerified: true, password: secretFictif });
-    await adminAuth.setCustomUserClaims(uid, claims);
+  async function connecter(email: string) {
     const res = await fetch(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -44,7 +40,14 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
     assert.equal(res.status, 200);
     const { idToken } = await res.json();
     assert.equal(typeof idToken, "string");
-    return { uid, email, token: idToken as string };
+    return idToken as string;
+  }
+  async function identite(suffixe: string, claims: Record<string, boolean>) {
+    const uid = id(suffixe);
+    const email = uid + "@example.test";
+    await adminAuth.createUser({ uid, email, emailVerified: true, password: secretFictif });
+    await adminAuth.setCustomUserClaims(uid, claims);
+    return { uid, email, token: await connecter(email) };
   }
   const admin = await identite("gestionnaire", { admin: true });
   const ordinaire = await identite("famille", {});
@@ -71,6 +74,18 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
     return fetch(`${documents}/creneaux/${ref.id}`, { headers: { authorization: `Bearer ${token}` } });
   }
 
+  function etatDroits(token?: string) {
+    return lireDroits(new NextRequest("http://localhost/api/admin/acces-assistant", {
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    }));
+  }
+  assert.equal((await etatDroits()).status, 401);
+  assert.equal((await etatDroits(assistant.token)).status, 403);
+  const initial = await etatDroits(admin.token);
+  assert.equal(initial.status, 200);
+  assert.equal(initial.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await initial.json(), { acces: [] });
+
   assert.equal((await lecture()).status, 401);
   assert.equal((await lecture(assistant.token)).status, 403);
   assert.equal((await lireBrut(ordinaire.token)).status, 200);
@@ -96,7 +111,21 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
     [{ nom: "Camille Exemple" }]);
   assert.equal((await lireBrut(assistant.token)).status, 403);
 
-  assert.equal((await commande(admin.token, { action: "revoquer", uid: assistant.uid })).status, 200);
+  const adminReconnecte = await connecter(admin.email);
+  const droitsRelus = await etatDroits(adminReconnecte);
+  assert.equal(droitsRelus.status, 200);
+  assert.deepEqual(await droitsRelus.json(), { acces: [{
+    uid: assistant.uid, adresse: assistant.email, planningLecture: true, inscritsLecture: true,
+  }] });
+  assert.equal((await commande(adminReconnecte, { action: "revoquer", uid: assistant.uid })).status, 200);
+  assert.deepEqual(await (await etatDroits(adminReconnecte)).json(), { acces: [] });
+  assert.equal((await commande(adminReconnecte, { action: "revoquer", uid: assistant.uid })).status, 404);
+  try {
+    process.env.ASSISTANT_ACCESS_ENABLED = "false";
+    assert.equal((await etatDroits(adminReconnecte)).status, 404);
+  } finally {
+    process.env.ASSISTANT_ACCESS_ENABLED = "true";
+  }
   assert.equal((await lecture(assistant.token)).status, 403);
   assert.equal((await lecture(assistant.token, true)).status, 403);
   assert.equal((await lireBrut(assistant.token)).status, 403);

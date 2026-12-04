@@ -7,19 +7,48 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest) {
+export const dynamic = "force-dynamic";
+const prive = { "Cache-Control": "private, no-store" };
+const uidAutorise = (uid: string) => /^[A-Za-z0-9_-]{1,128}$/.test(uid);
+
+async function verifierGestionnaire(req: NextRequest) {
   if (process.env.ASSISTANT_ACCESS_ENABLED !== "true") {
-    return NextResponse.json({ error: "Fonction indisponible." }, { status: 404 });
+    return NextResponse.json({ error: "Fonction indisponible." }, { status: 404, headers: prive });
   }
   const admin = await verifierSessionAssistant(req);
-  if (!admin) return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+  if (!admin) return NextResponse.json({ error: "Non authentifié." }, { status: 401, headers: prive });
   // Un vrai compte administrateur vérifié est exigé, jamais le jeton du cron ni le repli par adresse.
   if (admin.admin !== true || admin.assistantDedie === true || !emailVerifie(admin)) {
-    return NextResponse.json({ error: "Accès réservé à un administrateur vérifié." }, { status: 403 });
+    return NextResponse.json({ error: "Accès réservé à un administrateur vérifié." }, { status: 403, headers: prive });
   }
+  return admin;
+}
+
+export async function GET(req: NextRequest) {
+  const admin = await verifierGestionnaire(req);
+  if (admin instanceof NextResponse) return admin;
+  try {
+    const droits = await droitsAssistant().where("actif", "==", true).limit(101).get();
+    if (droits.size > 100) {
+      return NextResponse.json({ error: "Trop d’accès pour afficher la liste en entier." }, { status: 422, headers: prive });
+    }
+    const acces = droits.docs.map(doc => {
+      const d = doc.data();
+      return { uid: doc.id, adresse: typeof d.email === "string" ? d.email : null,
+        planningLecture: d.planningLecture === true, inscritsLecture: d.inscritsLecture === true };
+    });
+    return NextResponse.json({ acces }, { headers: prive });
+  } catch {
+    return NextResponse.json({ error: "Impossible de vérifier les accès accordés." }, { status: 500, headers: prive });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const admin = await verifierGestionnaire(req);
+  if (admin instanceof NextResponse) return admin;
 
   const body: unknown = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Requête invalide." }, { headers: prive, status: 400 });
   const { action, adresse, uid, inscritsLecture } = body as Record<string, unknown>;
 
   try {
@@ -32,8 +61,8 @@ export async function POST(req: NextRequest) {
         admin: cible.customClaims?.admin === true, moniteur: cible.customClaims?.moniteur === true,
         service: cible.customClaims?.service === true };
       const email = emailVerifie(identite);
-      if (!email || cible.disabled || estEmailAdmin(email) || !cibleAssistantValide(admin.uid, identite)) {
-        return NextResponse.json({ error: "Un compte assistant dédié, actif et vérifié est nécessaire." }, { status: 409 });
+      if (!email || cible.disabled || estEmailAdmin(email) || !uidAutorise(cible.uid) || !cibleAssistantValide(admin.uid, identite)) {
+        return NextResponse.json({ error: "Un compte assistant dédié, actif et vérifié est nécessaire." }, { headers: prive, status: 409 });
       }
       const lireInscrits = inscritsLecture === true;
       const batch = adminDb.batch();
@@ -43,10 +72,10 @@ export async function POST(req: NextRequest) {
       batch.set(journalAssistant().doc(), { action: "activation-planning", acteur: admin.uid, inscritsLecture: lireInscrits,
         cible: cible.uid, date: FieldValue.serverTimestamp() });
       await batch.commit();
-      return NextResponse.json({ actif: true, uid: cible.uid, planningLecture: true, inscritsLecture: lireInscrits });
+      return NextResponse.json({ actif: true, uid: cible.uid, planningLecture: true, inscritsLecture: lireInscrits }, { headers: prive });
     }
 
-    if (action === "revoquer" && typeof uid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
+    if (action === "revoquer" && typeof uid === "string" && uidAutorise(uid)) {
       const droit = droitsAssistant().doc(uid);
       const journal = journalAssistant().doc();
       const revoque = await adminDb.runTransaction(async tx => {
@@ -55,15 +84,15 @@ export async function POST(req: NextRequest) {
         tx.set(journal, { action: "revocation", acteur: admin.uid, cible: uid, date: FieldValue.serverTimestamp() });
         return true;
       });
-      return revoque ? NextResponse.json({ actif: false })
-        : NextResponse.json({ error: "Accès introuvable." }, { status: 404 });
+      return revoque ? NextResponse.json({ actif: false }, { headers: prive })
+        : NextResponse.json({ error: "Accès introuvable." }, { headers: prive, status: 404 });
     }
 
-    return NextResponse.json({ error: "Action ou paramètres invalides." }, { status: 400 });
+    return NextResponse.json({ error: "Action ou paramètres invalides." }, { headers: prive, status: 400 });
   } catch (e: unknown) {
     if ((e as { code?: string } | null)?.code === "auth/user-not-found") {
-      return NextResponse.json({ error: "Compte vérifié introuvable." }, { status: 404 });
+      return NextResponse.json({ error: "Compte vérifié introuvable." }, { headers: prive, status: 404 });
     }
-    return NextResponse.json({ error: "Impossible de modifier l’accès assistant." }, { status: 500 });
+    return NextResponse.json({ error: "Impossible de modifier l’accès assistant." }, { headers: prive, status: 500 });
   }
 }

@@ -11,11 +11,14 @@ import { authFetch } from "@/lib/auth-fetch";
 import MareesSection from "./MareesSection";
 import SectionMaintenance from "./SectionMaintenance";
 import SectionMoniteurs from "./SectionMoniteurs";
+import SectionAccesAssistant from "./SectionAccesAssistant";
 import SectionReductions from "./SectionReductions";
 import SectionStages from "./SectionStages";
 import SectionProgression from "./SectionProgression";
 import SectionBorne from "./SectionBorne";
 import SectionProduits from "./SectionProduits";
+
+const assistantVisible = process.env.NEXT_PUBLIC_ASSISTANT_ACCESS_UI_ENABLED === "true";
 
 const defaultAccounts = [
   { code: "70641000", label: "Animations collectivité", tva: "5.50%", affectation: "Animations CE, collectivités" },
@@ -44,11 +47,12 @@ export default function ParametresPage() {
     setAgentContext({ module_actif: "parametres", description: "moniteurs, tarifs, infos centre" });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [section, setSection] = useState<"centre" | "reductions" | "degressivite" | "vacances" | "annulation" | "comptable" | "moniteurs" | "fidelite" | "inscription" | "progression" | "maintenance" | "notifications" | "marees" | "stages" | "borne" | "produits">("centre");
+  const [section, setSection] = useState<"centre" | "reductions" | "degressivite" | "vacances" | "annulation" | "comptable" | "moniteurs" | "fidelite" | "inscription" | "progression" | "maintenance" | "notifications" | "marees" | "stages" | "borne" | "produits" | "acces-assistant">("centre");
 
   // Ouvrir directement une section via l'URL (ex. /admin/parametres?section=moniteurs)
   useEffect(() => {
     const allowed = ["centre","reductions","degressivite","vacances","annulation","comptable","moniteurs","fidelite","inscription","progression","maintenance","notifications","marees","stages","borne","produits"];
+    if (assistantVisible) allowed.push("acces-assistant");
     const s = new URLSearchParams(window.location.search).get("section");
     if (s && allowed.includes(s)) setSection(s as any);
   }, []);
@@ -315,6 +319,7 @@ export default function ParametresPage() {
           ["annulation", "Annulation"],
           ["comptable", "Plan comptable"],
           ["moniteurs", "Moniteurs"],
+          ...(assistantVisible ? [["acces-assistant", "Accès assistant"] as const] : []),
           ["progression", "📈 Progression"],
           ["fidelite", "🏆 Fidélité"],
           ["notifications", "🔔 Notifications"],
@@ -703,6 +708,7 @@ export default function ParametresPage() {
 
       {/* ─── Moniteurs ─── */}
       {section === "moniteurs" && <SectionMoniteurs />}
+      {assistantVisible && section === "acces-assistant" && <SectionAccesAssistant />}
 
       {/* ─── Inscription annuelle ─── */}
       {section === "inscription" && (
