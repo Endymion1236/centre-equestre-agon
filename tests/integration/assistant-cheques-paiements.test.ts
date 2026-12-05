@@ -95,7 +95,12 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
     assert.equal((await fetch(urlApi, { headers: { authorization: `Bearer ${enfantToken}` } })).status, 403);
     const avant = await fetch(urlApi, { headers: { authorization: `Bearer ${bureauToken}` } });
     assert.equal(avant.status, 200);
-    assert.equal((await avant.json()).commandes.filter((c: any) => [conforme.paiementId, deplace.paiementId].includes(c.id)).length, 2);
+    const commandes = (await avant.json()).commandes.filter((c: any) => [conforme.paiementId, deplace.paiementId].includes(c.id));
+    assert.equal(commandes.length, 2);
+    for (const c of commandes) {
+      assert.equal(c.montantAttendu, 70);
+      assert.ok(Number.isFinite(Date.parse(c.dateLimite)));
+    }
     const post = (body: Record<string, unknown>, origin = origine) => fetch(urlApi, { method: "POST",
       headers: { authorization: `Bearer ${bureauToken}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await post({ paiementId: conforme.paiementId }, "https://externe.example.test")).status, 403);
@@ -116,6 +121,8 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
       ["Famille fictive deplace", "Aucun jour n’a été confirmé"],
     ]) {
       const row = page.getByText(famille, { exact: true }).locator("../..");
+      assert.match(await row.innerText(), /total, pas un acompte/);
+      assert.match(await row.innerText(), /À recevoir avant le [\s\S]*heure de Paris/);
       await row.getByRole("button", { name: "Saisir le chèque reçu" }).click();
       await page.getByLabel("Montant reçu (€)").fill("70,00");
       await page.getByLabel("Référence du chèque").fill("CHEQUE-DEMO");

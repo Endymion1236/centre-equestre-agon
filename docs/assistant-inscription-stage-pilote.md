@@ -64,3 +64,9 @@ env -i PATH="$PATH" HOME="$HOME" NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assis
 ```
 
 Le test lance Next sur `127.0.0.1:18185`, connecte un compte bureau fictif, saisit les réceptions, puis vérifie le journal et les places. Il faut un navigateur Chromium Playwright (ou passer `ASSISTANT_DEMO_CHROMIUM` avec un exécutable local). Pas de mise en production ni de tiers destinataire.
+
+### Montant du devis et heure limite
+
+Le noyau calcule maintenant le devis côté serveur avant que le foyer n'accepte les dates et le montant. Il recalcule ce même tarif à l'acceptation et à la réservation. Un stage partiel ouvert à la journée utilise le prix journalier multiplié par les jours choisis, sans plancher ni remise ; une semaine complète utilise son tarif configuré. Si la configuration est incohérente, si l'inscription est fermée ou s'il existe un antécédent familial qui pourrait ouvrir une remise sur la semaine, aucun montant automatique n'est proposé : le bureau vérifie.
+
+Ce pilote attend le **chèque du montant total**, pas un acompte de 30 €. La retenue expire au plus tard au début de la première séance sélectionnée, dans le fuseau Europe/Paris, même si les sept jours ne sont pas écoulés. Le bureau voit l'échéance exacte. Un chèque réellement reçu à partir de cette échéance reste au journal avec un dossier à vérifier, sans inscription rétroactive. L'interface famille reste à raccorder.

@@ -5,8 +5,8 @@ import { peutLirePlanningAssistant, type IdentiteAssistant } from "./acces-assis
 import { creneauxEnConflit, type CreneauHoraire } from "./conflit-horaire";
 import { estEmailAdmin } from "./admin-emails";
 import { CGV_STAGES_VERSION } from "./cgv-clauses";
-import { lundiDe } from "./meme-stage";
-import { prixPleinStage, tarifSemaineStage, type CreneauTarifStage } from "./tarif-stage-jours";
+import { debutPremiereSeanceStage } from "./assistant-debut-stage";
+import { tarifStageAssistant } from "./assistant-tarif-stage";
 
 import { dateExpirationHold } from "./places-tenues";
 import { formatStageSchedule } from "./format-stage";
@@ -22,11 +22,10 @@ const jourValide = (j: unknown): j is string => {
 };
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 const euros = (n: number) => Math.round(n * 100) / 100;
-const prixCentimes = (n: number) => Math.round(n * 100);
 const futurParis = (date: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", dateStyle: "short" }).format(date);
 type Moyen = "cb_en_ligne" | "cheque" | "especes";
 type Refus = "interdit" | "demande_non_validee" | "famille_invalide" | "stage_invalide" | "eligibilite" |
-  "prix_a_verifier" | "priorite_attente" | "complet" | "conflit" | "deja_present" | "rejeu_a_verifier";
+  "prix_a_verifier" | "priorite_attente" | "complet" | "conflit" | "deja_present" | "rejeu_a_verifier" | "reservations_fermees";
 type Reponse = { ok: false; raison: Refus } | { ok: true; paiementId: string; prixTTC: number; expireLe: string; rejoue: boolean };
 const refuser = (raison: Refus): Reponse => ({ ok: false, raison });
 
@@ -83,6 +82,44 @@ async function verifierCompteFamille(auth: Auth, jeton: string): Promise<Decoded
 }
 
 /**
+ * Devis en lecture seule. La famille pourra lire les dates du serveur, le prix
+ * total et le dernier moment possible de réception avant d'accepter.
+ */
+export async function proposerDevisStageFamille(
+  db: Firestore, auth: Auth, jeton: string, choix: unknown, horloge = () => new Date(),
+): Promise<{ ok: true; titre: string; jours: JourAccepte[]; prixTtcCentimes: number; auPlusTard: string } |
+  { ok: false; raison: "non_autorise" | "stage_invalide" | "prix_a_verifier" | "reservations_fermees" }> {
+  const compte = await verifierCompteFamille(auth, jeton);
+  if (!compte) return { ok: false, raison: "non_autorise" };
+  if (!choix || typeof choix !== "object") return { ok: false, raison: "stage_invalide" };
+  const { childId, stageGroupId, creneauIds } = choix as Record<string, unknown>;
+  if (!idValide(childId) || !idValide(stageGroupId) || !Array.isArray(creneauIds) ||
+      !creneauIds.length || creneauIds.length > 7 || !creneauIds.every(idValide) ||
+      new Set(creneauIds).size !== creneauIds.length) return { ok: false, raison: "stage_invalide" };
+  return db.runTransaction(async tx => {
+    const maintenant = horloge();
+    if (!Number.isFinite(maintenant.getTime())) return { ok: false, raison: "stage_invalide" };
+    const [foyer, ...creneaux] = await tx.getAll(db.collection("families").doc(compte.uid),
+      ...creneauIds.map(id => db.collection("creneaux").doc(id)));
+    const famille = foyer.data();
+    const enfants = Array.isArray(famille?.children) ? famille.children.filter(c => c?.id === childId) : [];
+    if (!foyerActif(famille, compte.uid) || adresse(famille?.parentEmail) !== adresse(compte.email) || enfants.length !== 1) {
+      return { ok: false, raison: "non_autorise" };
+    }
+    const titre = creneaux[0].get("activityTitle"), activiteId = creneaux[0].get("activityId");
+    const jours = lireJoursAcceptes(creneaux.map(s => ({ ...s.data(), id: s.id })));
+    if (!jours || typeof titre !== "string" || !titre.trim() || titre.length > 200 || !idValide(activiteId) ||
+        jours.some(j => j.date <= futurParis(maintenant))) return { ok: false, raison: "stage_invalide" };
+    const premier = debutPremiereSeanceStage(jours);
+    if (premier === undefined) return { ok: false, raison: "stage_invalide" };
+    const tarif = await tarifStageAssistant(db, tx, compte.uid, stageGroupId, activiteId, titre, jours);
+    if (!tarif.ok) return tarif;
+    return { ok: true, titre, jours, prixTtcCentimes: tarif.centimes,
+      auPlusTard: new Date(premier).toISOString() };
+  });
+}
+
+/**
  * Prototype serveur sans route. Seule une confirmation explicite dans une
  * session familiale vérifiée peut produire la demande. Les passages par mail,
  * les enfants rattachés à d'autres foyers et le paiement en ligne restent hors pilote.
@@ -90,7 +127,7 @@ async function verifierCompteFamille(auth: Auth, jeton: string): Promise<Decoded
  */
 export async function consignerDemandeStageFamille(
   db: Firestore, auth: Auth, jeton: string, choix: unknown, horloge = () => new Date(),
-): Promise<{ ok: true; demandeId: string; rejoue: boolean } | { ok: false; raison: "non_autorise" | "demande_invalide" | "horaires_modifies" | "demande_close" }> {
+): Promise<{ ok: true; demandeId: string; rejoue: boolean } | { ok: false; raison: "non_autorise" | "demande_invalide" | "horaires_modifies" | "demande_close" | "prix_a_verifier" | "reservations_fermees" }> {
   const compte = await verifierCompteFamille(auth, jeton);
   if (!compte) return { ok: false, raison: "non_autorise" };
   if (!choix || typeof choix !== "object") return { ok: false, raison: "demande_invalide" };
@@ -110,6 +147,8 @@ export async function consignerDemandeStageFamille(
     if (!Number.isFinite(maintenant.getTime()) || selection.some(c => c.date <= futurParis(maintenant))) {
       return { ok: false, raison: "demande_invalide" };
     }
+    const debut = debutPremiereSeanceStage(selection);
+    if (debut === undefined) return { ok: false, raison: "demande_invalide" };
     const foyerRef = db.collection("families").doc(familyId);
     const demandeRef = db.collection(DEMANDES_STAGE_ASSISTANT).doc(demandeId);
     const [foyer, ancienne, ...creneaux] = await tx.getAll(foyerRef, demandeRef, ...creneauIds.map(id => db.collection("creneaux").doc(id)));
@@ -125,6 +164,10 @@ export async function consignerDemandeStageFamille(
         c.date !== j.date || c.startTime !== j.startTime || c.endTime !== j.endTime ||
         c.annule === true || c.cancelled === true || c.surDemande === true;
     })) return { ok: false, raison: "horaires_modifies" };
+
+    const tarif = await tarifStageAssistant(db, tx, familyId, stageGroupId, activiteId, titre, selection);
+    if (!tarif.ok) return { ok: false, raison: tarif.raison === "stage_invalide" ? "horaires_modifies" : tarif.raison };
+    if (tarif.centimes !== prixTtcCentimes) return { ok: false, raison: "prix_a_verifier" };
 
     const empreinteFoyer = hash(adresse(compte.email));
     const empreinteCavalier = identiteCavalier(enfants[0]);
@@ -205,6 +248,8 @@ export async function reserverStageAssistantAtomique(
       d.prixTtcCentimes <= 0 || !["cb_en_ligne", "cheque", "especes"].includes(d.moyen)) {
       return refuser("demande_non_validee");
     }
+    const premierDebut = debutPremiereSeanceStage(acceptes);
+    if (premierDebut === undefined) return refuser("stage_invalide");
     const ids = [...d.creneauIds].sort() as string[];
     if (JSON.stringify([...acceptes.map(c => c.id)].sort()) !== JSON.stringify(ids)) return refuser("demande_non_validee");
     const empreinte = hash(JSON.stringify([d.familyId, d.childId, d.stageGroupId, acceptes, d.titreAccepte,
@@ -215,11 +260,14 @@ export async function reserverStageAssistantAtomique(
       if (d.resultat?.paiementId !== paiementRef.id || d.resultat?.empreinte !== empreinte ||
         p?.assistantDemandeId !== demandeId || p.assistantEmpreinte !== empreinte || p.status !== "pending" ||
         p.totalTTC !== d.prixTtcCentimes / 100 || !Number.isFinite(Date.parse(d.resultat.expireLe)) ||
-        Date.parse(d.resultat.expireLe) <= maintenant.getTime()) return refuser("rejeu_a_verifier");
+        Date.parse(d.resultat.expireLe) <= maintenant.getTime() || premierDebut <= maintenant.getTime()) return refuser("rejeu_a_verifier");
       const places = await tx.getAll(...ids.map(id => creneaux.doc(id)));
       if (places.some(place => {
-        const list: unknown = place.data()?.enrolled;
-        return !Array.isArray(list) || !list.some(e => e?.childId === d.childId && e?.familyId === d.familyId &&
+        const c = place.data(), j = acceptes.find(a => a.id === place.id);
+        const list: unknown = c?.enrolled;
+        return !c || !j || c.date !== j.date || c.startTime !== j.startTime || c.endTime !== j.endTime ||
+          c.stageGroupId !== d.stageGroupId || c.activityId !== d.activiteId || c.activityTitle !== d.titreAccepte ||
+          c.annule === true || c.cancelled === true || c.surDemande === true || !Array.isArray(list) || !list.some(e => e?.childId === d.childId && e?.familyId === d.familyId &&
           e?.assistantDemandeId === demandeId && e?.pending === true && e?.holdUntil === d.resultat.expireLe);
       })) return refuser("rejeu_a_verifier");
       return { ok: true, paiementId: paiementRef.id, prixTTC: p.totalTTC, expireLe: d.resultat.expireLe, rejoue: true };
@@ -234,7 +282,7 @@ export async function reserverStageAssistantAtomique(
     if (!famille || !foyerActif(famille, d.familyId) || d.empreinteFoyer !== hash(adresse(famille.parentEmail)) || !enfant || d.empreinteCavalier !== identiteCavalier(enfant) || !childName) return refuser("famille_invalide");
 
     const snaps = await tx.getAll(...ids.map(id => creneaux.doc(id)));
-    const jours = snaps.map(s => ({ ...s.data(), id: s.id } as CreneauHoraire & CreneauTarifStage & Record<string, unknown> & { id: string }));
+    const jours = snaps.map(s => ({ ...s.data(), id: s.id } as CreneauHoraire & Record<string, unknown> & { id: string }));
     const horaires = lireJoursAcceptes(jours);
     if (!horaires || JSON.stringify(horaires) !== JSON.stringify(acceptes) ||
         jours.some(c => c.activityTitle !== d.titreAccepte || c.activityId !== d.activiteId)) return refuser("stage_invalide");
@@ -245,33 +293,14 @@ export async function reserverStageAssistantAtomique(
       c.startTime >= c.endTime || !idValide(c.activityId) || c.activityId !== first.activityId ||
       c.activityTitle !== first.activityTitle || c.annule === true || c.cancelled === true || c.surDemande === true ||
       !Array.isArray(c.enrolled) || !Number.isSafeInteger(c.maxPlaces) || Number(c.maxPlaces) <= 0) ||
-      !first.activityTitle || new Set(jours.map(c => c.date)).size !== jours.length ||
-      new Set(jours.map(c => lundiDe(c.date!))).size !== 1) return refuser("stage_invalide");
+      !first.activityTitle || new Set(jours.map(c => c.date)).size !== jours.length) return refuser("stage_invalide");
 
     const activite = (await tx.get(db.collection("activities").doc(String(first.activityId)))).data();
     if (!activite) return refuser("stage_invalide");
-    const semaine = lundiDe(first.date!);
-    const lotBrut = await tx.get(creneaux.where("stageGroupId", "==", d.stageGroupId).limit(65));
-    if (lotBrut.size >= 65 || lotBrut.docs.some(doc => !jourValide(doc.get("date")))) return refuser("stage_invalide");
-    const lot = lotBrut.docs.map(doc => doc.data()).filter(c => lundiDe(c.date) === semaine);
-    if (lot.length < jours.length || lot.length > 7 || new Set(lot.map(c => c.date)).size !== lot.length ||
-      lot.some(c => c.activityId !== first.activityId || c.activityType !== "stage" || c.annule === true || c.cancelled === true)) {
-      return refuser("stage_invalide");
-    }
-    const nb = jours.length;
-    const tarif = (c: Record<string, unknown>): number | null => {
-      if (nb === lot.length) return tarifSemaineStage(c, lot.length);
-      const configure = c[["", "price1day", "price2days", "price3days", "price4days"][nb]];
-      if (typeof configure === "number" && Number.isFinite(configure) && configure > 0) return euros(configure);
-      if (typeof c.priceTTCDay === "number" && Number.isFinite(c.priceTTCDay) && c.priceTTCDay > 0) return euros(c.priceTTCDay * nb);
-      return null;
-    };
+    const tarif = await tarifStageAssistant(db, tx, d.familyId, d.stageGroupId, d.activiteId, d.titreAccepte, acceptes);
+    if (!tarif.ok) return refuser(tarif.raison);
     const attendu = d.prixTtcCentimes;
-    if (jours.some(c => {
-      const prix = tarif(c);
-      return prix === null || !Number.isFinite(prix) || prix <= 0 || prixCentimes(prix) !== attendu ||
-        prix > prixPleinStage(c) || (c.tvaTaux !== undefined && c.tvaTaux !== 5.5);
-    })) return refuser("prix_a_verifier");
+    if (tarif.centimes !== attendu) return refuser("prix_a_verifier");
 
     for (const c of jours) {
       if (!eligibiliteSimple(activite, enfant.birthDate, c.date!) || !eligibiliteSimple(c, enfant.birthDate, c.date!)) {
@@ -299,7 +328,8 @@ export async function reserverStageAssistantAtomique(
     }
     // Aucune écriture avant la fin des vérifications. Transaction unique pour les places et la commande.
     const moyen = d.moyen as Moyen;
-    const expireLe = dateExpirationHold(maintenant, moyen);
+    const holdInitial = Date.parse(dateExpirationHold(maintenant, moyen));
+    const expireLe = new Date(Math.min(holdInitial, premierDebut)).toISOString();
     const familyName = typeof famille.parentName === "string" ? famille.parentName : "";
     const familyEmail = typeof famille.parentEmail === "string" ? famille.parentEmail : "";
     const prixTTC = attendu / 100;
@@ -316,7 +346,7 @@ export async function reserverStageAssistantAtomique(
       orderId: referenceCommande, familyId: d.familyId, familyName, familyEmail, status: "pending", paymentMode: "",
       paymentRef: "", paidAmount: 0, totalTTC: prixTTC,
       cgvVersion: d.cgvVersion, cgvAnnulationAcceptee: true, cgvAnnulationAccepteeAt: d.accepteeLe, source: "assistant-stage", date: FieldValue.serverTimestamp(),
-      assistantDemandeId: demandeId, assistantEmpreinte: empreinte, assistantModePrevu: moyen, stageDate: dates[0].date, stageTitle: first.activityTitle,
+      assistantDemandeId: demandeId, assistantEmpreinte: empreinte, assistantModePrevu: moyen, assistantRetenueJusquAu: expireLe, stageDate: dates[0].date, stageTitle: first.activityTitle,
       items: [{
         childId: d.childId, childName, activityTitle: first.activityTitle, activityType: "stage",
         creneauId: dates[0].id, creneauIds: dates.map(c => c.id), priceTTC: prixTTC,

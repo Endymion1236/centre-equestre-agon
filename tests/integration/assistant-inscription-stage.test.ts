@@ -16,7 +16,7 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
   for (const nom of ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) assert.ok(!process.env[nom]);
   const { adminDb: db, adminAuth } = await import("../../src/lib/firebase-admin");
   const { DEMANDES_STAGE_ASSISTANT: demandes, reserverStageAssistantAtomique: reserver,
-    consignerDemandeStageFamille: consigner, retirerDemandeStageFamille: retirer } =
+    consignerDemandeStageFamille: consigner, retirerDemandeStageFamille: retirer, proposerDevisStageFamille: devis } =
     await import("../../src/lib/assistant-inscription-stage");
   const { CGV_STAGES_VERSION } = await import("../../src/lib/cgv-clauses");
   const grant = db.collection("assistant-acces").doc(lectureSeule.uid);
@@ -53,7 +53,13 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       });
       return id;
     };
-    return { refs, demande, famille, enfants, doc, choix, email };
+    const ajouterTroisiemeJour = async () => {
+      await Promise.all([
+        ...refs.map(r => r.update({ allowDayBooking: true, priceTTCDay: 35 })),
+        db.collection("creneaux").doc(nom + "-jour3").set({ ...doc, date: "2031-02-05", priceTTCDay: 35, allowDayBooking: true }),
+      ]);
+    };
+    return { refs, demande, famille, enfants, doc, choix, email, ajouterTroisiemeJour };
   }
   async function rienEcrit(refs: Awaited<ReturnType<typeof fixture>>["refs"], id: string) {
     for (const r of refs) assert.deepEqual((await r.get()).data()?.enrolled, []);
@@ -145,6 +151,76 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       else for (const r of f.refs) assert.equal((await r.get()).get("enrolledCount"), 1);
     });
 
+    await t.test("le devis serveur et la réservation partagent le tarif jour, le prix semaine et le garde-remise", async () => {
+      const f = await fixture("devis-partiel");
+      await f.ajouterTroisiemeJour();
+      await Promise.all(f.refs.map(r => r.update({ price2days: 55 })));
+      const token = await jetonFamille(f.famille, f.email);
+      const selection = { childId: f.enfants[0].id, stageGroupId: f.choix.stageGroupId, creneauIds: f.refs.map(r => r.id) };
+      const partiel = await devis(db, adminAuth, token, selection, fixe);
+      assert.ok(partiel.ok);
+      assert.equal(partiel.prixTtcCentimes, 7000);
+      assert.equal(partiel.auPlusTard, "2031-02-03T09:00:00.000Z");
+      const tous = await devis(db, adminAuth, token, { ...selection, creneauIds: [...selection.creneauIds, "devis-partiel-jour3"] }, fixe);
+      assert.ok(tous.ok);
+      assert.equal(tous.prixTtcCentimes, 10000);
+      assert.deepEqual(await consigner(db, adminAuth, token, { ...f.choix, prixTtcCentimes: 5500 }, fixe),
+        { ok: false, raison: "prix_a_verifier" });
+      const d = await consigner(db, adminAuth, token, f.choix, fixe);
+      assert.ok(d.ok);
+      await f.refs[0].update({ priceTTCDay: 36 });
+      assert.deepEqual(await executer(d.demandeId), { ok: false, raison: "prix_a_verifier" });
+      await rienEcrit(f.refs, d.demandeId);
+      await f.refs[0].update({ priceTTCDay: 35 });
+      assert.ok((await executer(d.demandeId)).ok);
+      assert.deepEqual(await devis(db, adminAuth, token, { ...selection, creneauIds: [...selection.creneauIds, "devis-partiel-jour3"] }, fixe),
+        { ok: false, raison: "prix_a_verifier" });
+    });
+
+    await t.test("une réservation fermée par le club n'est ni chiffrée ni prise", async () => {
+      const f = await fixture("devis-ferme");
+      const token = await jetonFamille(f.famille, f.email);
+      const id = await f.demande("reservation");
+      const dispo = db.collection("settings").doc("reservations");
+      await dispo.set({ ouvert: false });
+      try {
+        assert.deepEqual(await devis(db, adminAuth, token, { childId: f.enfants[0].id, stageGroupId: f.choix.stageGroupId,
+          creneauIds: f.refs.map(r => r.id) }, fixe), { ok: false, raison: "reservations_fermees" });
+        assert.deepEqual(await executer(id), { ok: false, raison: "reservations_fermees" });
+        await rienEcrit(f.refs, id);
+      } finally { await dispo.delete(); }
+    });
+
+    await t.test("même avec une ancienne retenue trop longue, pas de confirmation après le début du stage", async () => {
+      const f = await fixture("heure-limite");
+      const { verifierReglementStageAssistant: verifier, consignerChequePhysiqueStageAssistant: recevoir } =
+        await import("../../src/lib/assistant-reglement-stage");
+      const gestion = await jetonFamille("bureau-heure-limite", "bureau-heure-limite@example.test", true, { admin: true });
+      const demandeId = await f.demande("reservation");
+      const r = await executer(demandeId, () => new Date("2031-02-02T10:00:00Z"));
+      // La demande de test reste ouverte jusqu'au 2 à 10 h ; réserver une minute avant.
+      assert.deepEqual(r, { ok: false, raison: "demande_non_validee" });
+      const avant = await executer(demandeId, () => new Date("2031-02-02T09:59:00Z"));
+      assert.ok(avant.ok);
+      assert.equal(avant.expireLe, "2031-02-03T09:00:00.000Z");
+
+      const ancien = "2031-02-09T10:00:00.000Z";
+      await db.collection(demandes).doc(demandeId).update({ "resultat.expireLe": ancien });
+      for (const ref of f.refs) {
+        const [place] = (await ref.get()).get("enrolled");
+        await ref.update({ enrolled: [{ ...place, holdUntil: ancien }] });
+      }
+      const apres = () => new Date("2031-02-03T09:00:00Z");
+      assert.deepEqual(await verifier(db, avant.paiementId, f.famille, 7000, apres()), { ok: false, raison: "place_expiree" });
+      assert.deepEqual(await executer(demandeId, apres), { ok: false, raison: "rejeu_a_verifier" });
+      const recu = await recevoir(db, adminAuth, gestion, avant.paiementId,
+        { attesteReceptionPhysique: true, montantCentimes: 7000, reference: "RETARD-DEMO" }, apres);
+      assert.ok(recu.ok);
+      assert.equal(recu.motif, "place_expiree");
+      assert.equal((await db.collection("encaissements").doc(recu.encaissementId).get()).get("montant"), 70);
+      for (const ref of f.refs) assert.equal((await ref.get()).get("enrolled")[0].pending, true);
+    });
+
     await t.test("demande d’information, droit distinct et prix inchangés", async () => {
       const f = await fixture("garde");
       const question = await f.demande("question", 0, { qualification: "question" });
@@ -171,7 +247,7 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       const obtenu = await executer(id);
       assert.equal(obtenu.ok, true);
       if (!obtenu.ok) throw new Error("Échec du rejeu");
-      assert.equal(obtenu.expireLe, "2031-02-08T10:00:00.000Z");
+      assert.equal(obtenu.expireLe, "2031-02-03T09:00:00.000Z");
       const p = (await db.collection("payments").doc(obtenu.paiementId).get()).data();
       assert.equal(p?.status, "pending");
       assert.equal(p?.totalTTC, 70);
@@ -190,6 +266,7 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
 
     await t.test("deux demandes concurrentes du même foyer restent indépendantes", async () => {
       const f = await fixture("concurrence");
+      await f.ajouterTroisiemeJour();
       const ida = await f.demande("a", 0, { moyen: "cb_en_ligne" });
       const idb = await f.demande("b", 1, { moyen: "cb_en_ligne" });
       const [a, b] = await Promise.all([executer(ida), executer(idb)]);
@@ -205,6 +282,7 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
 
     await t.test("dernière place sur un jour : un seul succès dans la course", async () => {
       const f = await fixture("derniere-place", { maxPlaces: 1 });
+      await f.ajouterTroisiemeJour();
       const ida = await f.demande("a", 0), idb = await f.demande("b", 1);
       const issues = await Promise.all([executer(ida), executer(idb)]);
       assert.equal(issues.filter(r => r.ok).length, 1);

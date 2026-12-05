@@ -9,10 +9,12 @@ type Commande = {
   famille: string;
   stage: string;
   montantAttendu: number;
+  dateLimite: string | null;
   montantRecu: number | null;
   statut: "attendu" | "confirme" | "a_verifier";
 };
 const endpoint = "/api/admin/assistant-cheques";
+const heureParis = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long", timeStyle: "short" });
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const champ = "block w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm";
 const boutons = "rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -110,7 +112,8 @@ export function ChequesStagesAssistant({ rafraichirPaiements }: { rafraichirPaie
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="text-sm">
               <strong>{c.famille || "Famille fictive"}</strong> · {c.stage}
-              <div className="text-slate-600">{c.commande} · {euros.format(c.montantAttendu)} attendus</div>
+              <div className="text-slate-600">{c.commande} · {euros.format(c.montantAttendu)} attendus (total, pas un acompte)</div>
+              {c.dateLimite && c.statut === "attendu" && <div className="text-slate-600">À recevoir avant le {heureParis.format(new Date(c.dateLimite))} (heure de Paris).</div>}
               {c.statut !== "attendu" && <div>
                 {c.statut === "confirme" ? "Jours confirmés" : "Dossier à vérifier (jours non confirmés)"}
                 {c.montantRecu !== null ? ` · ${euros.format(c.montantRecu)} reçus` : ""}

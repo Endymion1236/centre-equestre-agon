@@ -43,7 +43,10 @@ export async function GET(req: NextRequest) {
     const recu = p.assistantReceptionCheque;
     const statut = recu?.decision === "confirme" ? "confirme" : recu ? "a_verifier" : "attendu";
     return [{ id: s.id, commande: nature(p.orderId), famille: nature(p.familyName), stage: nature(p.stageTitle),
-      montantAttendu: p.totalTTC, montantRecu: statut !== "attendu" && typeof p.paidAmount === "number" ? p.paidAmount : null,
+      montantAttendu: p.totalTTC,
+      dateLimite: typeof p.assistantRetenueJusquAu === "string" && Number.isFinite(Date.parse(p.assistantRetenueJusquAu))
+        ? p.assistantRetenueJusquAu : null,
+      montantRecu: statut !== "attendu" && typeof p.paidAmount === "number" ? p.paidAmount : null,
       statut }];
   });
   return reply({ commandes });

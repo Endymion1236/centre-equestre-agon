@@ -1,6 +1,7 @@
 import type { Auth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { hashEncaissement } from "./compta-hash";
+import { debutPremiereSeanceStage } from "./assistant-debut-stage";
 import { CGV_STAGES_VERSION } from "./cgv-clauses";
 import { DEMANDES_STAGE_ASSISTANT } from "./assistant-inscription-stage";
 
@@ -35,7 +36,8 @@ async function lireDossier(db: Firestore, tx: Transaction, paiementId: string, f
     !Array.isArray(item.stageDates) || item.stageDates.length !== ids.length ||
     centimes(p.totalTTC) !== d.prixTtcCentimes || centimes(item.priceTTC) !== d.prixTtcCentimes) return null;
   const expireLe = typeof d.resultat.expireLe === "string" ? d.resultat.expireLe : "";
-  if (!Number.isFinite(Date.parse(expireLe))) return null;
+  const premierDebut = debutPremiereSeanceStage(d.joursAcceptes);
+  if (!Number.isFinite(Date.parse(expireLe)) || premierDebut === undefined) return null;
 
   const places = (await tx.getAll(...ids.map(id => db.collection("creneaux").doc(id)))).map(snap => {
     const c = snap.data();
@@ -55,13 +57,13 @@ async function lireDossier(db: Firestore, tx: Transaction, paiementId: string, f
       dateFacturee.date === j.date && dateFacturee.startTime === j.startTime && dateFacturee.endTime === j.endTime;
     return { ref: snap.ref, list, entree: active ? entree : null };
   });
-  return { ref, p, d, expireLe, places };
+  return { ref, p, d, expireLe, premierDebut, places };
 }
 
 type Dossier = NonNullable<Awaited<ReturnType<typeof lireDossier>>>;
 
 function decisionPlaces(f: Dossier, maintenant: Date): "place_expiree" | "places_absentes" | null {
-  if (!(Date.parse(f.expireLe) > maintenant.getTime())) return "place_expiree";
+  if (!(Math.min(Date.parse(f.expireLe), f.premierDebut) > maintenant.getTime())) return "place_expiree";
   if (f.places.some(c => c.entree?.pending !== true || c.entree.holdUntil !== f.expireLe)) return "places_absentes";
   return null;
 }
