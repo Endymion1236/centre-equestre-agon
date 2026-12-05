@@ -316,7 +316,7 @@ export async function reserverStageAssistantAtomique(
       orderId: referenceCommande, familyId: d.familyId, familyName, familyEmail, status: "pending", paymentMode: "",
       paymentRef: "", paidAmount: 0, totalTTC: prixTTC,
       cgvVersion: d.cgvVersion, cgvAnnulationAcceptee: true, cgvAnnulationAccepteeAt: d.accepteeLe, source: "assistant-stage", date: FieldValue.serverTimestamp(),
-      assistantDemandeId: demandeId, assistantEmpreinte: empreinte, stageDate: dates[0].date, stageTitle: first.activityTitle,
+      assistantDemandeId: demandeId, assistantEmpreinte: empreinte, assistantModePrevu: moyen, stageDate: dates[0].date, stageTitle: first.activityTitle,
       items: [{
         childId: d.childId, childName, activityTitle: first.activityTitle, activityType: "stage",
         creneauId: dates[0].id, creneauIds: dates.map(c => c.id), priceTTC: prixTTC,

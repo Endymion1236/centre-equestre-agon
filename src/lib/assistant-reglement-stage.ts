@@ -82,8 +82,14 @@ type RetourCheque =
   | { ok: true; decision: DecisionCheque; motif: MotifCheque; encaissementId: string; rejoue: boolean }
   | { ok: false; raison: "interdit" | "saisie_invalide" | "commande_non_autorisee" | "recu_a_verifier" };
 
+export async function verifierGestionnaireChequeStageAssistant(auth: Auth, jeton: string) {
+  const agent = await auth.verifyIdToken(jeton, true).catch(() => null);
+  return agent && refValide(agent.uid) && agent.admin === true && agent.email_verified === true &&
+    !agent.assistantDedie && !agent.moniteur && !agent.service && agent.firebase.sign_in_provider !== "anonymous" ? agent : null;
+}
+
 /**
- * Prototype bureau, sans route publique. « Chèque annoncé » n'appelle jamais
+ * Réception bureau, raccordée uniquement dans l’atelier local. « Chèque annoncé » n'appelle jamais
  * cette fonction. Seule l'attestation physique d'un gestionnaire authentifié
  * consigne la réception. Elle n'initie aucune remise bancaire ni aucun email.
  */
@@ -91,11 +97,8 @@ export async function consignerChequePhysiqueStageAssistant(
   db: Firestore, auth: Auth, jeton: string, paiementId: string,
   recu: unknown, horloge = () => new Date(),
 ): Promise<RetourCheque> {
-  const agent = await auth.verifyIdToken(jeton, true).catch(() => null);
-  if (!agent || !refValide(agent.uid) || agent.admin !== true || agent.email_verified !== true ||
-      agent.assistantDedie || agent.moniteur || agent.service || agent.firebase.sign_in_provider === "anonymous") {
-    return { ok: false, raison: "interdit" };
-  }
+  const agent = await verifierGestionnaireChequeStageAssistant(auth, jeton);
+  if (!agent) return { ok: false, raison: "interdit" };
   if (!paiementAssistant.test(paiementId) || !recu || typeof recu !== "object") return { ok: false, raison: "saisie_invalide" };
   const { attesteReceptionPhysique, montantCentimes, reference } = recu as Record<string, unknown>;
   if (attesteReceptionPhysique !== true || typeof montantCentimes !== "number" || !Number.isSafeInteger(montantCentimes) ||

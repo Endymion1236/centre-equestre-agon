@@ -1,6 +1,6 @@
 # Réservation de stage pour le compte assistant (noyau, non raccordé)
 
-La qualification des demandes, la réservation et le contrôle de règlement n'ont aucun appelant HTTP. La production reste en lecture seule. La collection `assistant-demandes-stage` n'est pas accessible côté client (règles par défaut). Le test écrit uniquement dans un projet Firebase fictif. Il n'envoie ni e-mail, ni lien de paiement, ni demande de paiement.
+La qualification des demandes et la prise de place n'ont aucun appelant HTTP. Le raccord de réception du chèque est strictement local aux émulateurs et fermé sur les déploiements. La production reste en lecture seule. La collection `assistant-demandes-stage` n'est pas accessible côté client (règles par défaut). Le test écrit uniquement dans un projet Firebase fictif. Il n'envoie ni e-mail, ni lien de paiement, ni demande de paiement.
 
 Le périmètre pilote est un stage ordinaire, un cavalier, une demande explicite qualifiée côté serveur et un prix déjà convenu. Le droit d'inscription est distinct. Une même transaction tient toutes les places, écrit une pro forma dédiée, un reçu pour le rejeu et une trace. Aucun résultat de réussite en cas de jour complet, de chevauchement, de priorité d'attente concurrente ou de tarif différent. Un rejeu renvoie la même commande si les places sont encore tenues ; il ne recrée pas une commande expirée ou modifiée.
 
@@ -31,7 +31,7 @@ Les commandes de ce pilote ne peuvent pas lancer un règlement CAWL, ni ouvrir o
 
 ## Atelier de démonstration isolé
 
-La démo inclut trois écrans fictifs : **Famille** (confirmer les deux jours et les conditions, ou retirer la demande), **Assistant** (prendre uniquement les places autorisées) et **Bureau** (vérifier le dossier et simuler la réception physique d'un chèque sans envoyer à la banque). Le bureau peut simuler un changement d'horaire après la réservation ou la révocation de l'assistant. La démo n'envoie rien et n'apparaît ni dans Next.js ni sur le site.
+La démo inclut trois écrans fictifs : **Famille** (confirmer les deux jours et les conditions, ou retirer la demande), **Assistant** (prendre uniquement les places autorisées) et **Bureau** (vérifier le dossier et simuler la réception physique d'un chèque sans envoyer à la banque). Le bureau peut simuler un changement d'horaire après la réservation ou la révocation de l'assistant. Cet atelier autonome n'envoie rien et n'apparaît pas sur le site.
 
 Avec la CLI Firebase et ses émulateurs installés :
 
@@ -50,4 +50,17 @@ Ce parcours ne passe pas par la déclaration de paiement habituelle de la famill
 
 Si le montant diffère ou si une date est expirée, modifiée ou plus disponible, on conserve le reçu réel à examiner, sans reprendre automatiquement une place et sans e-mail. Ceci ne signifie pas que le chèque a été remis ou crédité par la banque. Les chemins ordinaires côté client ne peuvent pas écrire une déclaration ou une ligne d'encaissement pour une commande assistant.
 
-Avant d'ouvrir la production, il reste à relier le serveur au vrai écran Paiements → Déclarations, définir la reprise des cas à vérifier et tester les écritures concurrentes avec les autres chemins du journal et les clôtures. Examiner aussi les routes de modification qui utilisent l'Admin SDK (acompte, annulation et recalage notamment) pour empêcher un traitement ordinaire d'une commande assistant. Aucun de ces parcours n'est accessible depuis le site dans ce brouillon.
+Avant d'ouvrir la production, il reste à valider le raccord local de Paiements → Déclarations pour le futur déploiement, définir la reprise des cas à vérifier et tester les écritures concurrentes avec les autres chemins du journal et les clôtures. Examiner aussi les routes de modification qui utilisent l'Admin SDK (acompte, annulation et recalage notamment) pour empêcher un traitement ordinaire d'une commande assistant. Aucun de ces parcours d'écriture n'est accessible sur un déploiement dans ce brouillon.
+
+### Raccord local à l'onglet Paiements → Déclarations
+
+Le vrai écran admin affiche le bloc **Chèques des stages gérés par l'assistant** uniquement lorsque Next tourne en développement sur les émulateurs de la démo. L'API est fermée sur tout déploiement, y compris si un des réglages de démo y est ajouté par erreur. Pour rejouer avec les comptes fictifs, lancer le test de l'écran :
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assistant \
+  firebase emulators:exec --config firebase.assistant-emulator.json \
+  --project demo-club-assistant --only firestore,auth \
+  "node --import tsx --test tests/integration/assistant-cheques-paiements.test.ts"
+```
+
+Le test lance Next sur `127.0.0.1:18185`, connecte un compte bureau fictif, saisit les réceptions, puis vérifie le journal et les places. Il faut un navigateur Chromium Playwright (ou passer `ASSISTANT_DEMO_CHROMIUM` avec un exécutable local). Pas de mise en production ni de tiers destinataire.
