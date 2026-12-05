@@ -59,6 +59,7 @@ function fixture(opts: { bon?: any; payment?: any; encaissements?: any[] } = {})
     },
   };
   const api = charger("src/lib/bon-cadeau-application.ts", {
+    "./assistant-paiement-en-ligne": charger("src/lib/assistant-paiement-en-ligne.ts", {}),
     "firebase-admin/firestore": { FieldValue: { serverTimestamp: () => "TS", arrayUnion: (...v: any[]) => ({ arrayUnion: v }) } },
     "@/lib/firebase-admin": { adminDb },
     "@/lib/compta-encaissement-server": { createEncaissementServer: async (e: any) => { journal.push("encaissement"); encaissements.push(e); return "enc1"; } },
@@ -159,6 +160,20 @@ async function main() {
     const g = fixture({ bon: { solde: 0 } });
     await assert.rejects(() => g.api.appliquerBonCadeau({ code: "BON-TEST", paymentId: "pay1", appliquePar: "admin" }), /épuisé/);
     assert.equal(g.journal.length, 0);
+  });
+
+  await test("un chèque de stage ne passe pas par un bon cadeau", async () => {
+    const f = fixture({ payment: { source: "assistant-stage" } });
+    await assert.rejects(() => f.api.appliquerBonCadeau({
+      code: "BON-TEST", paymentId: "pay1", familleUid: "famA", appliquePar: "famille:famA",
+    }), /traitée par le bureau/);
+    assert.deepEqual(f.journal, []);
+    assert.deepEqual(f.encaissements, []);
+    assert.equal(f.bon.solde, 50);
+    assert.equal(f.payment.status, "pending");
+    assert.equal(f.payment.paidAmount, 0);
+    assert.equal(f.numero(), null);
+    assert.equal(f.places(), 0);
   });
 
   console.log(process.exitCode ? "\n❌ des tests ont échoué" : `\n✅ ${passed} tests passés`);

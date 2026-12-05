@@ -106,6 +106,41 @@ async function main() {
     assert.equal(r.conforme, true);
   });
 
+  await test("une écriture rétrodatée reste dans l’ordre d’ajout et conserve le repère historique", async () => {
+    const chaine = await chaineSaine([10, 20, 30, 40]);
+    chaine[2].positionJournalAtelier = 1;
+    chaine[3].positionJournalAtelier = 2;
+    chaine[3].dateIso = "2026-08-01T10:00:00.000Z";
+    chaine[3].hash = await empreinteAttendue(chaine[3]);
+    const copie = JSON.stringify(chaine);
+    const r = await verifierChaine([...chaine].reverse(), "2026-09-02");
+    assert.equal(r.conforme, true);
+    assert.equal(r.signes, 2);
+    assert.deepEqual(r.repereHistorique, { id: chaine[1].id, hash: chaine[1].hash });
+    assert.equal(JSON.stringify(chaine), copie, "le vérificateur ne modifie pas les écritures");
+  });
+
+  await test("un mauvais rattachement au dernier reçu historique est détecté même avec un filtre", async () => {
+    const chaine = await chaineSaine([10, 20, 30]);
+    chaine[2].positionJournalAtelier = 1;
+    chaine[2].previousHash = chaine[0].hash;
+    chaine[2].hash = await empreinteAttendue(chaine[2]);
+    const r = await verifierChaine(chaine, "2026-09-03");
+    assert.equal(r.conforme, false);
+    assert.equal(r.empreintesInvalides.length, 0);
+    assert.equal(r.chainonsRompus[0].id, chaine[2].id);
+  });
+
+  await test("une position manquante ou répétée est signalée indépendamment du hash", async () => {
+    const chaine = await chaineSaine([10, 20, 30]);
+    chaine[1].positionJournalAtelier = 2;
+    chaine[2].positionJournalAtelier = 2;
+    const r = await verifierChaine(chaine);
+    assert.equal(r.conforme, false);
+    assert.equal(r.empreintesInvalides.length, 0);
+    assert.match(r.chainonsRompus[0].detail, /Position/);
+  });
+
   console.log(`\n✅ ${passes} tests passés\n`);
 }
 
