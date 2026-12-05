@@ -1,4 +1,5 @@
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { CGV_STAGES_VERSION } from "./cgv-clauses";
 import { DEMANDES_STAGE_ASSISTANT } from "./assistant-inscription-stage";
 
 const refValide = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -26,6 +27,10 @@ async function lireDossier(db: Firestore, tx: Transaction, paiementId: string, f
     !Array.isArray(d.creneauIds) || d.creneauIds.length !== ids.length || !d.creneauIds.every(refValide) ||
     [...d.creneauIds].sort().join(",") !== [...ids].sort().join(",") ||
     !Number.isSafeInteger(d.prixTtcCentimes) || d.prixTtcCentimes <= 0 ||
+    d.cgvVersion !== CGV_STAGES_VERSION || p.cgvVersion !== d.cgvVersion ||
+    p.cgvAnnulationAcceptee !== true || p.cgvAnnulationAccepteeAt !== d.accepteeLe ||
+    !Array.isArray(d.joursAcceptes) || d.joursAcceptes.length !== ids.length ||
+    !Array.isArray(item.stageDates) || item.stageDates.length !== ids.length ||
     centimes(p.totalTTC) !== d.prixTtcCentimes || centimes(item.priceTTC) !== d.prixTtcCentimes) return null;
   const expireLe = typeof d.resultat.expireLe === "string" ? d.resultat.expireLe : "";
   if (!Number.isFinite(Date.parse(expireLe))) return null;
@@ -36,8 +41,16 @@ async function lireDossier(db: Firestore, tx: Transaction, paiementId: string, f
     const liees = list.filter((e: any) => e?.childId === item.childId && e?.familyId === p.familyId &&
       e?.assistantDemandeId === p.assistantDemandeId && e?.assistantPaiementId === ref.id);
     const entree: any = liees.length === 1 ? liees[0] : null;
-    const active = c?.activityType === "stage" && c.stageGroupId === d.stageGroupId &&
-      c.annule !== true && c.cancelled !== true;
+    const consignes = d.joursAcceptes.filter((j: any) => j?.id === snap.id);
+    // stageDates est aligné sur creneauIds, et les deux doivent encore
+    // correspondre à ce que le foyer a approuvé au dépôt de la demande.
+    const j = consignes.length === 1 ? consignes[0] : null;
+    const dateFacturee = item.stageDates[ids.indexOf(snap.id)];
+    const active = c && j && dateFacturee && c.activityType === "stage" &&
+      c.stageGroupId === d.stageGroupId && c.activityId === d.activiteId && c.activityTitle === d.titreAccepte &&
+      c.annule !== true && c.cancelled !== true && c.surDemande !== true &&
+      c.date === j.date && c.startTime === j.startTime && c.endTime === j.endTime &&
+      dateFacturee.date === j.date && dateFacturee.startTime === j.startTime && dateFacturee.endTime === j.endTime;
     return { ref: snap.ref, list, entree: active ? entree : null };
   });
   return { ref, p, d, expireLe, places };

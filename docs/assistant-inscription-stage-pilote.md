@@ -28,3 +28,18 @@ Le premier parcours ne peut partir que d'un compte famille dont Firebase a véri
 - Vérifier le parcours complet sur une démo et obtenir un accord distinct pour ouvrir les écritures. Ne jamais tester avec une demande, un paiement ou un cavalier réel.
 
 Les commandes de ce pilote ne peuvent pas lancer un règlement CAWL, ni ouvrir ou réutiliser un lien de paiement existant. Ce refus est volontaire tant que la valeur et l'effet de `sessionTimeout` ne sont pas vérifiés sur le contrat de test du club et que la gestion du paiement en vol n'est pas terminée. La documentation Worldline directe décrit une durée par défaut et la possibilité de la configurer ; elle n'atteste pas du comportement de la configuration CAWL de ce club.
+
+## Atelier de démonstration isolé
+
+La démo inclut trois écrans fictifs : **Famille** (confirmer les deux jours et les conditions, ou retirer la demande), **Assistant** (prendre uniquement les places autorisées) et **Bureau** (voir la pro forma et vérifier sans encaisser). Le bureau peut simuler un changement d'horaire après la réservation ou la révocation de l'assistant. La démo n'envoie rien et n'apparaît ni dans Next.js ni sur le site.
+
+Avec la CLI Firebase et ses émulateurs installés :
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assistant \
+  firebase emulators:exec --config firebase.assistant-emulator.json \
+  --project demo-club-assistant --only firestore,auth \
+  "node --import tsx scripts/demo/assistant-stages.ts"
+```
+
+Ouvrir ensuite **http://127.0.0.1:18187** sur le même ordinateur. Pour tester ces écrans sans lancer le site, remplacer la dernière commande par `node --import tsx --test tests/integration/assistant-stages-demo.test.ts`. Un Chromium Playwright est requis, ou indiquer un exécutable local avec `ASSISTANT_DEMO_CHROMIUM`. Les contrôles interdisent tout démarrage avec un projet autre que `demo-club-assistant`, des émulateurs ailleurs qu'en loopback ou des clés Firebase réelles.
