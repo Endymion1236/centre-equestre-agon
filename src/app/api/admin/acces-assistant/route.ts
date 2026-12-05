@@ -4,6 +4,8 @@ import { estEmailAdmin } from "@/lib/admin-emails";
 import { cibleAssistantValide, emailVerifie } from "@/lib/acces-assistant";
 import { droitsAssistant, journalAssistant, verifierSessionAssistant } from "@/lib/acces-assistant-serveur";
 import { adresseAssistantNormalisee, provisionnerNouvelleIdentiteAssistant } from "@/lib/provision-assistant";
+import { atelierAutorise, HOTE_ATELIER_ASSISTANT } from "@/lib/assistant-atelier-serveur";
+import { verifierGestionnaireChequeStageAssistant } from "@/lib/assistant-reglement-stage";
 import { adminAuth, adminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -36,7 +38,8 @@ export async function GET(req: NextRequest) {
     const acces = droits.docs.map(doc => {
       const d = doc.data();
       return { uid: doc.id, adresse: typeof d.email === "string" ? d.email : null,
-        planningLecture: d.planningLecture === true, inscritsLecture: d.inscritsLecture === true };
+        planningLecture: d.planningLecture === true, inscritsLecture: d.inscritsLecture === true,
+        ...(atelierAutorise(req) ? { inscriptionsStage: d.inscriptionsStage === true } : {}) };
     });
     return NextResponse.json({ acces }, { headers: prive });
   } catch {
@@ -53,6 +56,39 @@ export async function POST(req: NextRequest) {
   const { action, adresse, uid, inscritsLecture } = body as Record<string, unknown>;
 
   try {
+    if (action === "droit-stages-demo") {
+      if (!atelierAutorise(req) || adminAuth.app.options.projectId !== "demo-club-assistant") {
+        return NextResponse.json({ error: "Fonction indisponible." }, { headers: prive, status: 404 });
+      }
+      const token = req.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+      if (req.headers.get("origin") !== "http://" + HOTE_ATELIER_ASSISTANT || !token ||
+          !(await verifierGestionnaireChequeStageAssistant(adminAuth, token))) {
+        return NextResponse.json({ error: "Opération non autorisée." }, { headers: prive, status: 403 });
+      }
+      const autoriser = (body as Record<string, unknown>).autoriser;
+      if (typeof uid !== "string" || !uidAutorise(uid) || typeof autoriser !== "boolean") {
+        return NextResponse.json({ error: "Requête invalide." }, { headers: prive, status: 400 });
+      }
+      const compte = autoriser ? await adminAuth.getUser(uid) : null;
+      const identite = compte && { ...compte.customClaims, uid, email: compte.email, email_verified: compte.emailVerified };
+      const ref = droitsAssistant().doc(uid);
+      const audit = journalAssistant().doc();
+      const applique = await adminDb.runTransaction(async tx => {
+        const d = (await tx.get(ref)).data();
+        if (!d || d.actif !== true || (autoriser &&
+            (!identite || compte?.disabled || estEmailAdmin(compte?.email) || !cibleAssistantValide(admin.uid, identite) ||
+             d.email !== emailVerifie(identite) || d.planningLecture !== true))) return false;
+        if ((d.inscriptionsStage === true) !== autoriser) {
+          tx.update(ref, { inscriptionsStage: autoriser, modifieLe: FieldValue.serverTimestamp() });
+          tx.create(audit, { action: autoriser ? "autorisation-stages-demo" : "retrait-stages-demo",
+            acteur: admin.uid, cible: uid, date: FieldValue.serverTimestamp() });
+        }
+        return true;
+      });
+      return applique ? NextResponse.json({ inscriptionsStage: autoriser }, { headers: prive })
+        : NextResponse.json({ error: "Un compte dédié avec accès au planning est requis." }, { headers: prive, status: 409 });
+    }
+
     if (action === "preparer" && typeof adresse === "string") {
       const email = adresseAssistantNormalisee(adresse);
       if (!email) return NextResponse.json({ error: "Utilisez une adresse dédiée valide." }, { headers: prive, status: 400 });

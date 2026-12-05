@@ -62,6 +62,18 @@ function lireJoursAcceptes(value: unknown): JourAccepte[] | null {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+// Projection minimale de la file : aucun nom, contact ou identifiant de famille.
+export function resumeDemandeStageAssistant(id: string, d: FirebaseFirestore.DocumentData, maintenant: Date) {
+  const jours = lireJoursAcceptes(d.joursAcceptes);
+  if (!/^fam_[a-f0-9]{64}$/.test(id) || d.source !== SOURCE_FAMILLE || d.qualification !== QUALIFICATION ||
+      d.retraitLe || d.resultat || !(Date.parse(d.valideJusquAu) > maintenant.getTime()) || !jours ||
+      !(Number(debutPremiereSeanceStage(jours)) > maintenant.getTime()) ||
+      d.moyen !== "cheque" || d.cgvVersion !== CGV_STAGES_VERSION || typeof d.titreAccepte !== "string" ||
+      !Number.isSafeInteger(d.prixTtcCentimes) || d.prixTtcCentimes <= 0) return null;
+  return { id, titre: d.titreAccepte as string, prixTtcCentimes: d.prixTtcCentimes as number,
+    jours: jours.map(({ date, startTime, endTime }) => ({ date, startTime, endTime })) };
+}
+
 const identiteCavalier = (enfant: FirebaseFirestore.DocumentData) => hash(JSON.stringify([
   enfant.firstName ?? null, enfant.lastName ?? null, enfant.birthDate ?? null,
 ]));
@@ -219,6 +231,7 @@ export async function reserverStageAssistantAtomique(
   identite: IdentiteAssistant,
   demandeId: string,
   horloge: () => Date = () => new Date(),
+  moyenRequis?: Moyen,
 ): Promise<Reponse> {
   const uid = identite.uid;
   if (!idValide(uid) || !idValide(demandeId)) return refuser("interdit");
@@ -245,7 +258,8 @@ export async function reserverStageAssistantAtomique(
       !idValide(d.childId) || !idValide(d.stageGroupId) || !Array.isArray(d.creneauIds) ||
       d.creneauIds.length < 1 || d.creneauIds.length > 7 || !d.creneauIds.every(idValide) ||
       new Set(d.creneauIds).size !== d.creneauIds.length || !Number.isSafeInteger(d.prixTtcCentimes) ||
-      d.prixTtcCentimes <= 0 || !["cb_en_ligne", "cheque", "especes"].includes(d.moyen)) {
+      d.prixTtcCentimes <= 0 || !["cb_en_ligne", "cheque", "especes"].includes(d.moyen) ||
+      (moyenRequis !== undefined && d.moyen !== moyenRequis)) {
       return refuser("demande_non_validee");
     }
     const premierDebut = debutPremiereSeanceStage(acceptes);

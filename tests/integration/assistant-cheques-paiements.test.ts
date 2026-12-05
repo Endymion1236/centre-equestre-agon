@@ -8,12 +8,14 @@ import { chromium, type Browser } from "playwright";
 const project = "demo-club-assistant";
 const origine = "http://127.0.0.1:18185";
 const urlBureau = origine + "/admin/paiements?tab=declarations";
+const urlAssistant = origine + "/api/assistant/demandes-stage";
+const urlDroits = origine + "/api/admin/acces-assistant";
 const urlFamille = origine + "/api/famille/assistant-demande-stage";
 const urlApi = origine + "/api/admin/assistant-cheques";
 const origineAuth = "http://127.0.0.1:19099";
 const origineDb = "http://127.0.0.1:18080";
 
-test("Espace famille → réservation de test → Paiements et Déclarations, sur émulateurs seulement", { timeout: 240_000 }, async () => {
+test("Espace famille → réservation de test → Paiements et Déclarations, sur émulateurs seulement", { timeout: 300_000 }, async () => {
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, project);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
@@ -29,6 +31,9 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
   assert.equal((await GET(new NextRequest(urlApi))).status, 404);
   const { POST: demandeHorsAtelier } = await import("../../src/app/api/famille/assistant-demande-stage/route");
   assert.equal((await demandeHorsAtelier(new NextRequest(urlFamille, { method: "POST" }))).status, 404);
+  const apiAssistant = await import("../../src/app/api/assistant/demandes-stage/route");
+  assert.equal((await apiAssistant.GET(new NextRequest(urlAssistant))).status, 404);
+  assert.equal((await apiAssistant.POST(new NextRequest(urlAssistant, { method: "POST" }))).status, 404);
 
   const id = "bureau-" + randomUUID();
   const password = randomUUID();
@@ -36,6 +41,8 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
   const assistant = { uid: id + "-assistant", email: id + "-assistant@example.test", email_verified: true, assistantDedie: true };
   await auth.createUser({ uid: uidBureau, email: emailBureau, password, emailVerified: true });
   await auth.setCustomUserClaims(uidBureau, { admin: true });
+  await auth.createUser({ uid: assistant.uid, email: assistant.email, password, emailVerified: true });
+  await auth.setCustomUserClaims(assistant.uid, { assistantDedie: true });
   await db.collection("assistant-acces").doc(assistant.uid).create({
     email: assistant.email, actif: true, planningLecture: true, inscriptionsStage: true,
   });
@@ -81,11 +88,14 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
   assert.ok(r.ok);
   const deplace = { ...familleDeplacee, paiementId: r.paiementId };
   await deplace.slots[1].update({ startTime: "10:30" });
+  await db.collection("assistant-acces").doc(assistant.uid).update({ inscriptionsStage: false });
+  const jetonAssistant = await jeton(assistant.email);
   const enfantToken = familleConforme.token;
   const bureauToken = await jeton(emailBureau);
 
   const moteur = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "18185"], {
     cwd: process.cwd(), env: { ...process.env, ASSISTANT_BUREAU_DEMO: "1", NEXT_PUBLIC_ASSISTANT_BUREAU_DEMO: "1",
+      ASSISTANT_ACCESS_ENABLED: "true", NEXT_PUBLIC_ASSISTANT_ACCESS_UI_ENABLED: "true",
       NEXT_PUBLIC_FIREBASE_API_KEY: "demo-key", NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: project + ".firebaseapp.com",
       NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: project + ".appspot.com", NEXT_TELEMETRY_DISABLED: "1" },
     stdio: ["ignore", "pipe", "pipe"], detached: true,
@@ -150,10 +160,70 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     assert.equal((await envoyer(familleRetrait.token, retrait)).status, 200);
     assert.ok(!(await reserverStageAssistantAtomique(db, assistant, retrait.demandeId)).ok);
 
-    const reservee = await reserverStageAssistantAtomique(db, assistant, demandes.docs[0].id);
-    assert.ok(reservee.ok);
-    const conforme = { ...familleConforme, paiementId: reservee.paiementId };
+    const ident = { Authorization: "Bearer " + jetonAssistant };
+    const plan = origine + "/api/assistant/planning?du=" + familleConforme.jours[0].date + "&au=" + familleConforme.jours[1].date;
+    const demandeId = demandes.docs[0].id;
+    const attribution = () => fetch(urlAssistant, { method: "POST", headers: { ...ident, origin: origine,
+      "content-type": "application/json" }, body: JSON.stringify({ action: "retenir-places", demandeId }) });
+    assert.equal((await fetch(plan, { headers: ident })).status, 200);
+    assert.equal((await fetch(urlAssistant, { headers: ident })).status, 403);
+    assert.equal((await attribution()).status, 403);
+    assert.equal((await fetch(urlDroits, { method: "POST", headers: { ...ident, origin: origine, "content-type": "application/json" },
+      body: JSON.stringify({ action: "droit-stages-demo", uid: assistant.uid, autoriser: true }) })).status, 403);
     await famille.close();
+    const page = await navigateur.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
+      ? route.continue() : route.abort());
+    await page.goto(origine + "/espace-moniteur", { timeout: 100_000 });
+    await page.getByPlaceholder("votre.email@exemple.fr").fill(emailBureau, { timeout: 40_000 });
+    await page.locator("input[type=password]").fill(password);
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+    await page.waitForURL("**/admin/dashboard", { timeout: 100_000 });
+
+    await page.goto(origine + "/admin/parametres", { timeout: 100_000 });
+    await page.getByRole("button", { name: "Accès assistant", exact: true }).click({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Autoriser l’attribution de places", exact: true }).click();
+    const boutonRetrait = page.getByRole("button", { name: "Retirer le droit d’attribuer des places", exact: true });
+    await boutonRetrait.waitFor();
+
+    const espace = await navigateur.newPage({ viewport: { width: 850, height: 900 } });
+    await espace.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
+      ? route.continue() : route.abort());
+    await espace.goto(origine + "/espace-assistant", { timeout: 100_000 });
+    await espace.getByLabel("Adresse du compte assistant").fill(assistant.email, { timeout: 40_000 });
+    await espace.getByLabel("Mot de passe").fill(password);
+    await espace.getByRole("button", { name: "Se connecter", exact: true }).click();
+    const liste = espace.getByRole("button", { name: "Charger les demandes de stage" });
+    await liste.click({ timeout: 50_000 });
+    const carte = espace.getByRole("list", { name: "Demandes en attente" }).getByRole("listitem").filter({ hasText: familleConforme.titre });
+    await carte.waitFor();
+    assert.doesNotMatch(await carte.innerText(), /Camille|@example\.test/);
+    const retenir = carte.getByRole("button", { name: "Retenir les places", exact: true });
+    await boutonRetrait.click();
+    await page.getByRole("button", { name: "Autoriser l’attribution de places", exact: true }).waitFor();
+    // L'écran assistant affiche encore l'ancien bouton : le refus vient du serveur, pas du masquage.
+    await retenir.click();
+    await espace.getByRole("alert").filter({ hasText: "Attribution de places non autorisée" }).waitFor();
+    assert.equal((await fetch(plan, { headers: ident })).status, 200);
+    assert.ok((await db.collection("payments").where("familyId", "==", familleConforme.uid).get()).empty);
+
+    await page.getByRole("button", { name: "Autoriser l’attribution de places", exact: true }).click();
+    await boutonRetrait.waitFor();
+    await liste.click();
+    await retenir.click();
+    await espace.getByText(/Places retenues jusqu’au/).waitFor();
+    const paiement = await db.collection("payments").where("familyId", "==", familleConforme.uid).get();
+    assert.equal(paiement.size, 1);
+    const repetition = await attribution();
+    assert.equal(repetition.status, 200);
+    assert.equal((await repetition.json()).rejoue, true);
+    for (const slot of familleConforme.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, true);
+    const conforme = { ...familleConforme, paiementId: paiement.docs[0].id };
+    await espace.close();
+    await boutonRetrait.click();
+    await page.getByRole("button", { name: "Autoriser l’attribution de places", exact: true }).waitFor();
+    assert.equal((await attribution()).status, 403);
+    assert.equal((await db.collection("assistant-journal").where("cible", "==", assistant.uid).get()).size, 4);
     const avant = await fetch(urlApi, { headers: { authorization: `Bearer ${bureauToken}` } });
     assert.equal(avant.status, 200);
     const commandes = (await avant.json()).commandes.filter((c: any) => [conforme.paiementId, deplace.paiementId].includes(c.id));
@@ -166,14 +236,6 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
       headers: { authorization: `Bearer ${bureauToken}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await post({ paiementId: conforme.paiementId }, "https://externe.example.test")).status, 403);
 
-    const page = await navigateur.newPage({ viewport: { width: 1200, height: 900 } });
-    await page.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
-      ? route.continue() : route.abort());
-    await page.goto(origine + "/espace-moniteur", { timeout: 100_000 });
-    await page.getByPlaceholder("votre.email@exemple.fr").fill(emailBureau, { timeout: 40_000 });
-    await page.locator("input[type=password]").fill(password);
-    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-    await page.waitForURL("**/admin/dashboard", { timeout: 100_000 });
     await page.goto(urlBureau, { timeout: 100_000 });
     await page.getByRole("heading", { name: "Chèques des stages gérés par l’assistant" }).waitFor({ timeout: 60_000 });
     for (const [famille, resultat] of [

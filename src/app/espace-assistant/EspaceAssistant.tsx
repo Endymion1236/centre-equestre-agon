@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { onIdTokenChanged, sendEmailVerification, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
+import DemandesStagesAssistant from "./DemandesStagesAssistant";
 import { authDuCompteAssistant } from "@/lib/auth-assistant-client";
 import { cibleAssistantValide, periodePlanningValide } from "@/lib/acces-assistant";
 
@@ -186,6 +187,9 @@ export default function EspaceAssistant() {
       </section>}
       {session === "connecte" && <>
         <button type="button" className={bouton} onClick={() => void deconnecter()}>Se déconnecter</button>
+        {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_ASSISTANT_BUREAU_DEMO === "1" &&
+          process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant" &&
+          typeof window !== "undefined" && window.location.origin === "http://127.0.0.1:18185" && <DemandesStagesAssistant />}
         <h2 className="text-lg font-semibold">Planning du club</h2>
         <form onSubmit={lire} className="space-y-3">
           <label className="block">Du<input required type="date" value={du} onChange={e => { setDu(e.target.value); setCreneaux(null); }} disabled={chargement} className={champ} /></label>
