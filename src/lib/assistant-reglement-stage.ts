@@ -1,4 +1,6 @@
-import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
+import type { Auth } from "firebase-admin/auth";
+import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { hashEncaissement } from "./compta-hash";
 import { CGV_STAGES_VERSION } from "./cgv-clauses";
 import { DEMANDES_STAGE_ASSISTANT } from "./assistant-inscription-stage";
 
@@ -56,6 +58,109 @@ async function lireDossier(db: Firestore, tx: Transaction, paiementId: string, f
   return { ref, p, d, expireLe, places };
 }
 
+type Dossier = NonNullable<Awaited<ReturnType<typeof lireDossier>>>;
+
+function decisionPlaces(f: Dossier, maintenant: Date): "place_expiree" | "places_absentes" | null {
+  if (!(Date.parse(f.expireLe) > maintenant.getTime())) return "place_expiree";
+  if (f.places.some(c => c.entree?.pending !== true || c.entree.holdUntil !== f.expireLe)) return "places_absentes";
+  return null;
+}
+
+function confirmerPlaces(tx: Transaction, f: Dossier) {
+  for (const c of f.places) {
+    tx.update(c.ref, { enrolled: c.list.map(e => {
+      if (e !== c.entree) return e;
+      const { pending, holdUntil, ...confirmee } = c.entree;
+      return confirmee;
+    }) });
+  }
+}
+
+type DecisionCheque = "confirme" | "a_verifier";
+type MotifCheque = "montant_incorrect" | "place_expiree" | "places_absentes" | null;
+type RetourCheque =
+  | { ok: true; decision: DecisionCheque; motif: MotifCheque; encaissementId: string; rejoue: boolean }
+  | { ok: false; raison: "interdit" | "saisie_invalide" | "commande_non_autorisee" | "recu_a_verifier" };
+
+/**
+ * Prototype bureau, sans route publique. « Chèque annoncé » n'appelle jamais
+ * cette fonction. Seule l'attestation physique d'un gestionnaire authentifié
+ * consigne la réception. Elle n'initie aucune remise bancaire ni aucun email.
+ */
+export async function consignerChequePhysiqueStageAssistant(
+  db: Firestore, auth: Auth, jeton: string, paiementId: string,
+  recu: unknown, horloge = () => new Date(),
+): Promise<RetourCheque> {
+  const agent = await auth.verifyIdToken(jeton, true).catch(() => null);
+  if (!agent || !refValide(agent.uid) || agent.admin !== true || agent.email_verified !== true ||
+      agent.assistantDedie || agent.moniteur || agent.service || agent.firebase.sign_in_provider === "anonymous") {
+    return { ok: false, raison: "interdit" };
+  }
+  if (!paiementAssistant.test(paiementId) || !recu || typeof recu !== "object") return { ok: false, raison: "saisie_invalide" };
+  const { attesteReceptionPhysique, montantCentimes, reference } = recu as Record<string, unknown>;
+  if (attesteReceptionPhysique !== true || typeof montantCentimes !== "number" || !Number.isSafeInteger(montantCentimes) ||
+      montantCentimes <= 0 ||
+      typeof reference !== "string" || !/^[A-Z0-9][A-Z0-9 _.-]{0,39}$/i.test(reference.trim())) {
+    return { ok: false, raison: "saisie_invalide" };
+  }
+  const referenceCheque = reference.trim().toUpperCase();
+  const ledger = db.collection("encaissements");
+  // Une seule réception pilotée par pro forma ; une correction ou un deuxième
+  // chèque se traite au bureau, pas par un second clic.
+  const recuRef = ledger.doc(`asst_cheque_${paiementId.slice(5)}`);
+  return db.runTransaction<RetourCheque>(async tx => {
+    const maintenant = horloge();
+    if (!Number.isFinite(maintenant.getTime())) return { ok: false, raison: "saisie_invalide" };
+    const f = await lireDossier(db, tx, paiementId);
+    if (!f || f.d.moyen !== "cheque") return { ok: false, raison: "commande_non_autorisee" };
+    const existant = (await tx.get(recuRef)).data();
+    const recuCommande = f.p.assistantReceptionCheque;
+    if (existant || recuCommande) {
+      if (recuCommande?.id !== recuRef.id || existant?.source !== "assistant-cheque" ||
+          existant?.paymentId !== paiementId || existant?.familyId !== f.p.familyId ||
+          existant?.ref !== referenceCheque || centimes(existant?.montant) !== montantCentimes ||
+          (recuCommande.decision !== "a_verifier" && recuCommande.decision !== "confirme")) {
+        return { ok: false, raison: "recu_a_verifier" };
+      }
+      return { ok: true, decision: recuCommande.decision, motif: recuCommande.motif, encaissementId: recuRef.id, rejoue: true };
+    }
+    if (!["pending", "expired"].includes(f.p.status) || f.p.paidAmount !== 0 || f.p.assistantPlacesConfirmeesLe) {
+      return { ok: false, raison: "commande_non_autorisee" };
+    }
+    const motif: MotifCheque = montantCentimes !== f.d.prixTtcCentimes ? "montant_incorrect" :
+      f.p.status === "expired" ? "place_expiree" : decisionPlaces(f, maintenant);
+    const decision: DecisionCheque = motif ? "a_verifier" : "confirme";
+
+    // Toutes les lectures précèdent les écritures. Comme pour les écritures
+    // historiques, le maillon lu est celui de la dernière date du journal.
+    const dernier = (await tx.get(ledger.orderBy("date", "desc").limit(1))).docs[0]?.get("hash");
+    const previousHash = typeof dernier === "string" ? dernier : undefined;
+    const dateIso = maintenant.toISOString(), montant = montantCentimes / 100;
+    const payload = {
+      paymentId: paiementId, familyId: f.p.familyId,
+      familyName: typeof f.p.familyName === "string" ? f.p.familyName : "",
+      activityTitle: f.d.titreAccepte, montant, mode: "cheque", modeLabel: "Chèque",
+      ref: referenceCheque, dateIso,
+    };
+    const hash = await hashEncaissement({ ...payload, previousHash });
+    tx.create(recuRef, { ...payload, source: "assistant-cheque", date: Timestamp.fromDate(maintenant),
+      hash, previousHash: previousHash ?? null, recuPar: agent.uid });
+    tx.update(f.ref, {
+      paidAmount: montant, status: montantCentimes >= f.d.prixTtcCentimes ? "paid" : "partial",
+      paymentMode: "cheque", paymentRef: referenceCheque, updatedAt: FieldValue.serverTimestamp(),
+      assistantReceptionCheque: { id: recuRef.id, decision, motif },
+      ...(motif ? { needsReview: true, assistantRevueMotif: motif, assistantRevueLe: FieldValue.serverTimestamp() } :
+        { assistantPlacesConfirmeesLe: FieldValue.serverTimestamp() }),
+    });
+    if (!motif) confirmerPlaces(tx, f);
+    tx.create(db.collection("assistant-journal").doc(f.ref.id + "_cheque"), {
+      action: "reception-cheque-stage", decision, motif, encaissementId: recuRef.id,
+      demandeId: f.p.assistantDemandeId, acteur: agent.uid, date: FieldValue.serverTimestamp(),
+    });
+    return { ok: true, decision, motif, encaissementId: recuRef.id, rejoue: false };
+  });
+}
+
 /**
  * Contrôle serveur avant tout règlement d'une commande assistant.
  * Ne lance aucun checkout. L'appelant devra garantir que la session du
@@ -70,8 +175,8 @@ export async function verifierReglementStageAssistant(
     const f = await lireDossier(db, tx, paiementId, familyIdAuthentifie);
     if (!f || f.p.status !== "pending" || f.p.paidAmount !== 0) return refus("commande_non_autorisee");
     if (f.d.prixTtcCentimes !== montantCentimes) return refus("montant_incorrect");
-    if (!(Date.parse(f.expireLe) > maintenant.getTime())) return refus("place_expiree");
-    if (f.places.some(c => c.entree?.pending !== true || c.entree.holdUntil !== f.expireLe)) return refus("places_absentes");
+    const motif = decisionPlaces(f, maintenant);
+    if (motif) return refus(motif);
     return { ok: true, montantCentimes: f.d.prixTtcCentimes, expireLe: f.expireLe };
   });
 }
@@ -96,15 +201,10 @@ export async function confirmerReglementStageAssistant(
         ? { ok: true, confirmees: f.places.length, rejoue: true }
         : refus("places_absentes");
     }
-    if (!(Date.parse(f.expireLe) > maintenant.getTime())) return refus("place_expiree");
-    if (f.places.some(c => c.entree?.pending !== true || c.entree.holdUntil !== f.expireLe)) return refus("places_absentes");
-    for (const c of f.places) {
-      tx.update(c.ref, { enrolled: c.list.map(e => {
-        if (e !== c.entree) return e;
-        const { pending, holdUntil, ...confirmee } = c.entree;
-        return confirmee;
-      }) });
-    }
+    const motif = decisionPlaces(f, maintenant);
+    if (motif) return refus(motif);
+    if (f.p.assistantReceptionCheque) return refus("encaissement_non_confirme");
+    confirmerPlaces(tx, f);
     tx.update(f.ref, { assistantPlacesConfirmeesLe: FieldValue.serverTimestamp() });
     tx.create(db.collection("assistant-journal").doc(f.ref.id + "_confirmee"), {
       action: "reservation-stage-confirmee", demandeId: f.p.assistantDemandeId, nombre: f.places.length, date: FieldValue.serverTimestamp(),
@@ -130,7 +230,7 @@ export async function traiterReglementStageAssistant(
   const ref = db.collection("payments").doc(paiementId);
   await db.runTransaction(async tx => {
     const d = (await tx.get(ref)).data();
-    if (!d || d.source !== "assistant-stage" || d.assistantPlacesConfirmeesLe ||
+    if (!d || d.source !== "assistant-stage" || d.assistantPlacesConfirmeesLe || d.assistantReceptionCheque ||
       (d.needsReview === true && d.assistantRevueMotif === raison)) return;
     tx.update(ref, { needsReview: true, assistantRevueMotif: raison, assistantRevueLe: FieldValue.serverTimestamp() });
   });

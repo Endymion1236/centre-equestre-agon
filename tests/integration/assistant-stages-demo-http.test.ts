@@ -21,14 +21,18 @@ test("atelier isolé : aucune place sans demande, contrôle bloquant après chan
 
     assert.equal((await cliquer("/famille/demander", "cgv=oui")).status, 303);
     assert.match(await lire("/famille"), /Aucune place n’est encore réservée/);
-    assert.match(await lire("/bureau"), /Places tenues par jour : 0 \/ 0/);
+    assert.match(await lire("/bureau"), /Places prises par jour : 0 \/ 0/);
     assert.equal((await cliquer("/assistant/reserver")).status, 303);
     assert.match(await lire("/assistant"), /Une seule commande/);
-    assert.match(await lire("/bureau"), /Places tenues par jour : 1 \/ 1/);
+    assert.match(await lire("/bureau"), /Places prises par jour : 1 \/ 1/);
     assert.equal((await cliquer("/bureau/controler")).status, 303);
     assert.match(await lire("/bureau"), /concordent. Aucun règlement/);
     assert.equal((await cliquer("/bureau/decaler")).status, 303);
     assert.equal((await cliquer("/bureau/controler")).status, 303);
     assert.match(await lire("/bureau"), /Ne pas encaisser/);
+    const cheque = "montant=70&reference=CHEQUE-DEMO&attestation=oui";
+    assert.equal((await cliquer("/bureau/cheque", cheque)).status, 303);
+    assert.equal((await cliquer("/bureau/cheque", cheque)).status, 303);
+    assert.match(await lire("/bureau"), /aucun jour n’a été confirmé/);
   } finally { d.fermer(); }
 });

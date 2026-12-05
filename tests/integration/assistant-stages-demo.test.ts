@@ -47,6 +47,16 @@ test("atelier stages : la famille choisit, l'assistant réserve, le bureau véri
       assert.match(await p.locator("#places").innerText(), /1 \/ 1/);
       if (process.env.ASSISTANT_DEMO_CAPTURES) await p.screenshot({ path: process.env.ASSISTANT_DEMO_CAPTURES + "/controle-stage.png" });
     }));
+    await t.test("le bureau enregistre un chèque physique fictif et confirme les deux jours", () => avecDemo(async p => {
+      await deposer(p);
+      await p.getByRole("link", { name: "Assistant" }).click();
+      await p.getByRole("button", { name: "Réserver les deux jours" }).click();
+      await p.getByRole("link", { name: "Bureau" }).click();
+      await p.getByRole("checkbox", { name: /J’atteste avoir reçu le chèque/ }).check();
+      await p.getByRole("button", { name: "Enregistrer le chèque reçu" }).click();
+      assert.match(await p.getByRole("status").innerText(), /Un seul chèque enregistré. Les deux jours sont confirmés/);
+      assert.equal(await p.getByRole("button", { name: "Enregistrer le chèque reçu" }).count(), 0);
+    }));
     await t.test("la demande retirée ne permet pas de réserver", () => avecDemo(async p => {
       await deposer(p);
       await p.getByRole("button", { name: "Retirer la demande" }).click();

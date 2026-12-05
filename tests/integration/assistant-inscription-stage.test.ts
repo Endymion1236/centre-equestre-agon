@@ -62,9 +62,10 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
   }
   try {
     await grant.set(authentique);
-    async function jetonFamille(uid: string, email: string, emailVerified = true): Promise<string> {
+    async function jetonFamille(uid: string, email: string, emailVerified = true, claims?: Record<string, unknown>): Promise<string> {
       const password = "Demo-Demande-2031-NePasReutiliser!";
       await adminAuth.createUser({ uid, email, password, emailVerified });
+      if (claims) await adminAuth.setCustomUserClaims(uid, claims);
       const réponse = await fetch("http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ email, password, returnSecureToken: true }),
@@ -347,6 +348,101 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
         method: "PATCH", headers, body: JSON.stringify({ fields: { stageTitle: { stringValue: "Autre titre fictif" } } }),
       })).status, 403);
     });
+    await t.test("chèque reçu au bureau : même écriture après interruption et clics concurrents", async () => {
+      const { consignerChequePhysiqueStageAssistant: recevoir } = await import("../../src/lib/assistant-reglement-stage");
+      const { verifyEncaissementHash } = await import("../../src/lib/compta-hash");
+      const f = await fixture("cheque-bureau");
+      const tokenFamille = await jetonFamille(f.famille, f.email);
+      const tokenGestionnaire = await jetonFamille("gestionnaire-demo-cheque", "gestionnaire-demo-cheque@example.test", true, { admin: true });
+      const tokenMoniteur = await jetonFamille("moniteur-demo-cheque", "moniteur-demo-cheque@example.test", true, { moniteur: true });
+      const requete = { attesteReceptionPhysique: true, montantCentimes: 7000, reference: "CH-0001" };
+      const a = await consigner(db, adminAuth, tokenFamille, f.choix, fixe);
+      assert.ok(a.ok);
+      const r = await executer(a.demandeId);
+      assert.ok(r.ok);
+      const p = db.collection("payments").doc(r.paiementId);
+      const journal = db.collection("encaissements").where("paymentId", "==", p.id);
+      const ajouter = (token = tokenGestionnaire, choix = requete) => recevoir(db, adminAuth, token, p.id, choix, fixe);
+      assert.deepEqual(await ajouter(tokenFamille), { ok: false, raison: "interdit" });
+      assert.deepEqual(await ajouter(tokenMoniteur), { ok: false, raison: "interdit" });
+      assert.deepEqual(await ajouter(tokenGestionnaire, { ...requete, attesteReceptionPhysique: false }), { ok: false, raison: "saisie_invalide" });
+      const documents = "http://127.0.0.1:18080/v1/projects/demo-club-assistant/databases/(default)/documents/";
+      const ecrire = (chemin: string, token: string, fields: Record<string, unknown>) => fetch(documents + chemin, {
+        method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ fields }),
+      });
+      const lien = { paymentId: { stringValue: p.id } };
+      const donneesDeclaration = { familyId: { stringValue: f.famille }, status: { stringValue: "pending_confirmation" },
+        montant: { integerValue: "70" }, mode: { stringValue: "cheque" } };
+      assert.equal((await ecrire("encaissements/ecriture-client-cheque-demo", tokenGestionnaire, lien)).status, 403);
+      assert.equal((await ecrire("payment_declarations/declaration-client-cheque-demo", tokenFamille, {
+        ...donneesDeclaration, ...lien,
+      })).status, 403);
+      assert.equal((await ecrire("payment_declarations/declaration-classique-cheque-demo", tokenFamille, {
+        ...donneesDeclaration, paymentId: { stringValue: "commande-classique-fictive" },
+      })).status, 200);
+      assert.equal((await p.get()).get("paidAmount"), 0);
+      assert.equal((await journal.get()).size, 0);
+
+      const trace = db.collection("assistant-journal").doc(p.id + "_cheque");
+      await trace.create({ test: "conflit volontaire sur la dernière écriture" });
+      await assert.rejects(ajouter);
+      assert.equal((await p.get()).get("paidAmount"), 0);
+      assert.equal((await journal.get()).size, 0);
+      for (const ref of f.refs) assert.equal((await ref.get()).get("enrolled")[0].pending, true);
+      await trace.delete();
+
+      const [x, y] = await Promise.all([ajouter(), ajouter()]);
+      assert.ok(x.ok && y.ok);
+      assert.equal(x.decision, "confirme");
+      assert.equal(y.decision, "confirme");
+      assert.notEqual(x.rejoue, y.rejoue);
+      assert.equal(x.encaissementId, y.encaissementId);
+      const lignes = await journal.get();
+      assert.equal(lignes.size, 1);
+      const ligne = lignes.docs[0].data();
+      assert.equal(ligne.mode, "cheque");
+      assert.equal(ligne.montant, 70);
+      assert.equal(await verifyEncaissementHash(ligne as Parameters<typeof verifyEncaissementHash>[0], ligne.hash), true);
+      assert.equal((await p.get()).get("paidAmount"), 70);
+      for (const ref of f.refs) assert.equal((await ref.get()).get("enrolled")[0].pending, undefined);
+      assert.deepEqual(await ajouter(tokenGestionnaire, { ...requete, montantCentimes: 6_000 }), { ok: false, raison: "recu_a_verifier" });
+      assert.equal((await journal.get()).size, 1);
+    });
+
+    await t.test("chèque réel à examiner : reçu écrit une seule fois sans confirmer un seul jour", async () => {
+      const { consignerChequePhysiqueStageAssistant: recevoir, traiterReglementStageAssistant: traiter } =
+        await import("../../src/lib/assistant-reglement-stage");
+      const token = await jetonFamille("gestionnaire-demo-revue", "gestionnaire-demo-revue@example.test", true, { admin: true });
+      for (const cas of ["modifie", "expire", "partiel", "excedent"] as const) {
+        const f = await fixture("cheque-" + cas);
+        const id = await f.demande("reservation");
+        const r = await executer(id);
+        assert.ok(r.ok);
+        if (cas === "modifie") await f.refs[1].update({ startTime: "10:40" });
+        const horloge = cas === "expire" ? () => new Date(r.expireLe) : fixe;
+        if (cas === "expire") await f.refs[1].update({ enrolled: [], enrolledCount: 0 });
+        const montantCentimes = cas === "partiel" ? 3500 : cas === "excedent" ? 7500 : 7000;
+        const recu = { attesteReceptionPhysique: true, montantCentimes, reference: "CHEQUE-DEMO-" + cas };
+        const a = await recevoir(db, adminAuth, token, r.paiementId, recu, horloge);
+        assert.ok(a.ok);
+        assert.equal(a.decision, "a_verifier");
+        const motif = cas === "modifie" ? "places_absentes" : cas === "expire" ? "place_expiree" : "montant_incorrect";
+        assert.equal(a.motif, motif);
+        const p = db.collection("payments").doc(r.paiementId);
+        assert.equal((await p.get()).get("paidAmount"), montantCentimes / 100);
+        assert.equal((await p.get()).get("assistantPlacesConfirmeesLe"), undefined);
+        assert.equal((await p.get()).get("needsReview"), true);
+        assert.equal((await db.collection("encaissements").doc(a.encaissementId).get()).get("montant"), montantCentimes / 100);
+        if (cas === "modifie") await f.refs[1].update({ startTime: "10:00" });
+        assert.equal((await traiter(db, r.paiementId, horloge())).ok, false);
+        assert.equal((await p.get()).get("assistantRevueMotif"), motif);
+        assert.deepEqual(await recevoir(db, adminAuth, token, r.paiementId, recu, horloge), { ...a, rejoue: true });
+        assert.equal((await f.refs[0].get()).get("enrolled")[0].pending, true);
+        assert.equal((await f.refs[1].get()).get("enrolled")[0]?.pending, cas === "expire" ? undefined : true);
+      }
+    });
+
     await t.test("le pilote n'envoie pas de lien et ne réutilise pas une page CAWL existante", async () => {
       const { ouvrirLienPaiement, envoyerLienPaiement, COLLECTION_LIENS } = await import("../../src/lib/lien-paiement");
       const { checkoutReutilisable } = await import("../../src/lib/lien-paiement-regles");

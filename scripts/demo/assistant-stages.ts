@@ -40,13 +40,13 @@ export async function demarrerDemoStages(port = 0) {
   const { adminDb: db, adminAuth: auth } = await import("../../src/lib/firebase-admin");
   const { consignerDemandeStageFamille, retirerDemandeStageFamille, reserverStageAssistantAtomique } =
     await import("../../src/lib/assistant-inscription-stage");
-  const { verifierReglementStageAssistant } = await import("../../src/lib/assistant-reglement-stage");
+  const { verifierReglementStageAssistant, consignerChequePhysiqueStageAssistant } = await import("../../src/lib/assistant-reglement-stage");
   const { CGV_STAGES_COURT, CGV_STAGES_VERSION } = await import("../../src/lib/cgv-clauses");
 
   const id = "demo-" + randomUUID();
   const familyId = id + "-famille", childId = id + "-cavalier", group = id + "-stage", activityId = id + "-activite";
-  const assistantId = id + "-assistant";
-  const emailFamille = familyId + "@example.test", emailAssistant = assistantId + "@example.test";
+  const assistantId = id + "-assistant", bureauId = id + "-bureau";
+  const emailFamille = familyId + "@example.test", emailAssistant = assistantId + "@example.test", emailBureau = bureauId + "@example.test";
   const password = randomUUID();
   const jours = ["2031-02-03", "2031-02-04"].map((date, i) => ({
     id: id + "-jour-" + (i + 1), date, startTime: "10:00", endTime: "12:00",
@@ -56,6 +56,7 @@ export async function demarrerDemoStages(port = 0) {
   await Promise.all([
     auth.createUser({ uid: familyId, email: emailFamille, password, emailVerified: true }),
     auth.createUser({ uid: assistantId, email: emailAssistant, password, emailVerified: true }),
+    auth.createUser({ uid: bureauId, email: emailBureau, password, emailVerified: true }),
     db.collection("families").doc(familyId).create({ authUid: familyId, parentEmail: emailFamille, parentName: "Famille Démo",
       children: [{ id: childId, firstName: "Camille", lastName: "Démo", birthDate: "2023-02-03" }] }),
     db.collection("activities").doc(activityId).create({ ageMin: 8, ageMax: 10 }),
@@ -63,7 +64,10 @@ export async function demarrerDemoStages(port = 0) {
     ...creneaux.map((r, i) => r.create({ ...jours[i], activityId, stageGroupId: group, activityType: "stage", activityTitle: titre,
       priceTTC: 100, price2days: 70, enrolled: [], enrolledCount: 0, maxPlaces: 2 })),
   ]);
-  await auth.setCustomUserClaims(assistantId, { assistantDedie: true });
+  await Promise.all([
+    auth.setCustomUserClaims(assistantId, { assistantDedie: true }),
+    auth.setCustomUserClaims(bureauId, { admin: true }),
+  ]);
 
   async function connexionFictive(email: string): Promise<string> {
     const réponse = await fetch("http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo",
@@ -71,10 +75,11 @@ export async function demarrerDemoStages(port = 0) {
     assert.equal(réponse.status, 200);
     return (await réponse.json()).idToken;
   }
-  const [token, asst] = await Promise.all([connexionFictive(emailFamille), connexionFictive(emailAssistant)]);
+  const [token, asst, bureau] = await Promise.all([connexionFictive(emailFamille), connexionFictive(emailAssistant),
+    connexionFictive(emailBureau)]);
 
   let demandeId: string | null = null, paiementId: string | null = null;
-  let retiree = false;
+  let retiree = false, chequeConsigne = false;
   const messages: Record<string, string> = { famille: "", assistant: "", bureau: "" };
   const page = (role: string, contenu: string) => `<!doctype html><html lang="fr"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1"><title>Stages · démo locale</title>
@@ -101,10 +106,16 @@ export async function demarrerDemoStages(port = 0) {
       <button>Demander l’inscription</button></form>` : !retiree && !paiementId ? bouton("/famille/retirer", "Retirer la demande", true) : ""}`;
     if (role === "assistant") return `<h2>Vérifier la demande</h2><p>${demandeId && !retiree ? "Demande explicite du foyer, pour Camille et les deux jours du stage." : "Aucune demande en attente."}</p>
       ${demandeId && !retiree && !paiementId ? bouton("/assistant/reserver", "Réserver les deux jours") : ""}`;
-    return `<h2>Suivi au bureau</h2><p id="places">Places tenues par jour : ${compte}.</p>
-      <p>${paiementId ? "Une pro forma de 70 € existe. Aucun règlement n’a été enregistré." : "Pas encore de commande."}</p>
-      ${paiementId ? bouton("/bureau/controler", "Vérifier avant règlement") +
-       bouton("/bureau/decaler", "Simuler un horaire modifié", true) :
+    return `<h2>Suivi au bureau</h2><p id="places">Places prises par jour : ${compte}.</p>
+      <p>${paiementId ? chequeConsigne ? "Le chèque fictif a été enregistré sur la pro forma." :
+        "Une pro forma de 70 € existe. Aucun règlement n’a été enregistré." : "Pas encore de commande."}</p>
+      ${paiementId ? !chequeConsigne ? bouton("/bureau/controler", "Vérifier avant règlement") +
+       bouton("/bureau/decaler", "Simuler un horaire modifié", true) +
+       '<form method="post" action="/bureau/cheque"><h3>Réception du chèque fictif</h3>' +
+       '<label>Montant du chèque en € <input name="montant" inputmode="decimal" value="70" required></label>' +
+       '<label>Référence du chèque <input name="reference" value="CHEQUE-DEMO" maxlength="40" required></label>' +
+       '<label><input type="checkbox" name="attestation" value="oui" required> J’atteste avoir reçu le chèque (simulation)</label>' +
+       '<button>Enregistrer le chèque reçu</button></form>' : "" :
        bouton("/bureau/revoquer", "Simuler le retrait du droit assistant", true)}`;
   };
   const raisons: Record<string, string> = {
@@ -152,6 +163,19 @@ export async function demarrerDemoStages(port = 0) {
         } else if (role === "bureau" && act === "decaler" && paiementId) {
           await creneaux[1].update({ startTime: "10:30" });
           messages.bureau = "Horaire du deuxième jour décalé à 10:30 dans la démo. Revérifie avant règlement.";
+        } else if (role === "bureau" && act === "cheque" && paiementId) {
+          const texte = f.get("montant") ?? "";
+          const [entier, decimal = ""] = texte.trim().replace(",", ".").split(".");
+          const montantCentimes = /^\d{1,7}([.,]\d{1,2})?$/.test(texte.trim())
+            ? Number(entier) * 100 + Number(decimal.padEnd(2, "0")) : NaN;
+          const r = await consignerChequePhysiqueStageAssistant(db, auth, bureau, paiementId, {
+            attesteReceptionPhysique: f.get("attestation") === "oui", montantCentimes, reference: f.get("reference"),
+          }, fixe);
+          if (r.ok) chequeConsigne = true;
+          messages.bureau = r.ok ? r.decision === "confirme" ?
+            "Un seul chèque enregistré. Les deux jours sont confirmés." :
+            "Chèque enregistré. Dossier à vérifier : aucun jour n’a été confirmé." :
+            "Chèque non enregistré. Vérifie la saisie ou le dossier.";
         } else if (role === "bureau" && act === "controler" && paiementId) {
           const r = await verifierReglementStageAssistant(db, paiementId, familyId, 7000, fixe());
           messages.bureau = r.ok ? "Les deux places et les 70 € concordent. Aucun règlement effectué." :

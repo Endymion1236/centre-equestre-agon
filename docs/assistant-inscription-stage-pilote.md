@@ -31,7 +31,7 @@ Les commandes de ce pilote ne peuvent pas lancer un règlement CAWL, ni ouvrir o
 
 ## Atelier de démonstration isolé
 
-La démo inclut trois écrans fictifs : **Famille** (confirmer les deux jours et les conditions, ou retirer la demande), **Assistant** (prendre uniquement les places autorisées) et **Bureau** (voir la pro forma et vérifier sans encaisser). Le bureau peut simuler un changement d'horaire après la réservation ou la révocation de l'assistant. La démo n'envoie rien et n'apparaît ni dans Next.js ni sur le site.
+La démo inclut trois écrans fictifs : **Famille** (confirmer les deux jours et les conditions, ou retirer la demande), **Assistant** (prendre uniquement les places autorisées) et **Bureau** (vérifier le dossier et simuler la réception physique d'un chèque sans envoyer à la banque). Le bureau peut simuler un changement d'horaire après la réservation ou la révocation de l'assistant. La démo n'envoie rien et n'apparaît ni dans Next.js ni sur le site.
 
 Avec la CLI Firebase et ses émulateurs installés :
 
@@ -43,3 +43,11 @@ env -i PATH="$PATH" HOME="$HOME" NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assis
 ```
 
 Ouvrir ensuite **http://127.0.0.1:18187** sur le même ordinateur. Pour tester ces écrans sans lancer le site, remplacer la dernière commande par `node --import tsx --test tests/integration/assistant-stages-demo.test.ts`. Un Chromium Playwright est requis, ou indiquer un exécutable local avec `ASSISTANT_DEMO_CHROMIUM`. Les contrôles interdisent tout démarrage avec un projet autre que `demo-club-assistant`, des émulateurs ailleurs qu'en loopback ou des clés Firebase réelles.
+
+## Réception d'un chèque au bureau (simulation)
+
+Ce parcours ne passe pas par la déclaration de paiement habituelle de la famille : elle peut créer une deuxième commande et déclencher un message. L'annonce d'un chèque ne marque rien payé. Dans l'atelier isolé, seul le compte gestionnaire fictif, vérifié côté serveur, peut attester la réception physique. La référence du reçu est stable par pro forma ; une répétition identique renvoie l'issue enregistrée. Un clic concurrent ou une interruption ne peut ni doubler la ligne du journal ni confirmer un seul jour. Le montant réellement réceptionné et l'écriture signée, la trace et les deux confirmations (le cas échéant) sont inscrits dans la même transaction.
+
+Si le montant diffère ou si une date est expirée, modifiée ou plus disponible, on conserve le reçu réel à examiner, sans reprendre automatiquement une place et sans e-mail. Ceci ne signifie pas que le chèque a été remis ou crédité par la banque. Les chemins ordinaires côté client ne peuvent pas écrire une déclaration ou une ligne d'encaissement pour une commande assistant.
+
+Avant d'ouvrir la production, il reste à relier le serveur au vrai écran Paiements → Déclarations, définir la reprise des cas à vérifier et tester les écritures concurrentes avec les autres chemins du journal et les clôtures. Examiner aussi les routes de modification qui utilisent l'Admin SDK (acompte, annulation et recalage notamment) pour empêcher un traitement ordinaire d'une commande assistant. Aucun de ces parcours n'est accessible depuis le site dans ce brouillon.

@@ -115,11 +115,15 @@ service cloud.firestore {
       allow read, create, update, delete: if isStaff();
     }
 
+    function estCommandeAssistant(valeur) {
+      return valeur is string && valeur.matches('asst_[a-f0-9]{64}');
+    }
+
     // ── Paiements / Encaissements ─────────────────────────────────────────
     match /payments/{docId} {
       // Les références de réservation assistant sont réservées au serveur.
       function paiementAssistant() {
-        return docId.matches('asst_[a-f0-9]{64}');
+        return estCommandeAssistant(docId);
       }
       allow read: if isStaff() || (isAuth() && resource.data.familyId == request.auth.uid);
       // Cavalier peut créer UNIQUEMENT un paiement pending à son nom, non payé
@@ -163,7 +167,10 @@ service cloud.firestore {
       // passent par addDoc côté client/serveur → soumises aux mêmes règles.
       // adminDb (Firebase Admin SDK) bypasse ces règles — utilisé uniquement par
       // les routes API server-side de confiance (ex: webhooks).
-      allow create: if isStaff();
+      allow create: if isStaff()
+        && !docId.matches('asst_cheque_[a-f0-9]{64}')
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''))
+        && request.resource.data.get('source', '') != 'assistant-cheque';
       // Update : interdit sauf modification de métadonnées de rapprochement
       // bancaire NON COMPTABLES :
       //  - 'remiseId' : rattache l'encaissement à un bordereau de remise
@@ -557,6 +564,7 @@ service cloud.firestore {
       // son choix, et fixer lui-même `status` (audit complémentaire).
       // On impose la famille, le statut initial, et une liste fermée de champs.
       allow create: if isAuth()
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''))
         && request.resource.data.familyId == request.auth.uid
         && request.resource.data.status == "pending_confirmation"
         && request.resource.data.montant is number
@@ -567,7 +575,10 @@ service cloud.firestore {
              'pendingEnrollments', 'reservationIds', 'forfaitPayloads',
              'chequeRef', 'dateEncaissement', 'createdAt'
            ]);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        && !estCommandeAssistant(resource.data.get('paymentId', ''))
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''));
+      allow delete: if isAdmin() && !estCommandeAssistant(resource.data.get('paymentId', ''));
     }
 
     // ── Pédagogie (progressions, niveaux) ────────────────────────────────
