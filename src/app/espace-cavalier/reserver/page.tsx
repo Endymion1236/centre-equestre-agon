@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { derouleEstRempli } from "@/lib/stage-deroule";
 import { totauxPanier } from "@/lib/panier-reservation";
 import ModalePanier from "./ModalePanier";
+import DemandeStageAssistant from "./DemandeStageAssistant";
 import ModaleChoixCavalier from "./ModaleChoixCavalier";
 import { collection, getDocs, getDoc, addDoc, doc, query, where, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -27,6 +28,11 @@ import { useToast } from "@/components/ui/Toast";
 import type { CartItem, Creneau } from "./types";
 import { ajouterCoursAuPanier, ajouterStageAuPanier, fmtDate, isStage, type ContexteAjout, type RappelsAjout } from "./panier-ajout";
 import { payerPanier } from "./panier-paiement";
+
+const atelierFamille =
+  process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_ASSISTANT_BUREAU_DEMO === "1" &&
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant";
 
 const typeLabels: Record<string, { label: string; color: string }> = {
   stage: { label: "Stage", color: "#27ae60" }, stage_journee: { label: "Stage", color: "#16a085" },
@@ -1292,7 +1298,18 @@ export default function ReserverPage() {
                                 );
                               })}
                             </div>
-                            {(!isJourMode || selectedDays.length > 0) && (
+                            {(!isJourMode || selectedDays.length > 0) && (atelierFamille && typeof window !== "undefined" &&
+                              window.location.origin === "http://127.0.0.1:18185" ? (() => {
+                                const groupe = first.stageGroupId;
+                                const enfant = ownChildren.find(c => c.id === selectedChildren[0]);
+                                const ids = creneauxToBook.map(c => c.id);
+                                if (reservationsFermees || first.activityType !== "stage" || !groupe || !enfant || selectedChildren.length !== 1 ||
+                                    cart.some(i => i.isStage) || !ids.length || creneauxToBook.some(c => c.stageGroupId !== groupe)) {
+                                  return <p className="text-sm">Démo : choisissez un seul cavalier et des jours du même stage, sans stage dans le panier.</p>;
+                                }
+                                return <DemandeStageAssistant key={JSON.stringify([user?.uid, groupe, enfant.id, ids])}
+                                  childId={enfant.id} enfant={enfant.firstName} stageGroupId={groupe} creneauIds={ids} />;
+                              })() :
                               <button onClick={(e) => {
                                 e.stopPropagation();
                                 if (isJourMode) {

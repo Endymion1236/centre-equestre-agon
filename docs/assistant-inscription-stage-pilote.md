@@ -23,7 +23,7 @@ Le premier parcours ne peut partir que d'un compte famille dont Firebase a véri
 
 ## Nécessaire avant activation
 
-- Raccorder une interface de confirmation et de retrait à cette qualification, puis relier le bureau et la prise de place via un droit en écriture désactivé par défaut et révocable. Un mail, une demande de prix ou une adresse d'expéditeur n'est pas une autorisation d'inscription. Informer le bureau quand il faut arbitrer, sans donner de données familiales au compte assistant hors de la demande autorisée. Décider du chemin pour les activités avec niveau ou texte libre, du paiement à l'approche du stage et du trajet de paiement utilisable par le bureau.
+- Relier la demande familiale testée et le bureau à la prise de place via un droit en écriture désactivé par défaut et révocable. Afficher l’état et le retrait après rechargement, et arbitrer le chevauchement avec le panier ordinaire. Un mail, une demande de prix ou une adresse d'expéditeur n'est pas une autorisation d'inscription. Informer le bureau quand il faut arbitrer, sans donner de données familiales au compte assistant hors de la demande autorisée. Décider du chemin pour les activités avec niveau ou texte libre, du paiement à l'approche du stage et du trajet de paiement utilisable par le bureau.
 - Vérifier le traitement d'une pro forma dédiée par la gestion et l'encaissement. La purge relit le créneau dans une transaction et contrôle la commande liée. Avant d'ouvrir les écritures, raccorder les contrôles côté serveur à tous les chemins de règlement admissibles, garantir une session de paiement idempotente et bornée par la retenue (y compris les paiements en vol), propager un échec de confirmation avant tout e-mail et définir la prise en charge manuelle des exceptions. Ne pas traiter la vérification ponctuelle comme une garantie qu’une session de paiement externe a expiré. Examiner les autres outils historiques qui remplacent la liste complète.
 - Vérifier le parcours complet sur une démo et obtenir un accord distinct pour ouvrir les écritures. Ne jamais tester avec une demande, un paiement ou un cavalier réel.
 
@@ -63,10 +63,14 @@ env -i PATH="$PATH" HOME="$HOME" NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-club-assis
   "node --import tsx --test tests/integration/assistant-cheques-paiements.test.ts"
 ```
 
-Le test lance Next sur `127.0.0.1:18185`, connecte un compte bureau fictif, saisit les réceptions, puis vérifie le journal et les places. Il faut un navigateur Chromium Playwright (ou passer `ASSISTANT_DEMO_CHROMIUM` avec un exécutable local). Pas de mise en production ni de tiers destinataire.
+Le test lance Next sur `127.0.0.1:18185`, connecte une famille fictive dans l’écran de réservation puis un compte bureau fictif dans Paiements → Déclarations, et vérifie le journal et les places. L’appel à la prise de place est encore lancé par le test, pas par l’interface assistant du site. Il faut un navigateur Chromium Playwright (ou passer `ASSISTANT_DEMO_CHROMIUM` avec un exécutable local). Pas de mise en production ni de tiers destinataire.
 
 ### Montant du devis et heure limite
 
 Le noyau calcule maintenant le devis côté serveur avant que le foyer n'accepte les dates et le montant. Il recalcule ce même tarif à l'acceptation et à la réservation. Un stage partiel ouvert à la journée utilise le prix journalier multiplié par les jours choisis, sans plancher ni remise ; une semaine complète utilise son tarif configuré. Si la configuration est incohérente, si l'inscription est fermée ou s'il existe un antécédent familial qui pourrait ouvrir une remise sur la semaine, aucun montant automatique n'est proposé : le bureau vérifie.
 
-Ce pilote attend le **chèque du montant total**, pas un acompte de 30 €. La retenue expire au plus tard au début de la première séance sélectionnée, dans le fuseau Europe/Paris, même si les sept jours ne sont pas écoulés. Le bureau voit l'échéance exacte. Un chèque réellement reçu à partir de cette échéance reste au journal avec un dossier à vérifier, sans inscription rétroactive. L'interface famille reste à raccorder.
+Ce pilote attend le **chèque du montant total**, pas un acompte de 30 €. La retenue expire au plus tard au début de la première séance sélectionnée, dans le fuseau Europe/Paris, même si les sept jours ne sont pas écoulés. Le bureau voit l'échéance exacte. Un chèque réellement reçu à partir de cette échéance reste au journal avec un dossier à vérifier, sans inscription rétroactive.
+
+### Raccord local à l’espace famille
+
+Dans la liste des stages de l’espace famille, le pilote local propose un devis serveur pour les jours sélectionnés et un seul cavalier du foyer. Il présente le prix total, les heures et les conditions d’annulation avant toute demande. Le bouton de confirmation ne crée ni place ni commande et n’envoie pas de message. Le retrait est possible du même écran tant que l’assistant n’a pas traité la demande ; il rend la demande inutilisable. Une demande identique réessayée avant traitement ne crée pas de doublon. Aucun bouton ni endpoint fonctionnel pour ce flux sur le site en ligne.

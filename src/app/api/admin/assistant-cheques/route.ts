@@ -3,20 +3,10 @@ import { consignerChequePhysiqueStageAssistant, verifierGestionnaireChequeStageA
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const hoteAtelier = "127.0.0.1:18185";
+import { atelierAutorise, HOTE_ATELIER_ASSISTANT } from "@/lib/assistant-atelier-serveur";
 const idCommande = /^asst_[a-f0-9]{64}$/;
 const reply = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
-
-function atelierAutorise(req: NextRequest) {
-  return process.env.NODE_ENV === "development" &&
-    process.env.ASSISTANT_BUREAU_DEMO === "1" &&
-    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant" &&
-    process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:18080" &&
-    process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:19099" &&
-    !["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"].some(nom => process.env[nom]) &&
-    req.headers.get("host") === hoteAtelier;
-}
 
 async function contexte(req: NextRequest) {
   if (!atelierAutorise(req)) return reply({ error: "introuvable" }, 404);
@@ -54,7 +44,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   if (!atelierAutorise(req)) return reply({ error: "introuvable" }, 404);
-  if (req.headers.get("origin") !== "http://" + hoteAtelier) return reply({ error: "origine_non_autorisee" }, 403);
+  if (req.headers.get("origin") !== "http://" + HOTE_ATELIER_ASSISTANT) return reply({ error: "origine_non_autorisee" }, 403);
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return reply({ error: "format_invalide" }, 415);
   const ctx = await contexte(req);
   if (ctx instanceof NextResponse) return ctx;

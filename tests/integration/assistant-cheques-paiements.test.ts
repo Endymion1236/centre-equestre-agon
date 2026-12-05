@@ -8,11 +8,12 @@ import { chromium, type Browser } from "playwright";
 const project = "demo-club-assistant";
 const origine = "http://127.0.0.1:18185";
 const urlBureau = origine + "/admin/paiements?tab=declarations";
+const urlFamille = origine + "/api/famille/assistant-demande-stage";
 const urlApi = origine + "/api/admin/assistant-cheques";
 const origineAuth = "http://127.0.0.1:19099";
 const origineDb = "http://127.0.0.1:18080";
 
-test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs seulement", { timeout: 240_000 }, async () => {
+test("Espace famille → réservation de test → Paiements et Déclarations, sur émulateurs seulement", { timeout: 240_000 }, async () => {
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, project);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
@@ -26,6 +27,8 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
   const { NextRequest } = await import("next/server");
   assert.notEqual(process.env.ASSISTANT_BUREAU_DEMO, "1");
   assert.equal((await GET(new NextRequest(urlApi))).status, 404);
+  const { POST: demandeHorsAtelier } = await import("../../src/app/api/famille/assistant-demande-stage/route");
+  assert.equal((await demandeHorsAtelier(new NextRequest(urlFamille, { method: "POST" }))).status, 404);
 
   const id = "bureau-" + randomUUID();
   const password = randomUUID();
@@ -45,34 +48,40 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
     assert.equal(rep.status, 200);
     return (await rep.json()).idToken;
   }
-  async function commande(nom: string) {
+  async function dossier(nom: string) {
     const uid = id + "-" + nom, email = uid + "@example.test", childId = uid + "-enfant";
     const stage = uid + "-stage", activityId = uid + "-activite";
     const titre = "Stage fictif " + nom;
-    const jours = ["2031-02-03", "2031-02-04"].map((date, i) => ({
-      id: uid + "-" + i, date, startTime: "10:00", endTime: "12:00",
+    const lundi = new Date();
+    lundi.setUTCHours(12, 0, 0, 0);
+    lundi.setUTCDate(lundi.getUTCDate() + 7 + (8 - lundi.getUTCDay()) % 7);
+    const jours = [0, 1].map(i => ({
+      id: uid + "-" + i, date: new Date(+lundi + i * 86400000).toISOString().slice(0, 10), startTime: "10:00", endTime: "12:00",
     }));
     const slots = jours.map(j => db.collection("creneaux").doc(j.id));
     await Promise.all([
       auth.createUser({ uid, email, password, emailVerified: true }),
       db.collection("families").doc(uid).create({ authUid: uid, parentEmail: email, parentName: "Famille fictive " + nom,
-        children: [{ id: childId, firstName: "Camille", lastName: "Démo", birthDate: "2023-02-03" }] }),
-      db.collection("activities").doc(activityId).create({ ageMin: 8, ageMax: 10 }),
+        parentFirstName: "Parent", parentLastName: "Démo", parentPhone: "0600000000",
+        children: [{ id: childId, firstName: "Camille", lastName: "Démo", birthDate: "2016-01-01" }] }),
+      db.collection("activities").doc(activityId).create({ type: "stage" }),
       ...slots.map((r, i) => r.create({ ...jours[i], activityId, stageGroupId: stage,
         activityType: "stage", activityTitle: titre, priceTTC: 100, price2days: 70, enrolled: [], enrolledCount: 0, maxPlaces: 2 })),
     ]);
     const token = await jeton(email);
-    const d = await consignerDemandeStageFamille(db, auth, token, { action: "demander-inscription", childId, stageGroupId: stage,
-      titre, jours, prixTtcCentimes: 7000, moyen: "cheque", cgvAcceptees: true, cgvVersion: CGV_STAGES_VERSION });
-    assert.ok(d.ok);
-    const r = await reserverStageAssistantAtomique(db, assistant, d.demandeId);
-    assert.ok(r.ok);
-    return { token, paiementId: r.paiementId, slots };
+    return { uid, email, token, slots, childId, stage, titre, jours };
   }
 
-  const [conforme, deplace] = await Promise.all([commande("conforme"), commande("deplace")]);
+  const [familleConforme, familleDeplacee, familleRetrait] = await Promise.all([dossier("conforme"), dossier("deplace"), dossier("retrait")]);
+  const { childId, stage, titre, jours } = familleDeplacee;
+  const d = await consignerDemandeStageFamille(db, auth, familleDeplacee.token, { action: "demander-inscription", childId, stageGroupId: stage,
+    titre, jours, prixTtcCentimes: 7000, moyen: "cheque", cgvAcceptees: true, cgvVersion: CGV_STAGES_VERSION });
+  assert.ok(d.ok);
+  const r = await reserverStageAssistantAtomique(db, assistant, d.demandeId);
+  assert.ok(r.ok);
+  const deplace = { ...familleDeplacee, paiementId: r.paiementId };
   await deplace.slots[1].update({ startTime: "10:30" });
-  const enfantToken = conforme.token;
+  const enfantToken = familleConforme.token;
   const bureauToken = await jeton(emailBureau);
 
   const moteur = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "18185"], {
@@ -93,6 +102,58 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
     }
     assert.ok(pret, "Démarrage Next local");
     assert.equal((await fetch(urlApi, { headers: { authorization: `Bearer ${enfantToken}` } })).status, 403);
+    navigateur = await chromium.launch({ executablePath: process.env.ASSISTANT_DEMO_CHROMIUM || undefined, args: ["--no-sandbox"] });
+    const famille = await navigateur.newPage({ viewport: { width: 430, height: 900 } });
+    await famille.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
+      ? route.continue() : route.abort());
+    await famille.goto(origine + "/espace-cavalier/reserver?filter=stage&date=" + familleConforme.jours[0].date, { timeout: 100_000 });
+    await famille.getByRole("button", { name: "Continuer avec un email" }).click({ timeout: 50_000 });
+    await famille.getByPlaceholder("Adresse email").fill(familleConforme.email);
+    await famille.getByPlaceholder("Mot de passe").fill(password);
+    await famille.getByRole("button", { name: "Se connecter", exact: true }).click();
+    await famille.getByText(familleConforme.titre, { exact: true }).first().click({ timeout: 60_000 });
+    await famille.getByRole("button", { name: "Camille", exact: true }).click();
+    const panneau = famille.getByRole("region", { name: "Demande de stage par chèque" });
+    await panneau.getByRole("button", { name: "Vérifier le tarif et les horaires" }).click();
+    const demander = panneau.getByRole("button", { name: "Demander l’inscription" });
+    await demander.waitFor({ timeout: 20_000 });
+    assert.ok(await demander.isDisabled());
+    assert.match(await panneau.innerText(), /70,00[\s\u00a0]*€/);
+    assert.equal(await panneau.getByRole("listitem").count(), 2);
+    assert.ok((await db.collection("assistant-demandes-stage").where("familyId", "==", familleConforme.uid).get()).empty);
+    await panneau.getByRole("checkbox").check();
+    await demander.click();
+    await panneau.getByText(/Demande enregistrée/).waitFor();
+    const demandes = await db.collection("assistant-demandes-stage").where("familyId", "==", familleConforme.uid).get();
+    assert.equal(demandes.size, 1);
+    assert.equal(demandes.docs[0].get("moyen"), "cheque");
+    for (const slot of familleConforme.slots) assert.deepEqual((await slot.get()).get("enrolled"), []);
+    assert.ok((await db.collection("payments").where("familyId", "==", familleConforme.uid).get()).empty);
+
+    const envoyer = (token: string, input: object, origin = origine) => fetch(urlFamille, {
+      method: "POST", headers: { authorization: `Bearer ${token}`, origin, "content-type": "application/json" }, body: JSON.stringify(input),
+    });
+    const choix = { childId: familleRetrait.childId, stageGroupId: familleRetrait.stage, creneauIds: familleRetrait.jours.map(j => j.id) };
+    assert.equal((await envoyer(familleRetrait.token, { action: "devis", ...choix }, "https://externe.example.test")).status, 403);
+    assert.equal((await envoyer(enfantToken, { action: "devis", ...choix })).status, 403);
+    assert.equal((await envoyer(bureauToken, { action: "devis", ...choix })).status, 403);
+    const devisRep = await envoyer(familleRetrait.token, { action: "devis", ...choix });
+    assert.equal(devisRep.status, 200);
+    const devis = await devisRep.json();
+    const saisie = { ...devis, ...choix, action: "demander-inscription", cgvVersion: CGV_STAGES_VERSION };
+    assert.equal((await envoyer(familleRetrait.token, saisie)).status, 409);
+    assert.equal((await envoyer(familleRetrait.token, { ...saisie, cgvAcceptees: true, prixTtcCentimes: 1 })).status, 409);
+    const acceptee = await envoyer(familleRetrait.token, { ...saisie, cgvAcceptees: true });
+    assert.equal(acceptee.status, 200);
+    const retrait = { action: "retirer-demande", demandeId: (await acceptee.json()).demandeId };
+    assert.equal((await envoyer(enfantToken, retrait)).status, 409);
+    assert.equal((await envoyer(familleRetrait.token, retrait)).status, 200);
+    assert.ok(!(await reserverStageAssistantAtomique(db, assistant, retrait.demandeId)).ok);
+
+    const reservee = await reserverStageAssistantAtomique(db, assistant, demandes.docs[0].id);
+    assert.ok(reservee.ok);
+    const conforme = { ...familleConforme, paiementId: reservee.paiementId };
+    await famille.close();
     const avant = await fetch(urlApi, { headers: { authorization: `Bearer ${bureauToken}` } });
     assert.equal(avant.status, 200);
     const commandes = (await avant.json()).commandes.filter((c: any) => [conforme.paiementId, deplace.paiementId].includes(c.id));
@@ -105,7 +166,6 @@ test("Paiements → Déclarations, compte de bureau et chèques sur émulateurs 
       headers: { authorization: `Bearer ${bureauToken}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await post({ paiementId: conforme.paiementId }, "https://externe.example.test")).status, 403);
 
-    navigateur = await chromium.launch({ executablePath: process.env.ASSISTANT_DEMO_CHROMIUM || undefined, args: ["--no-sandbox"] });
     const page = await navigateur.newPage({ viewport: { width: 1200, height: 900 } });
     await page.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
       ? route.continue() : route.abort());

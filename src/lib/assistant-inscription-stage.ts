@@ -120,7 +120,7 @@ export async function proposerDevisStageFamille(
 }
 
 /**
- * Prototype serveur sans route. Seule une confirmation explicite dans une
+ * Prototype serveur. Seule une confirmation explicite dans une
  * session familiale vérifiée peut produire la demande. Les passages par mail,
  * les enfants rattachés à d'autres foyers et le paiement en ligne restent hors pilote.
  * Cette opération ne prend aucune place et n'envoie rien.
