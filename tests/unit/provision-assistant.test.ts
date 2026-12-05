@@ -28,8 +28,11 @@ test("nouvelle identité initialement inactive, sans droit ni secret retourné",
       return compte;
     },
   };
-  assert.deepEqual(await provisionnerNouvelleIdentiteAssistant(auth, " ASsistant@example.test "), { uid: compte.uid });
-  assert.deepEqual(etapes, ["creation", "marquage", "disponible"]);
+  assert.deepEqual(await provisionnerNouvelleIdentiteAssistant(auth, " ASsistant@example.test ", async uid => {
+    assert.equal(uid, compte.uid);
+    etapes.push("journal");
+  }), { uid: compte.uid });
+  assert.deepEqual(etapes, ["creation", "marquage", "journal", "disponible"]);
 });
 
 test("une adresse invalide est refusée et un marquage échoué ne rend pas le compte accessible", async () => {

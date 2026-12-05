@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { estEmailAdmin } from "@/lib/admin-emails";
 import { cibleAssistantValide, emailVerifie } from "@/lib/acces-assistant";
 import { droitsAssistant, journalAssistant, verifierSessionAssistant } from "@/lib/acces-assistant-serveur";
+import { adresseAssistantNormalisee, provisionnerNouvelleIdentiteAssistant } from "@/lib/provision-assistant";
 import { adminAuth, adminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
@@ -52,6 +53,27 @@ export async function POST(req: NextRequest) {
   const { action, adresse, uid, inscritsLecture } = body as Record<string, unknown>;
 
   try {
+    if (action === "preparer" && typeof adresse === "string") {
+      const email = adresseAssistantNormalisee(adresse);
+      if (!email) return NextResponse.json({ error: "Utilisez une adresse dédiée valide." }, { headers: prive, status: 400 });
+      await provisionnerNouvelleIdentiteAssistant(adminAuth, email, uid => journalAssistant().doc().set({
+        action: "creation-identite", acteur: admin.uid, cible: uid, date: FieldValue.serverTimestamp(),
+      }));
+      return NextResponse.json({ adresse: email }, { headers: prive, status: 201 });
+    }
+
+    if (action === "verifier-identite" && typeof adresse === "string") {
+      const email = adresseAssistantNormalisee(adresse);
+      if (!email) return NextResponse.json({ error: "Utilisez une adresse dédiée valide." }, { headers: prive, status: 400 });
+      const cible = await adminAuth.getUserByEmail(email);
+      const claims = cible.customClaims;
+      if (cible.uid === admin.uid || cible.disabled || claims?.assistantDedie !== true ||
+        claims.admin === true || claims.moniteur === true || claims.service === true) {
+        return NextResponse.json({ error: "Aucun compte assistant dédié et actif à cette adresse." }, { headers: prive, status: 409 });
+      }
+      return NextResponse.json({ adresse: email, verifie: cible.emailVerified }, { headers: prive });
+    }
+
     if (action === "activer" && typeof adresse === "string" && /^[^\s@]+@[^\s@]+$/.test(adresse.trim()) && adresse.length <= 254
       && (inscritsLecture === undefined || typeof inscritsLecture === "boolean")) {
       // Ne crée ni compte ni invitation ; aucun droit par simple déclaration d'une adresse.
@@ -90,6 +112,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ error: "Action ou paramètres invalides." }, { headers: prive, status: 400 });
   } catch (e: unknown) {
+    if ((e as { code?: string } | null)?.code === "auth/email-already-exists") {
+      return NextResponse.json({ error: "Cette adresse est déjà utilisée. Aucun compte existant n’a été modifié." }, { headers: prive, status: 409 });
+    }
     if ((e as { code?: string } | null)?.code === "auth/user-not-found") {
       return NextResponse.json({ error: "Compte vérifié introuvable." }, { headers: prive, status: 404 });
     }

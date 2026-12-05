@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { sendPasswordResetEmail } from "firebase/auth";
+import { authDuCompteAssistant } from "@/lib/auth-assistant-client";
 import { Card } from "@/components/ui";
 import { authFetch } from "@/lib/auth-fetch";
 
@@ -21,6 +23,7 @@ export default function SectionAccesAssistant() {
   const [adresse, setAdresse] = useState("");
   const [inscritsLecture, setInscritsLecture] = useState(false);
   const [enCours, setEnCours] = useState(false);
+  const [info, setInfo] = useState("");
   const [erreur, setErreur] = useState("");
   const [confirmer, setConfirmer] = useState<string | null>(null);
 
@@ -46,6 +49,7 @@ export default function SectionAccesAssistant() {
     if (enCours || etat.type !== "verifie") return;
     setEnCours(true);
     setErreur("");
+    setInfo("");
     try {
       const res = await authFetch(endpoint, {
         method: "POST",
@@ -55,6 +59,15 @@ export default function SectionAccesAssistant() {
       if (!res.ok) {
         const d = await res.json().catch(() => null);
         setErreur(typeof d?.error === "string" ? d.error : "La modification n’a pas été confirmée.");
+      } else if (corps.action === "preparer") {
+        setInfo("Compte dédié créé sans aucun droit. Envoyez maintenant le lien pour définir son mot de passe.");
+      } else if (corps.action === "verifier-identite") {
+        const d = await res.json();
+        if (typeof d.adresse !== "string" || d.adresse !== adresse.trim().toLowerCase()) throw new Error("Compte inattendu.");
+        const auth = authDuCompteAssistant();
+        auth.languageCode = "fr";
+        await sendPasswordResetEmail(auth, d.adresse);
+        setInfo("Lien envoyé. Définissez le mot de passe, puis connectez-vous dans l’Espace assistant. Si une vérification d’adresse est demandée, confirmez-la avant d’autoriser le planning ici.");
       } else {
         setConfirmer(null);
         setAdresse("");
@@ -77,11 +90,12 @@ export default function SectionAccesAssistant() {
     <Card padding="md">
       <section aria-labelledby="titre-acces-assistant" className="space-y-4 font-body text-sm text-blue-800">
         <h2 id="titre-acces-assistant" className="text-base font-semibold">Accès assistant</h2>
-        <p>Cette page accorde ou retire des droits à un compte assistant dédié déjà créé et vérifié. Elle ne crée aucun compte et n’envoie pas d’invitation.</p>
+        <p>Créez un compte séparé, puis envoyez le lien pour définir son mot de passe. Une fois son adresse confirmée dans l’Espace assistant, revenez ici pour accorder les droits.</p>
         <button type="button" className={bouton} disabled={enCours || etat.type === "chargement"} onClick={() => void actualiser()}>Actualiser les accès</button>
         {etat.type === "chargement" && <p role="status">Vérification des accès…</p>}
         {etat.type === "indisponible" && <p role="alert">{etat.message} Aucun état ne peut être confirmé.</p>}
         {erreur && <p role="alert">{erreur}</p>}
+        {info && <p role="status">{info}</p>}
         {etat.type === "verifie" && <>
           {etat.acces.length === 0 ? <p>Aucun droit assistant actif.</p> : (
             <ul className="space-y-2" aria-label="Droits assistant accordés">
@@ -107,6 +121,13 @@ export default function SectionAccesAssistant() {
                 className="max-w-sm rounded-lg border border-blue-500/20 px-3 py-2"
                 value={adresse} onChange={event => setAdresse(event.target.value)} />
             </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={bouton} disabled={enCours || !adresse.trim()}
+                onClick={() => void envoyer({ action: "preparer", adresse: adresse.trim() })}>Créer le compte dédié</button>
+              <button type="button" className={bouton} disabled={enCours || !adresse.trim()}
+                onClick={() => void envoyer({ action: "verifier-identite", adresse: adresse.trim() })}>Envoyer le lien de mot de passe</button>
+              <a className={bouton} href="/espace-assistant" target="_blank" rel="noopener noreferrer">Ouvrir l’Espace assistant</a>
+            </div>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={inscritsLecture} disabled={enCours}
                 onChange={event => setInscritsLecture(event.target.checked)} />

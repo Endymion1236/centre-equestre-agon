@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { onIdTokenChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
+import { onIdTokenChanged, sendEmailVerification, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
 import { authDuCompteAssistant } from "@/lib/auth-assistant-client";
 import { cibleAssistantValide, periodePlanningValide } from "@/lib/acces-assistant";
 
@@ -13,21 +13,24 @@ type Creneau = {
   titre: string | null;
   inscrits?: { nom: string }[];
 };
-type Session = "initialisation" | "connecte" | "deconnecte";
+type Session = "initialisation" | "connecte" | "deconnecte" | "verification";
 
-async function compteDedieVerifie(user: User) {
+async function etatCompteDedie(user: User): Promise<Session> {
   const { claims } = await user.getIdTokenResult();
-  return cibleAssistantValide("", {
-    uid: user.uid, email: user.email ?? undefined, email_verified: user.emailVerified && claims.email_verified === true,
+  const dedie = cibleAssistantValide("", {
+    uid: user.uid, email: user.email ?? undefined, email_verified: true,
     assistantDedie: claims.assistantDedie === true, admin: claims.admin === true,
     moniteur: claims.moniteur === true, service: claims.service === true,
   });
+  if (!dedie) return "deconnecte";
+  return user.emailVerified && claims.email_verified === true ? "connecte" : "verification";
 }
 
 export default function EspaceAssistant() {
   const [session, setSession] = useState<Session>("initialisation");
   const [adresse, setAdresse] = useState("");
   const [secret, setSecret] = useState("");
+  const [info, setInfo] = useState("");
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(false);
   const [du, setDu] = useState("");
@@ -43,17 +46,15 @@ export default function EspaceAssistant() {
     const arreter = onIdTokenChanged(auth, async user => {
       // Le bouton de connexion vérifie lui-même les droits (jeton fraîchement émis).
       if (connexion.current && user) return;
-      let valide = false;
-      try { valide = !!user && await compteDedieVerifie(user); } catch { /* fermé par défaut */ }
+      let etat: Session = "deconnecte";
+      try { if (user) etat = await etatCompteDedie(user); } catch { /* fermé par défaut */ }
       if (!active || auth.currentUser !== user) return;
-      if (!valide) {
+      if (etat !== "connecte") {
         requete.current?.abort();
         setCreneaux(null);
-        setSession("deconnecte");
-        if (user) void signOut(auth).catch(() => undefined);
-      } else {
-        setSession("connecte");
+        if (user && etat === "deconnecte") void signOut(auth).catch(() => undefined);
       }
+      setSession(etat);
     });
     return () => { active = false; arreter(); requete.current?.abort(); };
   }, []);
@@ -67,8 +68,9 @@ export default function EspaceAssistant() {
     setErreur("");
     try {
       const { user } = await signInWithEmailAndPassword(auth, adresse.trim(), secret);
-      if (!(await compteDedieVerifie(user))) throw new Error("Compte non dédié ou non vérifié");
-      setSession("connecte");
+      const etat = await etatCompteDedie(user);
+      if (etat === "deconnecte") throw new Error("Compte non dédié");
+      setSession(etat);
     } catch {
       await signOut(auth).catch(() => undefined);
       setSession("deconnecte");
@@ -80,10 +82,41 @@ export default function EspaceAssistant() {
     }
   }
 
+  async function verifierAdresse(renvoyer: boolean) {
+    const auth = authDuCompteAssistant();
+    const user = auth.currentUser;
+    if (!user || chargement || session !== "verification") return;
+    setChargement(true);
+    setErreur("");
+    setInfo("");
+    try {
+      if (await etatCompteDedie(user) !== "verification") throw new Error("Session non autorisée");
+      if (renvoyer) {
+        auth.languageCode = "fr";
+        await sendEmailVerification(user);
+        if (auth.currentUser === user) setInfo("Lien de vérification envoyé. Ouvrez-le, puis revenez cliquer sur « J’ai vérifié mon adresse ».");
+      } else {
+        await user.reload();
+        await user.getIdToken(true);
+        if (auth.currentUser !== user) return;
+        const etat = await etatCompteDedie(user);
+        if (etat === "connecte") {
+          setSession(etat);
+          setInfo("Adresse vérifiée. Le gestionnaire peut maintenant accorder les droits.");
+        } else setErreur("Adresse non vérifiée. Ouvrez d’abord le lien reçu par e-mail.");
+      }
+    } catch {
+      if (auth.currentUser === user) setErreur("Impossible de vérifier l’adresse pour le moment.");
+    } finally {
+      setChargement(false);
+    }
+  }
+
   async function deconnecter() {
     requete.current?.abort();
     setCreneaux(null);
     setInscrits(false);
+    setInfo("");
     setErreur("");
     setChargement(false);
     setSession("deconnecte");
@@ -106,7 +139,7 @@ export default function EspaceAssistant() {
     setChargement(true);
     try {
       const user = auth.currentUser;
-      if (!user || !(await compteDedieVerifie(user))) throw new Error("Session absente");
+      if (!user || (await etatCompteDedie(user)) !== "connecte") throw new Error("Session absente");
       const q = new URLSearchParams({ du, au });
       if (inscrits) q.set("inclure", "inscrits");
       const res = await fetch("/api/assistant/planning?" + q, {
@@ -135,12 +168,22 @@ export default function EspaceAssistant() {
     <main className="mx-auto max-w-3xl space-y-5 p-6">
       <h1 className="text-2xl font-bold">Espace assistant du club</h1>
       {erreur && <p role="alert" className="text-red-700">{erreur}</p>}
+      {info && <p role="status">{info}</p>}
       {session === "initialisation" && <p role="status">Vérification de la session…</p>}
       {session === "deconnecte" && <form onSubmit={connecter} className="space-y-3">
         <label className="block">Adresse du compte assistant<input required type="email" autoComplete="username" value={adresse} onChange={e => setAdresse(e.target.value)} className={champ} /></label>
         <label className="block">Mot de passe<input required type="password" autoComplete="current-password" value={secret} onChange={e => setSecret(e.target.value)} className={champ} /></label>
         <button type="submit" className={bouton} disabled={chargement}>Se connecter</button>
       </form>}
+      {session === "verification" && <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Vérifiez votre adresse</h2>
+        <p>Aucune donnée du club n’est accessible avant la vérification et l’autorisation du gestionnaire.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={bouton} disabled={chargement} onClick={() => void verifierAdresse(true)}>Envoyer le lien de vérification</button>
+          <button type="button" className={bouton} disabled={chargement} onClick={() => void verifierAdresse(false)}>J’ai vérifié mon adresse</button>
+          <button type="button" className={bouton} disabled={chargement} onClick={() => void deconnecter()}>Se déconnecter</button>
+        </div>
+      </section>}
       {session === "connecte" && <>
         <button type="button" className={bouton} onClick={() => void deconnecter()}>Se déconnecter</button>
         <h2 className="text-lg font-semibold">Planning du club</h2>

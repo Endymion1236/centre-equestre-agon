@@ -11,6 +11,7 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, projectId);
   assert.match(authHost, boucleLocale);
   assert.match(dbHost, boucleLocale);
+  assert.equal(process.env.FIREBASE_STORAGE_EMULATOR_HOST, "127.0.0.1:19199");
   for (const nom of ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) {
     assert.ok(!process.env[nom], `Variable interdite : ${nom}`);
   }
@@ -55,7 +56,16 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   const adresseAssistant = id("assistant") + "@example.test";
   await assert.rejects(() => provisionnerNouvelleIdentiteAssistant(adminAuth, ordinaire.email), { code: "auth/email-already-exists" });
   assert.equal((await adminAuth.getUser(ordinaire.uid)).customClaims?.assistantDedie, undefined);
-  const compte = await provisionnerNouvelleIdentiteAssistant(adminAuth, adresseAssistant);
+  assert.equal((await commande(ordinaire.token, { action: "preparer", adresse: adresseAssistant })).status, 403);
+  const preparation = await commande(admin.token, { action: "preparer", adresse: adresseAssistant });
+  assert.equal(preparation.status, 201);
+  assert.deepEqual(await preparation.json(), { adresse: adresseAssistant });
+  assert.equal((await commande(admin.token, { action: "preparer", adresse: adresseAssistant })).status, 409);
+  assert.equal((await commande(admin.token, { action: "preparer", adresse: ordinaire.email })).status, 409);
+  assert.equal((await commande(admin.token, { action: "verifier-identite", adresse: ordinaire.email })).status, 409);
+  const identiteCreee = await commande(admin.token, { action: "verifier-identite", adresse: adresseAssistant });
+  assert.deepEqual(await identiteCreee.json(), { adresse: adresseAssistant, verifie: false });
+  const compte = await adminAuth.getUserByEmail(adresseAssistant);
   const nouvelAssistant = await adminAuth.getUser(compte.uid);
   assert.equal(nouvelAssistant.disabled, false);
   assert.equal(nouvelAssistant.emailVerified, false);
@@ -148,6 +158,33 @@ test("compte assistant fictif : droits, projection, retrait et journal", async (
   const acteurs = await adminDb.collection("assistant-journal").where("acteur", "==", assistant.uid).get();
   const gestes = await adminDb.collection("assistant-journal").where("cible", "==", assistant.uid).get();
   assert.deepEqual(acteurs.docs.map(d => d.get("action")).sort(), ["lecture-inscrits", "lecture-planning"]);
-  assert.deepEqual(gestes.docs.map(d => d.get("action")).sort(), ["activation-planning", "activation-planning", "revocation"]);
+  assert.deepEqual(gestes.docs.map(d => d.get("action")).sort(), ["activation-planning", "activation-planning", "creation-identite", "revocation"]);
+  {
+    const { initializeApp, deleteApp } = await import("firebase/app");
+    const { getAuth, connectAuthEmulator, signInWithEmailAndPassword } = await import("firebase/auth");
+    const { getStorage, connectStorageEmulator, ref: fichier, getDownloadURL, uploadString } = await import("firebase/storage");
+    const apps = [admin.email, ordinaire.email, assistant.email].map((email, i) => ({
+      email, app: initializeApp({ projectId, apiKey: "demo-key", storageBucket: projectId + ".appspot.com" }, "storage-pilote-" + i),
+    }));
+    try {
+      const [staffStorage, familleStorage, assistantStorage] = await Promise.all(apps.map(async ({ email, app }) => {
+        const auth = getAuth(app);
+        connectAuthEmulator(auth, "http://" + authHost, { disableWarnings: true });
+        await signInWithEmailAndPassword(auth, email, secretFictif);
+        const storage = getStorage(app);
+        connectStorageEmulator(storage, "127.0.0.1", 19199);
+        return storage;
+      }));
+      for (const [proprietaire, storage] of [[ordinaire.uid, familleStorage], [assistant.uid, assistantStorage]] as const) {
+        const chemin = "cavaliers/" + proprietaire + "/fictif.txt";
+        await uploadString(fichier(staffStorage, chemin), "Observation de démonstration");
+        if (proprietaire === ordinaire.uid) assert.match(await getDownloadURL(fichier(storage, chemin)), /http:\/\/127\.0\.0\.1:19199/);
+        else {
+          await assert.rejects(() => getDownloadURL(fichier(storage, chemin)), { code: "storage/unauthorized" });
+          await assert.rejects(() => uploadString(fichier(storage, chemin), "refus attendu"), { code: "storage/unauthorized" });
+        }
+      }
+    } finally { await Promise.all(apps.map(({ app }) => deleteApp(app))); }
+  }
   await adminDb.terminate();
 });

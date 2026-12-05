@@ -26,6 +26,9 @@ export async function POST(req: NextRequest) {
 
     // Récupérer les claims existants pour ne pas écraser d'éventuelles autres valeurs
     const userRecord = await adminAuth.getUser(uid);
+    if (userRecord.customClaims?.assistantDedie === true) {
+      return NextResponse.json({ error: "Un compte assistant dédié ne peut pas devenir moniteur." }, { status: 409 });
+    }
     const existing = userRecord.customClaims || {};
 
     await adminAuth.setCustomUserClaims(uid, {
