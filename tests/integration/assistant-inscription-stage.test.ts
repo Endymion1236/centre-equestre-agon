@@ -142,5 +142,46 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       assert.deepEqual(await executer(id), { ok: false, raison: "conflit" });
       await rienEcrit(f.refs, id);
     });
+    await t.test("la purge conserve une place ajoutée après présélection", async () => {
+      const { purgerPlacesExpireesCreneau } = await import("../../src/lib/purge-places-transaction");
+      const { FieldValue } = await import("firebase-admin/firestore");
+      const f = await fixture("purge-fraiche");
+      const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
+      const reservation = await executer(id);
+      assert.ok(reservation.ok);
+      const ref = f.refs[0];
+      const ancienneListe = (await ref.get()).get("enrolled");
+      assert.equal(ancienneListe.length, 1);
+      const arrivee = { childId: f.enfants[1].id, familyId: f.famille, pending: false };
+      await ref.update({ enrolled: FieldValue.arrayUnion(arrivee), enrolledCount: 2 });
+      // Une autre commande déjà encaissée n'est pas le paiement de cette retenue.
+      await db.collection("payments").doc("ancien-encaissement-fictif").set({
+        familyId: f.famille, paidAmount: 10, items: [{ childId: f.enfants[0].id, creneauIds: [ref.id] }],
+      });
+      const r = await purgerPlacesExpireesCreneau(db, ref, "2031-02-01T10:31:00.000Z");
+      assert.equal(r.placesLiberees, 1);
+      assert.deepEqual((await ref.get()).get("enrolled"), [arrivee]);
+    });
+
+    await t.test("la purge protège un paiement associé et ne retire pas une nouvelle priorité", async () => {
+      const { purgerPlacesExpireesCreneau, purgerPrioriteExpireeCreneau } = await import("../../src/lib/purge-places-transaction");
+      const f = await fixture("purge-protege");
+      const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
+      const reservation = await executer(id);
+      assert.ok(reservation.ok);
+      const ref = f.refs[0];
+      await db.collection("payments").doc(reservation.paiementId).update({ paidAmount: 30 });
+      const r = await purgerPlacesExpireesCreneau(db, ref, "2031-02-01T10:31:00.000Z");
+      assert.equal(r.placesConfirmees, 1);
+      assert.equal((await ref.get()).get("enrolled")[0].pending, undefined);
+      await ref.update({ waitlistHold: { until: "2031-02-01T10:00:00.000Z", familyId: "ancienne" } });
+      assert.equal((await ref.get()).get("waitlistHold").familyId, "ancienne");
+      const priorite = { until: "2031-02-02T10:31:00.000Z", familyId: "nouvelle" };
+      await ref.update({ waitlistHold: priorite });
+      assert.equal(await purgerPrioriteExpireeCreneau(db, ref, "2031-02-01T10:31:00.000Z"), false);
+      assert.deepEqual((await ref.get()).get("waitlistHold"), priorite);
+      assert.equal(await purgerPrioriteExpireeCreneau(db, ref, "2031-02-03T10:31:00.000Z"), true);
+      assert.equal((await ref.get()).get("waitlistHold"), null);
+    });
   } finally { await db.terminate(); }
 });
