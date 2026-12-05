@@ -33,10 +33,10 @@ export async function purgerPlacesExpireesCreneau(db: Firestore, ref: DocumentRe
         if (!p || p.familyId !== e.familyId || !e.assistantDemandeId || p.assistantDemandeId !== e.assistantDemandeId || !couvre(p, e)) {
           conserves.push(e); continue; // incohérence : ne pas effacer une place sans preuve.
         }
-        regle = typeof p.paidAmount === "number" && p.paidAmount > 0;
-        // Toute incohérence de statut ou état que cette purge ne connaît pas
-        // nécessite un contrôle manuel au lieu de libérer la place.
-        if (!regle && (p.status !== "pending" || p.paidAmount !== 0)) { conserves.push(e); continue; }
+        // Ne pas finaliser un seul jour d'un stage assistant. Tout paiement
+        // signalé (même partiel) protège la retenue jusqu'à la confirmation
+        // atomique de l'ensemble, ou au contrôle du gestionnaire.
+        if (p.status !== "pending" || p.paidAmount !== 0) { conserves.push(e); continue; }
       } else {
         if (typeof e.familyId !== "string" || !e.familyId) { conserves.push(e); continue; }
         let commandes = cacheFamille.get(e.familyId);

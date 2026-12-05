@@ -12,8 +12,9 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
   // Garde avant l'import de l'Admin SDK, même si ce fichier est lancé isolément.
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, projectId);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
   for (const nom of ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) assert.ok(!process.env[nom]);
-  const { adminDb: db } = await import("../../src/lib/firebase-admin");
+  const { adminDb: db, adminAuth } = await import("../../src/lib/firebase-admin");
   const { DEMANDES_STAGE_ASSISTANT: demandes, reserverStageAssistantAtomique: reserver } =
     await import("../../src/lib/assistant-inscription-stage");
   const grant = db.collection("assistant-acces").doc(lectureSeule.uid);
@@ -163,7 +164,7 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       assert.deepEqual((await ref.get()).get("enrolled"), [arrivee]);
     });
 
-    await t.test("la purge protège un paiement associé et ne retire pas une nouvelle priorité", async () => {
+    await t.test("la purge protège un paiement partiel sans confirmer et préserve une nouvelle priorité", async () => {
       const { purgerPlacesExpireesCreneau, purgerPrioriteExpireeCreneau } = await import("../../src/lib/purge-places-transaction");
       const f = await fixture("purge-protege");
       const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
@@ -172,8 +173,8 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       const ref = f.refs[0];
       await db.collection("payments").doc(reservation.paiementId).update({ paidAmount: 30 });
       const r = await purgerPlacesExpireesCreneau(db, ref, "2031-02-01T10:31:00.000Z");
-      assert.equal(r.placesConfirmees, 1);
-      assert.equal((await ref.get()).get("enrolled")[0].pending, undefined);
+      assert.equal(r.placesConfirmees, 0);
+      assert.equal((await ref.get()).get("enrolled")[0].pending, true);
       await ref.update({ waitlistHold: { until: "2031-02-01T10:00:00.000Z", familyId: "ancienne" } });
       assert.equal((await ref.get()).get("waitlistHold").familyId, "ancienne");
       const priorite = { until: "2031-02-02T10:31:00.000Z", familyId: "nouvelle" };
@@ -182,6 +183,75 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       assert.deepEqual((await ref.get()).get("waitlistHold"), priorite);
       assert.equal(await purgerPrioriteExpireeCreneau(db, ref, "2031-02-03T10:31:00.000Z"), true);
       assert.equal((await ref.get()).get("waitlistHold"), null);
+    });
+    await t.test("règlement : famille, montant et chaque retenue sont vérifiés", async () => {
+      const { verifierReglementStageAssistant: verifier } = await import("../../src/lib/assistant-reglement-stage");
+      const f = await fixture("reglement");
+      const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
+      const reserve = await executer(id);
+      assert.ok(reserve.ok);
+      const { paiementId } = reserve;
+      assert.deepEqual(await verifier(db, paiementId, "autre-famille", 7000, fixe()), { ok: false, raison: "commande_non_autorisee" });
+      assert.deepEqual(await verifier(db, paiementId, f.famille, 6900, fixe()), { ok: false, raison: "montant_incorrect" });
+      assert.deepEqual(await verifier(db, paiementId, f.famille, 7000, new Date(reserve.expireLe)), { ok: false, raison: "place_expiree" });
+      assert.deepEqual(await verifier(db, paiementId, f.famille, 7000, fixe()),
+        { ok: true, montantCentimes: 7000, expireLe: reserve.expireLe });
+      const entree = (await f.refs[1].get()).get("enrolled")[0];
+      await f.refs[1].update({ enrolled: [{ ...entree, assistantPaiementId: "autre-commande" }] });
+      assert.deepEqual(await verifier(db, paiementId, f.famille, 7000, fixe()), { ok: false, raison: "places_absentes" });
+    });
+    await t.test("confirmation atomique et rejouable : aucun jour partiel ni recréé", async () => {
+      const { confirmerReglementStageAssistant: confirmer } = await import("../../src/lib/assistant-reglement-stage");
+      const f = await fixture("confirmation");
+      const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
+      const reserve = await executer(id);
+      assert.ok(reserve.ok);
+      const paiement = db.collection("payments").doc(reserve.paiementId);
+      await paiement.update({ status: "partial", paidAmount: 30 });
+      assert.deepEqual(await confirmer(db, paiement.id, fixe()), { ok: false, raison: "encaissement_non_confirme" });
+      await paiement.update({ status: "paid", paidAmount: 70 });
+      assert.deepEqual(await confirmer(db, paiement.id, new Date(reserve.expireLe)), { ok: false, raison: "place_expiree" });
+      const liste = (await f.refs[1].get()).get("enrolled");
+      await f.refs[1].update({ enrolled: [] });
+      assert.deepEqual(await confirmer(db, paiement.id, fixe()), { ok: false, raison: "places_absentes" });
+      assert.equal((await f.refs[0].get()).get("enrolled")[0].pending, true);
+      await f.refs[1].update({ enrolled: liste });
+      assert.deepEqual(await confirmer(db, paiement.id, fixe()), { ok: true, confirmees: 2, rejoue: false });
+      assert.deepEqual(await confirmer(db, paiement.id, fixe()), { ok: true, confirmees: 2, rejoue: true });
+      for (const r of f.refs) assert.equal((await r.get()).get("enrolled")[0].pending, undefined);
+    });
+
+    await t.test("les écritures client classiques restent autorisées, les commandes assistant sont serveur uniquement", async () => {
+      const f = await fixture("regles-paiement");
+      const id = await f.demande("reservation");
+      const reserve = await executer(id);
+      assert.ok(reserve.ok);
+      const motDePasseFictif = "Demo-Reserv-2031-NePasReutiliser!";
+      await adminAuth.createUser({ uid: f.famille, email: "paiement-regles@example.test", password: motDePasseFictif });
+      const sess = await fetch("http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "paiement-regles@example.test", password: motDePasseFictif, returnSecureToken: true }),
+      });
+      assert.equal(sess.status, 200);
+      const s = await sess.json();
+      const documents = "http://127.0.0.1:18080/v1/projects/demo-club-assistant/databases/(default)/documents/payments/";
+      const headers = { authorization: `Bearer ${s.idToken}`, "content-type": "application/json" };
+      async function enregistrer(ref: string, marker?: string) {
+        const response = await fetch(documents + ref, {
+          method: "PATCH", headers, body: JSON.stringify({ fields: {
+            familyId: { stringValue: f.famille }, status: { stringValue: "pending" }, paidAmount: { integerValue: "0" },
+            ...(marker ? { source: { stringValue: marker } } : {}),
+          } }),
+        });
+        return response.status;
+      }
+      assert.equal(await enregistrer("paiement-famille-fictif"), 200);
+      assert.equal(await enregistrer("asst_" + "0".repeat(64)), 403);
+      assert.equal(await enregistrer("paiement-non-autorise-fictif", "assistant-stage"), 403);
+      assert.equal((await fetch(documents + reserve.paiementId, { headers })).status, 200);
+      assert.equal((await fetch(documents + reserve.paiementId + "?updateMask.fieldPaths=stageTitle", {
+        method: "PATCH", headers, body: JSON.stringify({ fields: { stageTitle: { stringValue: "Autre titre fictif" } } }),
+      })).status, 403);
     });
   } finally { await db.terminate(); }
 });

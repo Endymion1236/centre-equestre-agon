@@ -117,30 +117,39 @@ service cloud.firestore {
 
     // ── Paiements / Encaissements ─────────────────────────────────────────
     match /payments/{docId} {
+      // Les références de réservation assistant sont réservées au serveur.
+      function paiementAssistant() {
+        return docId.matches('asst_[a-f0-9]{64}');
+      }
       allow read: if isStaff() || (isAuth() && resource.data.familyId == request.auth.uid);
       // Cavalier peut créer UNIQUEMENT un paiement pending à son nom, non payé
-      allow create: if isStaff()
-        || (isAuth()
-            && request.resource.data.familyId == request.auth.uid
-            && request.resource.data.status == "pending"
-            && (request.resource.data.paidAmount == 0 || !('paidAmount' in request.resource.data)));
+      allow create: if !paiementAssistant()
+        && request.resource.data.get('source', '') != 'assistant-stage'
+        && (isStaff()
+          || (isAuth()
+              && request.resource.data.familyId == request.auth.uid
+              && request.resource.data.status == "pending"
+              && (request.resource.data.paidAmount == 0 || !('paidAmount' in request.resource.data))));
       // Le cavalier peut updater SON propre paiement pending tant qu'il n'est pas
       // encaisse, sur un set ferme de champs metadata (stage info + acompte). Ca
       // permet a l'espace client de completer le paiement avant le checkout CAWL
       // sans necessiter un appel API admin. Empeche toute modification de
       // amount/familyId/status/etc.
-      allow update: if isAdmin()
-        || (isAuth()
-            && resource.data.familyId == request.auth.uid
-            && resource.data.status == "pending"
-            && resource.data.paidAmount == 0
-            && request.resource.data.familyId == resource.data.familyId
-            && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['stageDate', 'stageTitle', 'acompteAmount', 'soldeAmount']));
-      // Seul l'admin peut supprimer un paiement
-      // Les confirmations CAWL passent par adminDb (bypass rules)
-      allow delete: if isAdmin();
+      allow update: if !paiementAssistant()
+        && resource.data.get('source', '') != 'assistant-stage'
+        && request.resource.data.get('source', '') != 'assistant-stage'
+        && (isAdmin()
+          || (isAuth()
+              && resource.data.familyId == request.auth.uid
+              && resource.data.status == "pending"
+              && resource.data.paidAmount == 0
+              && request.resource.data.familyId == resource.data.familyId
+              && request.resource.data.status == resource.data.status
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['stageDate', 'stageTitle', 'acompteAmount', 'soldeAmount'])));
+      // Seul l'admin peut supprimer un paiement classique. Pour les commandes
+      // assistant, le futur service d'annulation doit tenir compte des places.
+      allow delete: if !paiementAssistant() && resource.data.get('source', '') != 'assistant-stage' && isAdmin();
     }
     match /encaissements/{docId} {
       allow read: if isAdmin();
