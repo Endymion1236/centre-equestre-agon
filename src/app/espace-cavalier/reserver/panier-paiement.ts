@@ -8,6 +8,7 @@
  * l'écran.
  */
 
+import { CGV_STAGES_VERSION } from "@/lib/cgv-clauses";
 import { telephoneValide } from "@/lib/phone";
 import type { Dispatch, SetStateAction } from "react";
 import { collection, getDocs, getDoc, addDoc, updateDoc, doc, query, where, serverTimestamp } from "firebase/firestore";
@@ -262,7 +263,7 @@ export async function payerPanier(ctx: ContextePaiement, rappels: RappelsPaiemen
       // difficilement opposable en cas de litige.
       cgvAnnulationAcceptee: cartHasStage ? true : null,
       cgvAnnulationAccepteeAt: cartHasStage ? new Date().toISOString() : null,
-      cgvVersion: cartHasStage ? "2026-07-stages-3semaines" : null,
+      cgvVersion: cartHasStage ? CGV_STAGES_VERSION : null,
       familyId: user.uid, familyName: family.parentName,
       familyEmail: family.parentEmail || user.email || "",
       items: cartAPayer.map(i => {

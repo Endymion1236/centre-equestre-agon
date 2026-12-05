@@ -26,6 +26,7 @@ import {
   emailParagraphe, emailSignature, emailCouleurs as COULEURS, euros, eurosTexte,
 } from "@/lib/email-templates";
 import { adminDb } from "@/lib/firebase-admin";
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_PAIEMENT } from "@/lib/assistant-paiement-en-ligne";
 import { FieldValue } from "firebase-admin/firestore";
 import { logEmail } from "@/lib/email-log";
 import { isRecipientAllowed, blockedLog, refreshEmailMode } from "@/lib/email-guard";
@@ -74,6 +75,9 @@ export async function envoyerLienPaiement(p: ParamsLienPaiement): Promise<Result
     return { ok: false, error: "Paiement introuvable", status: 404 };
   }
   const payData = paySnap.data()!;
+  if (estCommandeStageAssistant(paySnap.id, payData)) {
+    return { ok: false, error: MESSAGE_STAGE_ASSISTANT_PAIEMENT, status: 409 };
+  }
   const resteDu = (payData.totalTTC || 0) - (payData.paidAmount || 0);
 
   if (amount > resteDu + 0.01) {
@@ -276,6 +280,11 @@ export async function ouvrirLienPaiement(token: string, origin: string): Promise
   const paySnap = await adminDb.collection("payments").doc(String(lien.paymentId || "")).get();
   if (!paySnap.exists) return { ok: false, motif: "introuvable" };
   const payData = paySnap.data() as any;
+
+  // Avant toute réutilisation d'URL CAWL ou création d'une session externe.
+  if (estCommandeStageAssistant(paySnap.id, payData)) {
+    return { ok: false, motif: "erreur", detail: MESSAGE_STAGE_ASSISTANT_PAIEMENT };
+  }
 
   const montant = montantOuvertureLien(Number(lien.amount) || 0, payData);
   if (montant <= 0) {

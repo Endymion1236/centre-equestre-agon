@@ -6,7 +6,7 @@ import { authDuCompteAssistant } from "@/lib/auth-assistant-client";
 import { Card } from "@/components/ui";
 import { authFetch } from "@/lib/auth-fetch";
 
-type Droit = { uid: string; adresse: string | null; planningLecture: boolean; inscritsLecture: boolean };
+type Droit = { uid: string; adresse: string | null; planningLecture: boolean; inscritsLecture: boolean; inscriptionsStage?: boolean };
 type Etat = { type: "chargement" } | { type: "indisponible"; message: string } | { type: "verifie"; acces: Droit[] };
 const endpoint = "/api/admin/acces-assistant";
 const bouton = "rounded-lg border border-blue-500/20 px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -15,7 +15,7 @@ function estDroit(d: unknown): d is Droit {
   if (!d || typeof d !== "object") return false;
   const x = d as Record<string, unknown>;
   return typeof x.uid === "string" && (x.adresse === null || typeof x.adresse === "string")
-    && typeof x.planningLecture === "boolean" && typeof x.inscritsLecture === "boolean";
+    && typeof x.planningLecture === "boolean" && typeof x.inscritsLecture === "boolean" && (x.inscriptionsStage === undefined || typeof x.inscriptionsStage === "boolean");
 }
 
 export default function SectionAccesAssistant() {
@@ -103,6 +103,13 @@ export default function SectionAccesAssistant() {
                 <li key={d.uid} className="space-y-2 rounded-lg border border-blue-500/20 p-3">
                   <div className="break-all font-semibold">{d.adresse || "Compte sans adresse enregistrée"}</div>
                   <p>{d.planningLecture ? "Planning autorisé" : "Planning non autorisé"} · {d.inscritsLecture ? "Noms des inscrits autorisés" : "Noms des inscrits non autorisés"}</p>
+                  {typeof d.inscriptionsStage === "boolean" && <div>
+                    <p>Démo : le droit d’attribuer des places est distinct de la lecture.</p>
+                    <button type="button" className={bouton} disabled={enCours}
+                      onClick={() => void envoyer({ action: "droit-stages-demo", uid: d.uid, autoriser: !d.inscriptionsStage })}>
+                      {d.inscriptionsStage ? "Retirer le droit d’attribuer des places" : "Autoriser l’attribution de places"}
+                    </button>
+                  </div>}
                   {confirmer === d.uid ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <p>Retirer les droits de ce compte ?</p>

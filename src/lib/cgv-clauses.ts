@@ -96,6 +96,8 @@ export const CGV_STAGES_HTML = `
     ${CGV_STAGES_CAS.map((c) => `<li><strong>${c.quand}</strong> : ${c.consequence}</li>`).join("")}
   </ul>`;
 
+export const CGV_STAGES_VERSION = "2026-07-stages-3semaines";
+
 /**
  * Version courte (case a cocher avant paiement).
  * Enonce d'abord ce a quoi la famille a droit, puis la limite.

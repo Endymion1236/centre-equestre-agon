@@ -18,6 +18,7 @@
  * de facture, et la place tenue pouvait être purgée alors qu'elle était payée.
  */
 
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_BUREAU } from "./assistant-paiement-en-ligne";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
 import { createEncaissementServer } from "@/lib/compta-encaissement-server";
@@ -96,21 +97,22 @@ export async function appliquerBonCadeau(params: {
   /** Qui applique : « famille:<uid> », l'email de l'admin… (audit du numéro de facture). */
   appliquePar: string;
 }): Promise<ApplicationBon> {
-  const verif = await verifierBonCadeau(params.code);
-  if (!verif.ok) throw new Error(verif.raison);
-  const bon = verif.bon;
-
   const payRef = adminDb.collection("payments").doc(String(params.paymentId));
   const paySnap = await payRef.get();
   if (!paySnap.exists) throw new Error("Commande introuvable.");
   const p = paySnap.data() as any;
   if (params.familleUid && p.familyId !== params.familleUid) throw new Error("Cette commande n'est pas la vôtre.");
+  if (estCommandeStageAssistant(payRef.id, p)) throw new Error(MESSAGE_STAGE_ASSISTANT_BUREAU);
   if (p.status === "cancelled") throw new Error("Cette commande est annulée.");
   if (p.status === "paid") throw new Error("Cette commande est déjà réglée.");
 
   const totalTTC = Number(p.totalTTC) || 0;
   const restant = arrondi(totalTTC - (Number(p.paidAmount) || 0));
   if (restant <= 0.005) throw new Error("Rien à régler sur cette commande.");
+
+  const verif = await verifierBonCadeau(params.code);
+  if (!verif.ok) throw new Error(verif.raison);
+  const bon = verif.bon;
 
   const plafond = typeof params.montantMax === "number" && params.montantMax > 0 ? params.montantMax : restant;
   const applique = arrondi(Math.min(bon.solde, restant, plafond));

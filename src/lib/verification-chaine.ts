@@ -32,6 +32,7 @@ export interface EncaissementVerifiable {
   dateIso?: string;
   hash?: string;
   previousHash?: string;
+  positionJournalAtelier?: number;
 }
 
 export interface AnomalieChaine {
@@ -54,6 +55,8 @@ export interface RapportChaine {
   chainonsRompus: AnomalieChaine[];
   /** Vrai si aucune altération ni rupture n'a été trouvée. */
   conforme: boolean;
+  /** Point de reprise proposé, en lecture seule ; jamais une autorisation de migration. */
+  repereHistorique: { id: string; hash: string } | null;
   /** Phrase prête à afficher. */
   resume: string;
 }
@@ -95,10 +98,18 @@ function champsHash(enc: EncaissementVerifiable) {
  */
 export async function verifierChaine(
   encaissements: EncaissementVerifiable[],
+  depuis = "",
 ): Promise<RapportChaine> {
-  const tries = [...encaissements].sort((a, b) =>
-    (a.dateIso || "").localeCompare(b.dateIso || ""),
-  );
+  const historique = encaissements.filter(e => e.positionJournalAtelier === undefined)
+    .sort((a, b) => (a.dateIso || "").localeCompare(b.dateIso || ""));
+  const positions = encaissements.filter(e => e.positionJournalAtelier !== undefined)
+    .sort((a, b) => (Number(a.positionJournalAtelier) || 0) - (Number(b.positionJournalAtelier) || 0));
+  const tries = [...historique, ...positions];
+  const dansPeriode = (e: { dateIso?: string }) => !depuis || (e.dateIso || "") >= depuis;
+  const premierHistorique = historique.find(e => e.hash);
+  let dernierHistorique: EncaissementVerifiable | null = null;
+  let historiqueVerifie = !premierHistorique?.previousHash;
+  let positionAttendue = 1;
 
   const sansEmpreinte: AnomalieChaine[] = [];
   const empreintesInvalides: AnomalieChaine[] = [];
@@ -107,7 +118,19 @@ export async function verifierChaine(
   let hashPrecedent: string | null = null;
 
   for (const enc of tries) {
+    const estNouveau = enc.positionJournalAtelier !== undefined;
+    if (estNouveau) {
+      // Même si les montants sont datés rétroactivement, c'est l’ordre
+      // d’ajout qui rattache le premier nouveau reçu au dernier historique.
+      if (enc.positionJournalAtelier !== positionAttendue) chainonsRompus.push({
+        ...resume(enc), detail: "Position de journal absente, invalide ou dupliquée.",
+      });
+      positionAttendue++;
+    }
     if (!enc.hash) {
+      if (estNouveau) chainonsRompus.push({
+        ...resume(enc), detail: "Écriture du nouveau journal sans empreinte.",
+      });
       sansEmpreinte.push({
         ...resume(enc),
         detail: "Écriture sans empreinte : non vérifiable.",
@@ -115,7 +138,7 @@ export async function verifierChaine(
       continue;
     }
 
-    signes++;
+    if (dansPeriode(enc)) signes++;
 
     // 1. L'empreinte correspond-elle toujours au contenu de l'écriture ?
     const intacte = await verifyEncaissementHash(champsHash(enc), enc.hash);
@@ -129,7 +152,8 @@ export async function verifierChaine(
 
     // 2. Le maillon désigne-t-il bien l'écriture signée précédente ?
     //    Le tout premier maillon n'a pas de précédent, c'est normal.
-    if (hashPrecedent !== null && (enc.previousHash || null) !== hashPrecedent) {
+    const lienRompu = (estNouveau || hashPrecedent !== null) && (enc.previousHash || null) !== hashPrecedent;
+    if (lienRompu) {
       chainonsRompus.push({
         ...resume(enc),
         detail: enc.previousHash
@@ -138,23 +162,31 @@ export async function verifierChaine(
       });
     }
 
+    if (!estNouveau) {
+      dernierHistorique = enc;
+      historiqueVerifie &&= intacte && !lienRompu;
+    }
     hashPrecedent = enc.hash;
   }
 
-  const conforme = empreintesInvalides.length === 0 && chainonsRompus.length === 0;
+  const sansEmpreinteAffiche = sansEmpreinte.filter(dansPeriode);
+  const invalidesAffiche = empreintesInvalides.filter(dansPeriode);
+  const rupturesAffiche = chainonsRompus.filter(dansPeriode);
+  const conforme = invalidesAffiche.length === 0 && rupturesAffiche.length === 0;
   const resumeTexte = conforme
-    ? sansEmpreinte.length === 0
+    ? sansEmpreinteAffiche.length === 0
       ? `Chaîne intacte : ${signes} écriture(s) vérifiée(s), aucune altération.`
-      : `Chaîne intacte sur les ${signes} écriture(s) signée(s). ${sansEmpreinte.length} écriture(s) plus ancienne(s) ne portent pas d'empreinte et n'ont pas pu être vérifiées.`
-    : `${empreintesInvalides.length} écriture(s) modifiée(s) après enregistrement et ${chainonsRompus.length} maillon(s) rompu(s) sur ${signes} écriture(s) signée(s).`;
+      : `Chaîne intacte sur les ${signes} écriture(s) signée(s). ${sansEmpreinteAffiche.length} écriture(s) plus ancienne(s) ne portent pas d'empreinte et n'ont pas pu être vérifiées.`
+    : `${invalidesAffiche.length} écriture(s) modifiée(s) après enregistrement et ${rupturesAffiche.length} maillon(s) rompu(s) sur ${signes} écriture(s) signée(s).`;
 
   return {
-    total: encaissements.length,
+    total: encaissements.filter(dansPeriode).length,
     signes,
-    sansEmpreinte,
-    empreintesInvalides,
-    chainonsRompus,
+    sansEmpreinte: sansEmpreinteAffiche,
+    empreintesInvalides: invalidesAffiche,
+    chainonsRompus: rupturesAffiche,
     conforme,
+    repereHistorique: historiqueVerifie && dernierHistorique?.hash ? { id: dernierHistorique.id, hash: dernierHistorique.hash } : null,
     resume: resumeTexte,
   };
 }

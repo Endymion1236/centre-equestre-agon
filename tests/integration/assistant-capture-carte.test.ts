@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+
+test("capture carte fictive : journal ou dossier durable sans redébit après clôture", async () => {
+  assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, "demo-club-assistant");
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
+  assert.ok(!process.env.FIREBASE_PRIVATE_KEY && !process.env.GOOGLE_APPLICATION_CREDENTIALS);
+  const { adminDb: db } = await import("../../src/lib/firebase-admin");
+  const { cloreJournalAtelier, refJournalAtelier } = await import("../../src/lib/assistant-journal-transaction");
+  const { consignerCaptureCarteAtelier } = await import("../../src/lib/assistant-capture-carte-atelier");
+  const jour = "2024-02-01";
+  const dateCapture = new Date(jour + "T10:00:00Z");
+  const compte = db.collection("payments").doc("mit-" + randomUUID());
+  const autre = db.collection("payments").doc("mit-" + randomUUID());
+  const capture = { paiementId: compte.id, dateCapture, montantCentimes: 4500, referenceVerifiee: randomUUID() };
+  const doc = { totalTTC: 75, paidAmount: 30, status: "partial", familyId: "famille-fictive" };
+  await compte.create(doc);
+  await autre.create(doc);
+  await refJournalAtelier(db).create({ actif: true, position: 0 });
+  await cloreJournalAtelier(db, jour, [], { uid: "bureau-demo" });
+
+  const actes = await Promise.all([consignerCaptureCarteAtelier(db, capture), consignerCaptureCarteAtelier(db, capture)]);
+  assert.deepEqual(actes.map(a => a.etat), ["a_rapprocher", "a_rapprocher"]);
+  assert.notEqual(actes[0].rejoue, actes[1].rejoue);
+  const registre = db.collection("assistant-captures-a-rapprocher");
+  const recus = await registre.get();
+  assert.equal(recus.size, 1);
+  assert.equal(recus.docs[0].get("motif"), "jour_clos");
+  assert.equal(recus.docs[0].get("montantCentimes"), 4500);
+  assert.equal((await compte.get()).get("paidAmount"), 30);
+  assert.equal((await compte.get()).get("captureAtelierNePasRedebiter"), true);
+  assert.equal((await compte.get()).get("mitChargedAt"), undefined);
+  assert.ok((await db.collection("encaissements").get()).empty);
+  await assert.rejects(() => consignerCaptureCarteAtelier(db, { ...capture, paiementId: autre.id }), /contradictoire/);
+  const seconde = { ...capture, paiementId: autre.id, referenceVerifiee: randomUUID(), dateCapture: new Date("2024-02-02T10:00:00Z") };
+  assert.deepEqual(await consignerCaptureCarteAtelier(db, seconde), { etat: "journalisee", rejoue: false });
+  assert.deepEqual(await consignerCaptureCarteAtelier(db, seconde), { etat: "journalisee", rejoue: true });
+  assert.equal((await autre.get()).get("paidAmount"), 75);
+  assert.equal((await db.collection("encaissements").get()).size, 1);
+});

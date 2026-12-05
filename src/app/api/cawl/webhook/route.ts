@@ -6,6 +6,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { loadTemplate } from "@/lib/email-template-loader";
 import { awardLoyaltyPointsServer } from "@/lib/fidelite";
 import { confirmReservationsForPayment } from "@/lib/reservations";
+import { estCommandeStageAssistant } from "@/lib/assistant-paiement-en-ligne";
+import { traiterReglementStageAssistant } from "@/lib/assistant-reglement-stage";
 import { confirmerPlacesTenues } from "@/lib/places-tenues";
 import { cloreDeclarationsRegleesEnLigne } from "@/lib/declarations-reglees";
 import { moyenPaiementCawl, libelleEncaissementCawl } from "@/lib/cawl-moyen-paiement";
@@ -338,6 +340,13 @@ export async function POST(req: NextRequest) {
           });
 
           console.log(`✅ CAWL webhook payment confirmé: ${merchantRef} — ${paidAmount}€${isDeposit ? " (acompte)" : ""}`);
+
+          if (estCommandeStageAssistant(payRef.id, pData)) {
+            const resultat = await traiterReglementStageAssistant(adminDb, payRef.id);
+            // Le journal conserve l'encaissement. Aucune lettre automatique,
+            // et surtout pas de confirmation si un seul jour n'est plus tenu.
+            return NextResponse.json({ received: true, stageAssistant: resultat.ok ? "confirme" : "a_verifier" });
+          }
 
           // ── Attribution des points de fidélité ────────────────────────
           // Non-bloquant : erreurs loggées mais n'interrompent pas le flow.

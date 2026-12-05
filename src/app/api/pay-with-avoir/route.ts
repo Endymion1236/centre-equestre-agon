@@ -17,7 +17,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
+import { adminAuth, adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { verifyAuth } from "@/lib/api-auth";
 import { bloquerSiReservationsFermees } from "@/lib/reservations-ouvertes";
@@ -27,6 +27,8 @@ import { logEmail } from "@/lib/email-log";
 import { isRecipientAllowed, refreshEmailMode } from "@/lib/email-guard";
 import { lignesDetailHtml, libelleModePaiement } from "@/lib/email-prestations";
 import { nomDestinataireOuDefaut } from "@/lib/nom-destinataire";
+import { atelierJournalCaisseServeur } from "@/lib/assistant-atelier-serveur";
+import { preparerEcritureJournalAtelier } from "@/lib/assistant-journal-transaction";
 import { preparerEncaissementServer } from "@/lib/compta-encaissement-server";
 import { normaliserCodeBon, verifierBonCadeau, type BonCadeauLu } from "@/lib/bon-cadeau-application";
 import { attribuerNumeroFacture } from "@/lib/invoice-number";
@@ -124,7 +126,8 @@ export async function POST(req: NextRequest) {
     // doit lire le maillon précédent, et Firestore interdit une lecture après
     // une écriture dans une transaction. Ce règlement par avoir écrivait
     // jusqu'ici un encaissement sans empreinte, donc hors de la chaîne.
-    const encaissementPayload = await preparerEncaissementServer({
+    const modeAtelier = atelierJournalCaisseServeur() && adminAuth.app.options.projectId === "demo-club-assistant";
+    const encaissement = {
       paymentId: payRef.id,
       familyId: uid,
       familyName,
@@ -134,7 +137,9 @@ export async function POST(req: NextRequest) {
       ref: bon ? bon.code : "",
       activityTitle: cart.map((i) => i.activityTitle).join(", "),
       ...(bon ? { raison: `Bon cadeau ${bon.code}`, bonCadeauId: bon.id, isAvoir: true } : {}),
-    });
+    };
+    const encaissementPayload = modeAtelier ? null : await preparerEncaissementServer(encaissement);
+    const encRef = adminDb.collection("encaissements").doc();
     // Lignes de la commande, gardées pour l'email de confirmation.
     let itemsCommande: any[] = [];
 
@@ -152,6 +157,11 @@ export async function POST(req: NextRequest) {
         const snap = await tx.get(adminDb.collection("creneaux").doc(cid));
         if (snap.exists) creneauxSnaps.set(cid, snap.data());
       }
+
+      const horodatage = new Date();
+      const ajouter = modeAtelier ? await preparerEcritureJournalAtelier(adminDb, tx, encRef, {
+        ...encaissement, dateIso: horodatage.toISOString(),
+      }, horodatage) : null;
 
       // ── PHASE 2 : ECRITURES ───────────────────────────────────────────
       // 1. Créer le document payment
@@ -244,8 +254,8 @@ export async function POST(req: NextRequest) {
       }
 
       // 3. Créer l'encaissement (signé et chaîné, cf. préparation ci-dessus)
-      const encRef = adminDb.collection("encaissements").doc();
-      tx.set(encRef, encaissementPayload);
+      if (ajouter) ajouter();
+      else if (encaissementPayload) tx.set(encRef, encaissementPayload);
 
       // 4. Inscrire dans les créneaux (lecture + ajout dans enrolled)
       // Note: ces lectures/écritures sont dans la même transaction pour éviter

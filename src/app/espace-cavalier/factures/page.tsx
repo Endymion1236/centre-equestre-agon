@@ -35,6 +35,7 @@ import { authFetch } from "@/lib/auth-fetch";
 import { useAuth } from "@/lib/auth-context";
 import { downloadInvoicePdf } from "@/lib/download-invoice";
 import { db } from "@/lib/firebase";
+import { estCommandeStageAssistant, statutChequeAssistant } from "@/lib/assistant-paiement-en-ligne";
 
 interface PaymentItem {
   activityTitle: string;
@@ -47,6 +48,11 @@ interface PaymentItem {
 interface Payment {
   id: string;
   familyId: string;
+  source?: string;
+  assistantRetenueJusquAu?: string;
+  assistantReceptionCheque?: { decision?: string };
+  assistantPlacesConfirmeesLe?: unknown;
+  needsReview?: boolean;
   /** Date de debut du stage — sert a annoncer la date du prelevement (J-7). */
   stageDate?: string;
   /** Empreinte de carte CAWL : presente = le solde sera preleve automatiquement. */
@@ -305,7 +311,7 @@ export default function FacturesPage() {
   }, [user]);
 
   const activePayments = useMemo(
-    () => payments.filter((payment) => payment.status !== "cancelled"),
+    () => payments.filter((payment) => payment.status !== "cancelled" && !estCommandeStageAssistant(payment.id, payment)),
     [payments],
   );
 
@@ -322,11 +328,14 @@ export default function FacturesPage() {
 
   const settledPayments = useMemo(
     () => payments
-      .filter((payment) => payment.status === "cancelled" || remainingAmount(payment) <= 0.009)
+      .filter((payment) => !estCommandeStageAssistant(payment.id, payment) &&
+        (payment.status === "cancelled" || remainingAmount(payment) <= 0.009))
       .sort((a, b) => paymentDate(b).getTime() - paymentDate(a).getTime()),
     [payments],
   );
 
+  const paiementsStageAssistant = payments.filter(p => estCommandeStageAssistant(p.id, p))
+    .sort((a, b) => paymentDate(b).getTime() - paymentDate(a).getTime());
   const totalDue = duePayments.reduce((sum, payment) => sum + remainingAmount(payment), 0);
   const totalCredit = credits
     .filter((credit: any) => credit.status === "actif")
@@ -806,7 +815,7 @@ export default function FacturesPage() {
             <div className="w-12 h-12 rounded-2xl bg-white/70 flex items-center justify-center"><CreditCard size={23} className="text-orange-600" /></div>
           </div>
         </Card>
-      ) : (
+      ) : paiementsStageAssistant.length === 0 && (
         <Card padding="sm" className="mb-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -834,6 +843,35 @@ export default function FacturesPage() {
             <div className="font-display text-xl font-bold text-gold-600">{totalCredit.toFixed(2).replace(".", ",")} €</div>
           </div>
         </Card>
+      )}
+
+      {paiementsStageAssistant.length > 0 && (
+        <section className="mb-7 space-y-3" aria-labelledby="titre-stages-cheque">
+          <h2 id="titre-stages-cheque" className="font-display text-lg font-bold text-blue-800">Réservations de stage par chèque</h2>
+          {paiementsStageAssistant.map(p => {
+            const etat = statutChequeAssistant(p);
+            const montant = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(p.totalTTC);
+            const libelle = {
+              attendu: "Places retenues, chèque intégral attendu",
+              confirme: "Chèque reçu, inscription confirmée",
+              bureau: "Dossier à vérifier par le bureau",
+              expire: "Délai dépassé, inscription non confirmée",
+              annule: "Réservation annulée",
+            }[etat];
+            return <Card key={p.id} padding="md">
+              <p className="font-semibold text-blue-800">{paymentTitle(p)} · {montant}</p>
+              <p>{libelle}</p>
+              {etat === "attendu" && <p>Chèque à remettre au bureau avant le {new Intl.DateTimeFormat("fr-FR", {
+                dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris",
+              }).format(new Date(p.assistantRetenueJusquAu!))} (heure de Paris).</p>}
+              {etat === "attendu" && <p>Pour renoncer à la réservation, contactez le bureau du club.</p>}
+              {etat === "bureau" && <p>Contactez le bureau avant tout autre règlement.</p>}
+              {etat === "confirme" && p.invoiceNumber && <button type="button" className="underline" onClick={() => void downloadReceipt(p)}>
+                Télécharger la facture
+              </button>}
+            </Card>;
+          })}
+        </section>
       )}
 
       {duePayments.length > 0 && (

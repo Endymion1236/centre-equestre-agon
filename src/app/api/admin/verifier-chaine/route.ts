@@ -53,11 +53,11 @@ export async function GET(req: NextRequest) {
           dateIso,
           hash: v.hash,
           previousHash: v.previousHash,
+          positionJournalAtelier: v.positionJournalAtelier,
         };
-      })
-      .filter((e) => !depuis || (e.dateIso || "") >= depuis);
+      });
 
-    const rapport = await verifierChaine(encaissements);
+    const rapport = await verifierChaine(encaissements, depuis);
     return NextResponse.json({ success: true, depuis: depuis || null, ...rapport });
   } catch (e: any) {
     console.error("verifier-chaine error:", e);
