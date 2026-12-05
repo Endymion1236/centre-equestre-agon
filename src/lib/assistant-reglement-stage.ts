@@ -99,3 +99,27 @@ export async function confirmerReglementStageAssistant(
     return { ok: true, confirmees: f.places.length, rejoue: false };
   });
 }
+
+/** Après enregistrement comptable : conserve l'argent reçu et signale tout refus au bureau. */
+export async function traiterReglementStageAssistant(
+  db: Firestore, paiementId: string, maintenant = new Date(),
+): Promise<Erreur | { ok: true; confirmees: number; rejoue: boolean }> {
+  let decision: Awaited<ReturnType<typeof confirmerReglementStageAssistant>>;
+  try {
+    decision = await confirmerReglementStageAssistant(db, paiementId, maintenant);
+  } catch {
+    // Une erreur de lecture/écriture ne doit ni confirmer la réservation, ni
+    // annuler un encaissement que le prestataire a déjà attesté.
+    decision = refus("commande_non_autorisee");
+  }
+  if (decision.ok) return decision;
+  const raison = decision.raison;
+  const ref = db.collection("payments").doc(paiementId);
+  await db.runTransaction(async tx => {
+    const d = (await tx.get(ref)).data();
+    if (!d || d.source !== "assistant-stage" || d.assistantPlacesConfirmeesLe ||
+      (d.needsReview === true && d.assistantRevueMotif === raison)) return;
+    tx.update(ref, { needsReview: true, assistantRevueMotif: raison, assistantRevueLe: FieldValue.serverTimestamp() });
+  });
+  return decision;
+}

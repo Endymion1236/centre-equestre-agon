@@ -253,5 +253,55 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
         method: "PATCH", headers, body: JSON.stringify({ fields: { stageTitle: { stringValue: "Autre titre fictif" } } }),
       })).status, 403);
     });
+    await t.test("le pilote n'envoie pas de lien et ne réutilise pas une page CAWL existante", async () => {
+      const { ouvrirLienPaiement, envoyerLienPaiement, COLLECTION_LIENS } = await import("../../src/lib/lien-paiement");
+      const { checkoutReutilisable } = await import("../../src/lib/lien-paiement-regles");
+      const f = await fixture("lien-pilote");
+      const id = await f.demande("reservation");
+      const reserve = await executer(id);
+      assert.ok(reserve.ok);
+      const token = "1".repeat(48);
+      const checkout = {
+        url: "https://paiement-fictif.invalid/inutilisable", checkoutId: "test-local", amount: 70, createdAt: new Date().toISOString(),
+      };
+      assert.equal(checkoutReutilisable(checkout, 70), true);
+      await db.collection(COLLECTION_LIENS).doc("lien-fictif").set({
+        token, paymentId: reserve.paiementId, status: "sent", amount: 70,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(), checkout,
+      });
+      const ouverture = await ouvrirLienPaiement(token, "http://127.0.0.1:9");
+      assert.ok(!ouverture.ok && ouverture.motif === "erreur");
+      const envoi = await envoyerLienPaiement({
+        paymentId: reserve.paiementId, recipientEmail: "famille@example.test", amount: 70, origin: "http://127.0.0.1:9", sentBy: "demo",
+      });
+      assert.ok(!envoi.ok && envoi.status === 409);
+      const trace = await db.collection(COLLECTION_LIENS).where("paymentId", "==", reserve.paiementId).get();
+      assert.equal(trace.size, 1);
+      assert.equal(trace.docs[0].get("checkout.url"), checkout.url);
+    });
+
+    await t.test("un règlement tardif reste au dossier sans recréer de place", async () => {
+      const { traiterReglementStageAssistant: traiter } = await import("../../src/lib/assistant-reglement-stage");
+      const f = await fixture("arrivee-tardive");
+      const id = await f.demande("reservation", 0, { moyen: "cb_en_ligne" });
+      const reserve = await executer(id);
+      assert.ok(reserve.ok);
+      const ref = db.collection("payments").doc(reserve.paiementId);
+      await ref.update({ status: "paid", paidAmount: 70 });
+      await f.refs[1].update({ enrolled: [], enrolledCount: 0 });
+      const tard = new Date("2031-02-01T10:31:00Z");
+      const resultat = { ok: false, raison: "place_expiree" };
+      assert.deepEqual(await traiter(db, ref.id, tard), resultat);
+      const premier = (await ref.get()).data();
+      assert.equal(premier?.paidAmount, 70);
+      assert.equal(premier?.needsReview, true);
+      assert.equal(premier?.assistantRevueMotif, "place_expiree");
+      assert.equal(premier?.assistantPlacesConfirmeesLe, undefined);
+      assert.deepEqual(await traiter(db, ref.id, tard), resultat);
+      const deuxieme = (await ref.get()).data();
+      assert.equal(premier?.assistantRevueLe?.toMillis(), deuxieme?.assistantRevueLe?.toMillis());
+      assert.equal((await f.refs[0].get()).get("enrolled")[0].pending, true);
+      assert.deepEqual((await f.refs[1].get()).get("enrolled"), []);
+    });
   } finally { await db.terminate(); }
 });
