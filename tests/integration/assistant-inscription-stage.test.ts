@@ -15,8 +15,10 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
   for (const nom of ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) assert.ok(!process.env[nom]);
   const { adminDb: db, adminAuth } = await import("../../src/lib/firebase-admin");
-  const { DEMANDES_STAGE_ASSISTANT: demandes, reserverStageAssistantAtomique: reserver } =
+  const { DEMANDES_STAGE_ASSISTANT: demandes, reserverStageAssistantAtomique: reserver,
+    consignerDemandeStageFamille: consigner, retirerDemandeStageFamille: retirer } =
     await import("../../src/lib/assistant-inscription-stage");
+  const { CGV_STAGES_VERSION } = await import("../../src/lib/cgv-clauses");
   const grant = db.collection("assistant-acces").doc(lectureSeule.uid);
   const executer = (id: string, time = fixe) => reserver(db, lectureSeule, id, time);
   const paiementId = (id: string) => "asst_" + createHash("sha256").update(id).digest("hex");
@@ -28,8 +30,12 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       lastName: "Exemple", birthDate: "2023-02-03" }));
     const doc = { activityId: activite, stageGroupId: groupe, activityType: "stage", activityTitle: "Stage fictif",
       startTime: "10:00", endTime: "12:00", maxPlaces: 2, enrolled: [], enrolledCount: 0, priceTTC: 100, price2days: 70 };
+    const email = nom + "@example.test";
+    const jours = refs.map((r, i) => ({ id: r.id, date: i ? jour2 : jour1, startTime: doc.startTime, endTime: doc.endTime }));
+    const choix = { action: "demander-inscription", childId: enfants[0].id, stageGroupId: groupe, titre: doc.activityTitle,
+      jours, prixTtcCentimes: 7_000, moyen: "cheque", cgvAcceptees: true, cgvVersion: CGV_STAGES_VERSION };
     await Promise.all([
-      db.collection("families").doc(famille).set({ parentName: "Parent Exemple", parentEmail: "famille@example.test", children: enfants }),
+      db.collection("families").doc(famille).set({ authUid: famille, parentName: "Parent Exemple", parentEmail: email, children: enfants }),
       db.collection("activities").doc(activite).set({ ageMin: 8, ageMax: 10 }),
       refs[0].set({ ...doc, date: jour1 }), refs[1].set({ ...doc, date: jour2, ...changements }),
     ]);
@@ -37,11 +43,17 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       const id = nom + "-" + suffixe;
       await db.collection(demandes).doc(id).set({
         qualification: "inscription-explicite-verifiee", familyId: famille, childId: enfants[enfant].id, stageGroupId: groupe,
-        creneauIds: refs.map(r => r.id).reverse(), prixTtcCentimes: 7_000, moyen: "cheque", ...variantes,
+        creneauIds: refs.map(r => r.id).reverse(), prixTtcCentimes: 7_000, moyen: "cheque",
+        source: "espace-famille-verifie-v1", titreAccepte: doc.activityTitle, joursAcceptes: jours, activiteId: activite,
+        empreinteCavalier: createHash("sha256").update(JSON.stringify([enfants[enfant].firstName, enfants[enfant].lastName,
+          enfants[enfant].birthDate])).digest("hex"),
+        cgvVersion: CGV_STAGES_VERSION, accepteeLe: fixe().toISOString(),
+        empreinteFoyer: createHash("sha256").update(email).digest("hex"), valideJusquAu: "2031-02-02T10:00:00Z",
+        ...variantes,
       });
       return id;
     };
-    return { refs, demande, famille, enfants, doc };
+    return { refs, demande, famille, enfants, doc, choix, email };
   }
   async function rienEcrit(refs: Awaited<ReturnType<typeof fixture>>["refs"], id: string) {
     for (const r of refs) assert.deepEqual((await r.get()).data()?.enrolled, []);
@@ -50,6 +62,88 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
   }
   try {
     await grant.set(authentique);
+    async function jetonFamille(uid: string, email: string, emailVerified = true): Promise<string> {
+      const password = "Demo-Demande-2031-NePasReutiliser!";
+      await adminAuth.createUser({ uid, email, password, emailVerified });
+      const réponse = await fetch("http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-key", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      });
+      assert.equal(réponse.status, 200);
+      const session = await réponse.json();
+      return session.idToken;
+    }
+
+    await t.test("du clic explicite du foyer vérifié au reçu unique, sans réservation lors de la demande", async () => {
+      const f = await fixture("foyer-demande");
+      const token = await jetonFamille(f.famille, f.email);
+      const autre = await fixture("foyer-autre");
+      const autreToken = await jetonFamille(autre.famille, autre.email);
+      const inconnu = await fixture("foyer-non-verifie");
+      const tokenInconnu = await jetonFamille(inconnu.famille, inconnu.email, false);
+      const consigne = (choix: unknown, jeton = token) => consigner(db, adminAuth, jeton, choix, fixe);
+      assert.deepEqual(await consigne(f.choix, "faux-jeton"), { ok: false, raison: "non_autorise" });
+      assert.deepEqual(await consigne(inconnu.choix, tokenInconnu), { ok: false, raison: "non_autorise" });
+      assert.deepEqual(await consigne(f.choix, autreToken), { ok: false, raison: "non_autorise" });
+      assert.deepEqual(await consigne({ ...f.choix, action: "question" }), { ok: false, raison: "demande_invalide" });
+      assert.deepEqual(await consigne({ ...f.choix, cgvAcceptees: false }), { ok: false, raison: "demande_invalide" });
+      assert.deepEqual(await consigne({ ...f.choix, cgvVersion: "ancienne" }), { ok: false, raison: "demande_invalide" });
+      assert.deepEqual(await consigne({ ...f.choix, moyen: "cb_en_ligne" }), { ok: false, raison: "demande_invalide" });
+      assert.deepEqual(await consigne({ ...f.choix, jours: [{ ...f.choix.jours[0], startTime: "09:00" }] }),
+        { ok: false, raison: "horaires_modifies" });
+
+      const a = await consigne({ ...f.choix, familyId: autre.famille });
+      assert.ok(a.ok && !a.rejoue);
+      const b = await consigne({ ...f.choix, jours: [...f.choix.jours].reverse() });
+      assert.deepEqual(b, { ...a, rejoue: true });
+      const ref = db.collection(demandes).doc(a.demandeId);
+      assert.equal((await ref.get()).get("familyId"), f.famille);
+      const endpoint = "http://127.0.0.1:18080/v1/projects/demo-club-assistant/databases/(default)/documents/" + ref.path;
+      const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      assert.equal((await fetch(endpoint, { headers })).status, 403);
+      assert.equal((await fetch(endpoint + "-nouvelle", { method: "PATCH", headers, body: JSON.stringify({
+        fields: { qualification: { stringValue: "inscription-explicite-verifiee" } },
+      }) })).status, 403);
+      await rienEcrit(f.refs, a.demandeId);
+      assert.equal(await retirer(db, adminAuth, autreToken, a.demandeId), false);
+      const reservation = await executer(a.demandeId);
+      assert.ok(reservation.ok);
+      const commande = await db.collection("payments").doc(reservation.paiementId).get();
+      assert.equal(commande.get("cgvVersion"), CGV_STAGES_VERSION);
+      assert.equal(commande.get("cgvAnnulationAccepteeAt"), fixe().toISOString());
+      assert.equal(await retirer(db, adminAuth, token, a.demandeId), false);
+    });
+
+    await t.test("un retrait, un horaire modifié ou une demande trop ancienne n'occupe aucune place", async () => {
+      for (const cas of ["retrait", "horaire", "ancien", "foyer", "cavalier"] as const) {
+        const f = await fixture("demande-" + cas), token = await jetonFamille(f.famille, f.email);
+        const a = await consigner(db, adminAuth, token, f.choix, fixe);
+        assert.ok(a.ok);
+        if (cas === "retrait") assert.equal(await retirer(db, adminAuth, token, a.demandeId), true);
+        if (cas === "horaire") await f.refs[1].update({ startTime: "10:30" });
+        if (cas === "foyer") await db.collection("families").doc(f.famille).update({ status: "merged", mergedInto: "autre" });
+        if (cas === "cavalier") await db.collection("families").doc(f.famille).update({
+          children: [{ ...f.enfants[0], birthDate: "2023-02-02" }, f.enfants[1]],
+        });
+        const refus = cas === "horaire" ? "stage_invalide" : cas === "foyer" || cas === "cavalier" ? "famille_invalide" : "demande_non_validee";
+        assert.deepEqual(await executer(a.demandeId, cas === "ancien" ? () => new Date("2031-02-02T10:00:00Z") : fixe),
+          { ok: false, raison: refus });
+        await rienEcrit(f.refs, a.demandeId);
+      }
+    });
+
+    await t.test("le retrait et la prise de place se départagent dans Firestore", async () => {
+      const f = await fixture("demande-course"), token = await jetonFamille(f.famille, f.email);
+      const a = await consigner(db, adminAuth, token, f.choix, fixe);
+      assert.ok(a.ok);
+      const [retrait, reservation] = await Promise.all([
+        retirer(db, adminAuth, token, a.demandeId), executer(a.demandeId),
+      ]);
+      assert.notEqual(retrait, reservation.ok);
+      if (retrait) await rienEcrit(f.refs, a.demandeId);
+      else for (const r of f.refs) assert.equal((await r.get()).get("enrolledCount"), 1);
+    });
+
     await t.test("demande d’information, droit distinct et prix inchangés", async () => {
       const f = await fixture("garde");
       const question = await f.demande("question", 0, { qualification: "question" });

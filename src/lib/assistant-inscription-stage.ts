@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import type { Auth, DecodedIdToken } from "firebase-admin/auth";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { peutLirePlanningAssistant, type IdentiteAssistant } from "./acces-assistant";
 import { creneauxEnConflit, type CreneauHoraire } from "./conflit-horaire";
+import { estEmailAdmin } from "./admin-emails";
+import { CGV_STAGES_VERSION } from "./cgv-clauses";
 import { lundiDe } from "./meme-stage";
 import { prixPleinStage, tarifSemaineStage, type CreneauTarifStage } from "./tarif-stage-jours";
 
@@ -46,11 +49,127 @@ function eligibiliteSimple(criteres: Record<string, unknown>, naissance: unknown
   return age !== undefined && (!estAge(min) || age >= min) && (!estAge(max) || age <= max);
 }
 
+const SOURCE_FAMILLE = "espace-famille-verifie-v1";
+const QUALIFICATION = "inscription-explicite-verifiee";
+const DUREE_DEMANDE_MS = 24 * 60 * 60 * 1000;
+
+type JourAccepte = { id: string; date: string; startTime: string; endTime: string };
+function lireJoursAcceptes(value: unknown): JourAccepte[] | null {
+  if (!Array.isArray(value) || !value.length || value.length > 7 ||
+      !value.every(c => c && idValide(c.id) && jourValide(c.date) && heureValide(c.startTime) &&
+        heureValide(c.endTime) && c.startTime < c.endTime) ||
+      new Set(value.map(c => c.id)).size !== value.length || new Set(value.map(c => c.date)).size !== value.length) return null;
+  return value.map(({ id, date, startTime, endTime }) => ({ id, date, startTime, endTime }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+const identiteCavalier = (enfant: FirebaseFirestore.DocumentData) => hash(JSON.stringify([
+  enfant.firstName ?? null, enfant.lastName ?? null, enfant.birthDate ?? null,
+]));
+const adresse = (email: unknown) => typeof email === "string" ? email.trim().toLowerCase() : "";
+function foyerActif(famille: FirebaseFirestore.DocumentData | undefined, uid: string) {
+  return famille && famille.status !== "merged" && !famille.mergedInto &&
+    famille.authUid === uid && adresse(famille.parentEmail);
+}
+async function verifierCompteFamille(auth: Auth, jeton: string): Promise<DecodedIdToken | null> {
+  try {
+    const compte = await auth.verifyIdToken(jeton, true);
+    return idValide(compte.uid) && compte.email_verified === true && adresse(compte.email) &&
+      !compte.admin && !estEmailAdmin(adresse(compte.email)) && !compte.moniteur && !compte.assistantDedie && compte.firebase.sign_in_provider !== "anonymous"
+      ? compte : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Prototype serveur sans route. Seule une confirmation explicite dans une
+ * session familiale vérifiée peut produire la demande. Les passages par mail,
+ * les enfants rattachés à d'autres foyers et le paiement en ligne restent hors pilote.
+ * Cette opération ne prend aucune place et n'envoie rien.
+ */
+export async function consignerDemandeStageFamille(
+  db: Firestore, auth: Auth, jeton: string, choix: unknown, horloge = () => new Date(),
+): Promise<{ ok: true; demandeId: string; rejoue: boolean } | { ok: false; raison: "non_autorise" | "demande_invalide" | "horaires_modifies" | "demande_close" }> {
+  const compte = await verifierCompteFamille(auth, jeton);
+  if (!compte) return { ok: false, raison: "non_autorise" };
+  if (!choix || typeof choix !== "object") return { ok: false, raison: "demande_invalide" };
+  const { action, childId, stageGroupId, titre, jours, prixTtcCentimes, moyen, cgvVersion, cgvAcceptees } = choix as Record<string, unknown>;
+  const selection = lireJoursAcceptes(jours);
+  if (action !== "demander-inscription" || !idValide(childId) || !idValide(stageGroupId) ||
+      typeof titre !== "string" || !titre.trim() || titre.length > 200 ||
+      cgvVersion !== CGV_STAGES_VERSION || cgvAcceptees !== true ||
+      !selection || !Number.isSafeInteger(prixTtcCentimes) || Number(prixTtcCentimes) <= 0 ||
+      (moyen !== "cheque" && moyen !== "especes")) return { ok: false, raison: "demande_invalide" };
+
+  const familyId = compte.uid;
+  const creneauIds = selection.map(c => c.id);
+  const demandeId = "fam_" + hash(JSON.stringify([familyId, childId, stageGroupId, creneauIds]));
+  return db.runTransaction(async tx => {
+    const maintenant = horloge();
+    if (!Number.isFinite(maintenant.getTime()) || selection.some(c => c.date <= futurParis(maintenant))) {
+      return { ok: false, raison: "demande_invalide" };
+    }
+    const foyerRef = db.collection("families").doc(familyId);
+    const demandeRef = db.collection(DEMANDES_STAGE_ASSISTANT).doc(demandeId);
+    const [foyer, ancienne, ...creneaux] = await tx.getAll(foyerRef, demandeRef, ...creneauIds.map(id => db.collection("creneaux").doc(id)));
+    const famille = foyer.data();
+    const enfants = Array.isArray(famille?.children) ? famille.children.filter(c => c?.id === childId) : [];
+    if (!foyerActif(famille, familyId) || adresse(famille?.parentEmail) !== adresse(compte.email) || enfants.length !== 1) {
+      return { ok: false, raison: "non_autorise" };
+    }
+    const activiteId = creneaux[0].get("activityId");
+    if (!idValide(activiteId) || creneaux.some((snap, i) => {
+      const c = snap.data(), j = selection[i];
+      return !c || c.activityType !== "stage" || c.stageGroupId !== stageGroupId || c.activityId !== activiteId || c.activityTitle !== titre ||
+        c.date !== j.date || c.startTime !== j.startTime || c.endTime !== j.endTime ||
+        c.annule === true || c.cancelled === true || c.surDemande === true;
+    })) return { ok: false, raison: "horaires_modifies" };
+
+    const empreinteFoyer = hash(adresse(compte.email));
+    const empreinteCavalier = identiteCavalier(enfants[0]);
+    const d = ancienne.data();
+    if (d) {
+      if (d.source !== SOURCE_FAMILLE || d.qualification !== QUALIFICATION || d.retraitLe || d.resultat ||
+          !(Date.parse(d.valideJusquAu) > maintenant.getTime()) || d.empreinteFoyer !== empreinteFoyer ||
+          d.empreinteCavalier !== empreinteCavalier || d.activiteId !== activiteId ||
+          d.cgvVersion !== CGV_STAGES_VERSION || d.prixTtcCentimes !== prixTtcCentimes || d.moyen !== moyen || d.titreAccepte !== titre ||
+          JSON.stringify(lireJoursAcceptes(d.joursAcceptes)) !== JSON.stringify(selection)) {
+        return { ok: false, raison: "demande_close" };
+      }
+      return { ok: true, demandeId, rejoue: true };
+    }
+    tx.create(demandeRef, {
+      source: SOURCE_FAMILLE, qualification: QUALIFICATION, familyId, childId, stageGroupId, creneauIds,
+      titreAccepte: titre, joursAcceptes: selection, empreinteFoyer, empreinteCavalier, activiteId, prixTtcCentimes, moyen,
+      cgvVersion: CGV_STAGES_VERSION, accepteeLe: maintenant.toISOString(),
+      recueLe: FieldValue.serverTimestamp(), valideJusquAu: new Date(maintenant.getTime() + DUREE_DEMANDE_MS).toISOString(),
+    });
+    return { ok: true, demandeId, rejoue: false };
+  });
+}
+
+/** Retrait par le même foyer, seulement avant la prise de place. */
+export async function retirerDemandeStageFamille(db: Firestore, auth: Auth, jeton: string, demandeId: string) {
+  const compte = await verifierCompteFamille(auth, jeton);
+  if (!compte || !idValide(demandeId)) return false;
+  return db.runTransaction(async tx => {
+    const ref = db.collection(DEMANDES_STAGE_ASSISTANT).doc(demandeId);
+    const [demande, foyer] = await tx.getAll(ref, db.collection("families").doc(compte.uid));
+    const d = demande.data(), f = foyer.data();
+    if (!d || d.source !== SOURCE_FAMILLE || d.qualification !== QUALIFICATION || d.familyId !== compte.uid ||
+        !foyerActif(f, compte.uid) || adresse(f?.parentEmail) !== adresse(compte.email) ||
+        d.empreinteFoyer !== hash(adresse(compte.email)) || d.resultat) return false;
+    if (!d.retraitLe) tx.update(ref, { retraitLe: FieldValue.serverTimestamp() });
+    return true;
+  });
+}
+
 /**
  * Prototype interne : aucun appelant HTTP, aucune commande depuis le navigateur.
  * La demande provient exclusivement d’un document serveur qualifié à partir
- * d’une demande explicite (pas d’un corps de requête). Le producteur de ce
- * document, l’activation gestionnaire et le règlement restent à raccorder.
+ * d’une demande explicite (pas d’un corps de requête). Aucun parcours public
+ * ni droit d’écriture en production ne sont activés par ce module.
  */
 export async function reserverStageAssistantAtomique(
   db: Firestore,
@@ -75,7 +194,11 @@ export async function reserverStageAssistantAtomique(
     const droit = grant.data();
     if (!peutLirePlanningAssistant(identite, droit) || droit?.inscriptionsStage !== true) return refuser("interdit");
     const d = source.data();
-    if (!d || d.qualification !== "inscription-explicite-verifiee" || !idValide(d.familyId) ||
+    const acceptes = lireJoursAcceptes(d?.joursAcceptes);
+    if (!d || d.source !== SOURCE_FAMILLE || d.qualification !== QUALIFICATION || d.retraitLe ||
+      !acceptes || typeof d.titreAccepte !== "string" || !idValide(d.activiteId) || !idValide(d.familyId) ||
+      d.cgvVersion !== CGV_STAGES_VERSION || !Number.isFinite(Date.parse(d.accepteeLe)) ||
+      Date.parse(d.accepteeLe) > maintenant.getTime() ||
       !idValide(d.childId) || !idValide(d.stageGroupId) || !Array.isArray(d.creneauIds) ||
       d.creneauIds.length < 1 || d.creneauIds.length > 7 || !d.creneauIds.every(idValide) ||
       new Set(d.creneauIds).size !== d.creneauIds.length || !Number.isSafeInteger(d.prixTtcCentimes) ||
@@ -83,7 +206,9 @@ export async function reserverStageAssistantAtomique(
       return refuser("demande_non_validee");
     }
     const ids = [...d.creneauIds].sort() as string[];
-    const empreinte = hash(JSON.stringify([d.familyId, d.childId, d.stageGroupId, ids, d.prixTtcCentimes, d.moyen]));
+    if (JSON.stringify([...acceptes.map(c => c.id)].sort()) !== JSON.stringify(ids)) return refuser("demande_non_validee");
+    const empreinte = hash(JSON.stringify([d.familyId, d.childId, d.stageGroupId, acceptes, d.titreAccepte,
+      d.prixTtcCentimes, d.moyen, d.empreinteFoyer, d.empreinteCavalier, d.activiteId, d.cgvVersion, d.accepteeLe]));
     const existant = await tx.get(paiementRef);
     if (d.resultat || existant.exists) {
       const p = existant.data();
@@ -100,14 +225,19 @@ export async function reserverStageAssistantAtomique(
       return { ok: true, paiementId: paiementRef.id, prixTTC: p.totalTTC, expireLe: d.resultat.expireLe, rejoue: true };
     }
 
+    if (!(Date.parse(d.valideJusquAu) > maintenant.getTime())) return refuser("demande_non_validee");
     const snapFamille = await tx.get(db.collection("families").doc(d.familyId));
     const famille = snapFamille.data();
-    const enfant = Array.isArray(famille?.children) && famille.children.find(c => c?.id === d.childId);
+    const enfants = Array.isArray(famille?.children) ? famille.children.filter(c => c?.id === d.childId) : [];
+    const enfant = enfants.length === 1 ? enfants[0] : undefined;
     const childName = [enfant?.firstName, enfant?.lastName].filter(s => typeof s === "string" && s.trim()).join(" ").trim();
-    if (!famille || !enfant || !childName) return refuser("famille_invalide");
+    if (!famille || !foyerActif(famille, d.familyId) || d.empreinteFoyer !== hash(adresse(famille.parentEmail)) || !enfant || d.empreinteCavalier !== identiteCavalier(enfant) || !childName) return refuser("famille_invalide");
 
     const snaps = await tx.getAll(...ids.map(id => creneaux.doc(id)));
     const jours = snaps.map(s => ({ ...s.data(), id: s.id } as CreneauHoraire & CreneauTarifStage & Record<string, unknown> & { id: string }));
+    const horaires = lireJoursAcceptes(jours);
+    if (!horaires || JSON.stringify(horaires) !== JSON.stringify(acceptes) ||
+        jours.some(c => c.activityTitle !== d.titreAccepte || c.activityId !== d.activiteId)) return refuser("stage_invalide");
     const first = jours[0];
     const aujourdHui = futurParis(maintenant);
     if (jours.some(c => c.activityType !== "stage" || c.stageGroupId !== d.stageGroupId ||
@@ -184,7 +314,8 @@ export async function reserverStageAssistantAtomique(
     const stageDates = dates.map(c => ({ date: c.date!, startTime: c.startTime!, endTime: c.endTime! }));
     tx.create(paiementRef, {
       orderId: referenceCommande, familyId: d.familyId, familyName, familyEmail, status: "pending", paymentMode: "",
-      paymentRef: "", paidAmount: 0, totalTTC: prixTTC, source: "assistant-stage", date: FieldValue.serverTimestamp(),
+      paymentRef: "", paidAmount: 0, totalTTC: prixTTC,
+      cgvVersion: d.cgvVersion, cgvAnnulationAcceptee: true, cgvAnnulationAccepteeAt: d.accepteeLe, source: "assistant-stage", date: FieldValue.serverTimestamp(),
       assistantDemandeId: demandeId, assistantEmpreinte: empreinte, stageDate: dates[0].date, stageTitle: first.activityTitle,
       items: [{
         childId: d.childId, childName, activityTitle: first.activityTitle, activityType: "stage",
