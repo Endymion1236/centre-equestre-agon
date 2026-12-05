@@ -204,6 +204,35 @@ export async function consignerDemandeStageFamille(
   });
 }
 
+/** Retrouver la réponse de ce même foyer à ce choix, sans créer de demande. */
+export async function relireDemandeStageFamille(db: Firestore, auth: Auth, jeton: string, choix: unknown) {
+  const compte = await verifierCompteFamille(auth, jeton);
+  if (!compte || !choix || typeof choix !== "object") return null;
+  const { childId, stageGroupId, creneauIds } = choix as Record<string, unknown>;
+  if (!idValide(childId) || !idValide(stageGroupId) || !Array.isArray(creneauIds) ||
+      !creneauIds.length || creneauIds.length > 7 || !creneauIds.every(idValide) ||
+      new Set(creneauIds).size !== creneauIds.length) return null;
+  const ids = [...creneauIds].sort((a, b) => a.localeCompare(b));
+  const demandeId = "fam_" + hash(JSON.stringify([compte.uid, childId, stageGroupId, ids]));
+  return db.runTransaction(async tx => {
+    const [foyer, demande] = await tx.getAll(db.collection("families").doc(compte.uid),
+      db.collection(DEMANDES_STAGE_ASSISTANT).doc(demandeId));
+    const f = foyer.data();
+    const enfants = Array.isArray(f?.children) ? f.children.filter(c => c?.id === childId) : [];
+    if (!foyerActif(f, compte.uid) || adresse(f?.parentEmail) !== adresse(compte.email) ||
+        enfants.length !== 1) return null;
+    const d = demande.data();
+    if (!d) return { etat: "absente" as const };
+    if (d.familyId !== compte.uid || d.childId !== childId || d.stageGroupId !== stageGroupId ||
+        d.source !== SOURCE_FAMILLE || d.qualification !== QUALIFICATION ||
+        d.empreinteFoyer !== hash(adresse(compte.email)) || d.empreinteCavalier !== identiteCavalier(enfants[0])) return null;
+    if (d.retraitLe) return { etat: "retiree" as const };
+    if (d.resultat) return { etat: "traitee" as const };
+    if (!(Date.parse(d.valideJusquAu) > Date.now())) return { etat: "expiree" as const };
+    return { etat: "ouverte" as const, demandeId };
+  });
+}
+
 /** Retrait par le même foyer, seulement avant la prise de place. */
 export async function retirerDemandeStageFamille(db: Firestore, auth: Auth, jeton: string, demandeId: string) {
   const compte = await verifierCompteFamille(auth, jeton);

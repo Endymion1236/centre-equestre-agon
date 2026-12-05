@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { atelierAutorise, HOTE_ATELIER_ASSISTANT } from "@/lib/assistant-atelier-serveur";
-import { consignerDemandeStageFamille, proposerDevisStageFamille, retirerDemandeStageFamille } from "@/lib/assistant-inscription-stage";
+import { consignerDemandeStageFamille, proposerDevisStageFamille, relireDemandeStageFamille, retirerDemandeStageFamille } from "@/lib/assistant-inscription-stage";
 
 export const runtime = "nodejs";
 const reply = (data: unknown, status = 200) =>
@@ -23,6 +23,10 @@ export async function POST(req: NextRequest) {
   // Le SDK ne s'ouvre qu'une fois le confinement au projet fictif établi.
   const { adminDb: db, adminAuth: auth } = await import("@/lib/firebase-admin");
   if (auth.app.options.projectId !== "demo-club-assistant") return reply({ raison: "introuvable" }, 404);
+  if (input.action === "etat-demande") {
+    const etat = await relireDemandeStageFamille(db, auth, token, input);
+    return etat ? reply({ ok: true, ...etat }) : reply({ raison: "non_autorise" }, 403);
+  }
   if (input.action === "retirer-demande") {
     if (typeof input.demandeId !== "string" || !/^fam_[a-f0-9]{64}$/.test(input.demandeId)) {
       return reply({ raison: "demande_invalide" }, 400);

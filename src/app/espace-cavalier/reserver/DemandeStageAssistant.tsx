@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { authFetch } from "@/lib/auth-fetch";
 import { CGV_STAGES_VERSION, CGV_STAGES_COURT } from "@/lib/cgv-clauses";
 
@@ -12,8 +12,8 @@ const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR
 const echeance = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" });
 const dateCourte = (d: string) => d.split("-").reverse().join("/");
 const primaire = "w-full rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
-const api = (body: object) => authFetch("/api/famille/assistant-demande-stage", {
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+const api = (body: object, signal?: AbortSignal) => authFetch("/api/famille/assistant-demande-stage", {
+  method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
 export default function DemandeStageAssistant({ childId, enfant, stageGroupId, creneauIds }: Choix) {
@@ -23,6 +23,28 @@ export default function DemandeStageAssistant({ childId, enfant, stageGroupId, c
   const [retiree, setRetiree] = useState(false);
   const [attente, setAttente] = useState(false);
   const [erreur, setErreur] = useState("");
+
+  const [lecture, setLecture] = useState<"calcul" | "ok" | "indisponible">("calcul");
+  const [etatTraite, setEtatTraite] = useState<"traitee" | "expiree" | null>(null);
+  const creneaux = creneauIds.join(",");
+  const lire = useCallback(async (signal?: AbortSignal) => {
+    setLecture("calcul");
+    try {
+      const rep = await api({ action: "etat-demande", childId, stageGroupId, creneauIds: creneaux.split(",") }, signal);
+      const data = await rep.json();
+      if (signal?.aborted) return;
+      if (!rep.ok || data.ok !== true) throw new Error();
+      if (data.etat === "ouverte") setDemandeId(data.demandeId);
+      else if (data.etat === "retiree") setRetiree(true);
+      else if (data.etat === "traitee" || data.etat === "expiree") setEtatTraite(data.etat);
+      setLecture("ok");
+    } catch { if (!signal?.aborted) setLecture("indisponible"); }
+  }, [childId, stageGroupId, creneaux]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void lire(controller.signal);
+    return () => controller.abort();
+  }, [lire]);
 
   async function agir(action: "devis" | "demander-inscription" | "retirer-demande") {
     if (attente) return;
@@ -57,7 +79,12 @@ export default function DemandeStageAssistant({ childId, enfant, stageGroupId, c
   return (
     <section aria-label="Demande de stage par chèque" className="space-y-2 rounded-lg border border-emerald-300 bg-white p-3 text-sm">
       <p className="font-semibold text-green-900">Démo : demande d’inscription par chèque</p>
-      {retiree ? <p role="status">Demande retirée.</p> : demandeId ? <>
+      {lecture === "calcul" ? <p role="status">Recherche de votre demande…</p> :
+      lecture === "indisponible" ? <><p role="alert">Impossible de vérifier l’état de la demande.</p>
+        <button type="button" className="underline" onClick={() => lire()}>Réessayer</button></> :
+      etatTraite === "traitee" ? <p role="status">Demande traitée. Consultez <a className="underline" href="/espace-cavalier/factures">Mes factures</a> pour suivre la réservation.</p> :
+      etatTraite === "expiree" ? <p role="status">La demande a expiré sans réservation. Contactez le bureau du club.</p> :
+      retiree ? <p role="status">Demande retirée.</p> : demandeId ? <>
         <p role="status">Demande enregistrée. Aucune place n’est réservée ou confirmée pour le moment.</p>
         <button type="button" className="underline" disabled={attente} onClick={() => agir("retirer-demande")}>Retirer la demande</button>
       </> : devis ? <>

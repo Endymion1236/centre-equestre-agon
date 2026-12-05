@@ -135,6 +135,10 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     await demander.click();
     await panneau.getByText(/Demande enregistrée/).waitFor();
     const demandes = await db.collection("assistant-demandes-stage").where("familyId", "==", familleConforme.uid).get();
+    await famille.reload({ timeout: 100_000 });
+    await famille.getByText(familleConforme.titre, { exact: true }).first().click({ timeout: 50_000 });
+    await famille.getByRole("button", { name: "Camille", exact: true }).click();
+    await panneau.getByRole("button", { name: "Retirer la demande" }).waitFor();
     assert.equal(demandes.size, 1);
     assert.equal(demandes.docs[0].get("moyen"), "cheque");
     for (const slot of familleConforme.slots) assert.deepEqual((await slot.get()).get("enrolled"), []);
@@ -170,7 +174,6 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     assert.equal((await attribution()).status, 403);
     assert.equal((await fetch(urlDroits, { method: "POST", headers: { ...ident, origin: origine, "content-type": "application/json" },
       body: JSON.stringify({ action: "droit-stages-demo", uid: assistant.uid, autoriser: true }) })).status, 403);
-    await famille.close();
     const page = await navigateur.newPage({ viewport: { width: 1200, height: 900 } });
     await page.route("**/*", route => [origine, origineAuth, origineDb].some(o => route.request().url().startsWith(o + "/"))
       ? route.continue() : route.abort());
@@ -219,6 +222,39 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     assert.equal((await repetition.json()).rejoue, true);
     for (const slot of familleConforme.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, true);
     const conforme = { ...familleConforme, paiementId: paiement.docs[0].id };
+    const paymentId = conforme.paiementId;
+    const bonRef = db.collection("bons-cadeaux").doc(id + "-bon");
+    const code = "BON-" + randomUUID().toUpperCase();
+    await bonRef.create({ code, solde: 30, montant: 30, statut: "actif" });
+    async function ancien(chemin: string, jeton: string, contenu: object = { paymentId }) {
+      const rep = await fetch(origine + "/api/" + chemin, {
+        method: "POST", headers: { authorization: `Bearer ${jeton}`, origin: origine, "content-type": "application/json" },
+        body: JSON.stringify(contenu),
+      });
+      assert.equal(rep.status, 409);
+      assert.equal((await rep.json()).code, "STAGE_ASSISTANT_BUREAU");
+    }
+    await Promise.all([
+      ancien("bon-cadeau/appliquer", enfantToken, { paymentId, code }),
+      ancien("annuler-reservation", enfantToken),
+      ancien("admin/recaler-commande", bureauToken),
+      ancien("admin/stage-acompte-recu", bureauToken, { paymentId, montant: 30, mode: "cheque" }),
+    ]);
+    assert.equal((await bonRef.get()).get("solde"), 30);
+    assert.ok((await db.collection("encaissements").where("paymentId", "==", paymentId).get()).empty);
+    assert.equal((await paiement.docs[0].ref.get()).get("status"), "pending");
+    const fictifExpire = db.collection("payments").doc("asst_" + "e".repeat(64));
+    await fictifExpire.create({ ...paiement.docs[0].data(), orderId: id + "-expire",
+      items: [{ activityTitle: "Ancien stage fictif expiré", priceTTC: 70 }],
+      assistantRetenueJusquAu: new Date(Date.now() - 3_600_000).toISOString() });
+    const vue = () => famille.getByRole("region", { name: "Réservations de stage par chèque" });
+    await famille.goto(origine + "/espace-cavalier/factures", { timeout: 100_000 });
+    await vue().getByText("Places retenues, chèque intégral attendu").waitFor({ timeout: 60_000 });
+    await vue().getByText("Délai dépassé, inscription non confirmée").waitFor();
+    assert.match(await vue().innerText(), /heure de Paris/);
+    assert.equal(await vue().getByRole("button", { name: /CB|Bon cadeau|Déclarer|Annuler/ }).count(), 0);
+    await ancien("annuler-reservation", enfantToken, { paymentId: fictifExpire.id });
+    await fictifExpire.delete();
     await espace.close();
     await boutonRetrait.click();
     await page.getByRole("button", { name: "Autoriser l’attribution de places", exact: true }).waitFor();
@@ -252,6 +288,10 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
       await page.getByRole("button", { name: "Enregistrer la réception" }).click();
       await page.getByText(resultat, { exact: false }).waitFor({ timeout: 40_000 });
     }
+    await famille.reload({ timeout: 100_000 });
+    await vue().getByText("Chèque reçu, inscription confirmée").waitFor({ timeout: 60_000 });
+    await ancien("annuler-reservation", enfantToken);
+    await famille.close();
     const reprise = await post({ paiementId: conforme.paiementId, montantCentimes: 7000, reference: "CHEQUE-DEMO",
       attesteReceptionPhysique: true });
     assert.equal(reprise.status, 200);

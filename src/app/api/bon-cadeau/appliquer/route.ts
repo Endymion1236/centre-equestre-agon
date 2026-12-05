@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
+import { MESSAGE_STAGE_ASSISTANT_BUREAU } from "@/lib/assistant-paiement-en-ligne";
 import { appliquerBonCadeau } from "@/lib/bon-cadeau-application";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, ...r });
   } catch (e: any) {
     const msg = e?.message || "Erreur lors de l'application du bon.";
+    if (msg === MESSAGE_STAGE_ASSISTANT_BUREAU) return NextResponse.json({ error: msg, code: "STAGE_ASSISTANT_BUREAU" }, { status: 409 });
     const attendu = /introuvable|épuisé|expiré|utilisé|annulé|réglée|annulée|pas la vôtre|Rien à régler|Saisissez|nul/i.test(msg);
     if (!attendu) console.error("bon-cadeau appliquer:", e);
     return NextResponse.json({ error: msg }, { status: attendu ? 400 : 500 });
