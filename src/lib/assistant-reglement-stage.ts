@@ -1,5 +1,6 @@
 import type { Auth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { preparerFactureCheque } from "./invoice-number";
 import { hashEncaissement } from "./compta-hash";
 import { debutPremiereSeanceStage } from "./assistant-debut-stage";
 import { CGV_STAGES_VERSION } from "./cgv-clauses";
@@ -81,7 +82,7 @@ function confirmerPlaces(tx: Transaction, f: Dossier) {
 type DecisionCheque = "confirme" | "a_verifier";
 type MotifCheque = "montant_incorrect" | "place_expiree" | "places_absentes" | null;
 type RetourCheque =
-  | { ok: true; decision: DecisionCheque; motif: MotifCheque; encaissementId: string; rejoue: boolean }
+  | { ok: true; decision: DecisionCheque; motif: MotifCheque; encaissementId: string; invoiceNumber: string | null; rejoue: boolean }
   | { ok: false; raison: "interdit" | "saisie_invalide" | "commande_non_autorisee" | "recu_a_verifier" };
 
 export async function verifierGestionnaireChequeStageAssistant(auth: Auth, jeton: string) {
@@ -127,9 +128,11 @@ export async function consignerChequePhysiqueStageAssistant(
           (recuCommande.decision !== "a_verifier" && recuCommande.decision !== "confirme")) {
         return { ok: false, raison: "recu_a_verifier" };
       }
-      return { ok: true, decision: recuCommande.decision, motif: recuCommande.motif, encaissementId: recuRef.id, rejoue: true };
+      const invoiceNumber = typeof f.p.invoiceNumber === "string" && f.p.assistantFacture ? f.p.invoiceNumber : null;
+      if (recuCommande.decision === "confirme" && !invoiceNumber) return { ok: false, raison: "recu_a_verifier" };
+      return { ok: true, decision: recuCommande.decision, motif: recuCommande.motif, encaissementId: recuRef.id, invoiceNumber, rejoue: true };
     }
-    if (!["pending", "expired"].includes(f.p.status) || f.p.paidAmount !== 0 || f.p.assistantPlacesConfirmeesLe) {
+    if (!["pending", "expired"].includes(f.p.status) || f.p.paidAmount !== 0 || f.p.assistantPlacesConfirmeesLe || f.p.invoiceNumber || f.p.assistantFacture) {
       return { ok: false, raison: "commande_non_autorisee" };
     }
     const motif: MotifCheque = montantCentimes !== f.d.prixTtcCentimes ? "montant_incorrect" :
@@ -147,22 +150,36 @@ export async function consignerChequePhysiqueStageAssistant(
       activityTitle: f.d.titreAccepte, montant, mode: "cheque", modeLabel: "Chèque",
       ref: referenceCheque, dateIso,
     };
+    const facture = motif ? null : await preparerFactureCheque(db, tx, maintenant, paiementId, agent.uid);
+    const fiche = facture ? (await tx.get(db.collection("families").doc(f.p.familyId))).data() : null;
+    const nom = [fiche?.civilite, f.p.familyName].filter(s => typeof s === "string" && s.trim()).join(" ").trim();
+    const adresse = [fiche?.address, [fiche?.zipCode, fiche?.city].filter(s => typeof s === "string" && s.trim()).join(" ")]
+      .filter(s => typeof s === "string" && s.trim()).join("\n");
+    const assistantFacture = facture ? {
+      emissionIso: dateIso, familyName: nom, familyAddress: adresse,
+      familyEmail: typeof f.p.familyEmail === "string" ? f.p.familyEmail : "",
+      items: f.p.items, totalTTC: montant, totalHT: centimes(f.p.items[0].priceHT) / 100,
+    } : null;
+    if (assistantFacture && (!Number.isFinite(assistantFacture.totalHT) || assistantFacture.totalHT <= 0 ||
+        assistantFacture.totalHT > montant)) return { ok: false, raison: "commande_non_autorisee" };
     const hash = await hashEncaissement({ ...payload, previousHash });
+    facture?.appliquer();
     tx.create(recuRef, { ...payload, source: "assistant-cheque", date: Timestamp.fromDate(maintenant),
       hash, previousHash: previousHash ?? null, recuPar: agent.uid });
     tx.update(f.ref, {
       paidAmount: montant, status: montantCentimes >= f.d.prixTtcCentimes ? "paid" : "partial",
       paymentMode: "cheque", paymentRef: referenceCheque, updatedAt: FieldValue.serverTimestamp(),
       assistantReceptionCheque: { id: recuRef.id, decision, motif },
+      ...(facture ? { invoiceNumber: facture.invoiceNumber, invoiceDate: Timestamp.fromDate(maintenant), assistantFacture } : {}),
       ...(motif ? { needsReview: true, assistantRevueMotif: motif, assistantRevueLe: FieldValue.serverTimestamp() } :
         { assistantPlacesConfirmeesLe: FieldValue.serverTimestamp() }),
     });
     if (!motif) confirmerPlaces(tx, f);
     tx.create(db.collection("assistant-journal").doc(f.ref.id + "_cheque"), {
-      action: "reception-cheque-stage", decision, motif, encaissementId: recuRef.id,
+      action: "reception-cheque-stage", decision, motif, encaissementId: recuRef.id, invoiceNumber: facture?.invoiceNumber ?? null,
       demandeId: f.p.assistantDemandeId, acteur: agent.uid, date: FieldValue.serverTimestamp(),
     });
-    return { ok: true, decision, motif, encaissementId: recuRef.id, rejoue: false };
+    return { ok: true, decision, motif, encaissementId: recuRef.id, invoiceNumber: facture?.invoiceNumber ?? null, rejoue: false };
   });
 }
 

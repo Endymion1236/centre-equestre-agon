@@ -19,6 +19,7 @@
  *   { invoiceNumber: "F-2026-0042", sequence: 42, year: 2026 }
  */
 
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_BUREAU } from "@/lib/assistant-paiement-en-ligne";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { attribuerNumeroFacture } from "@/lib/invoice-number";
@@ -32,6 +33,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const paymentId: string | undefined = body?.paymentId;
+    if (estCommandeStageAssistant(paymentId)) {
+      return NextResponse.json({ error: MESSAGE_STAGE_ASSISTANT_BUREAU }, { status: 409 });
+    }
     const res = await attribuerNumeroFacture({ paymentId, attributedBy: auth.email || auth.uid });
     return NextResponse.json(res);
   } catch (error: any) {

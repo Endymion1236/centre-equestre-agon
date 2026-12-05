@@ -462,20 +462,41 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
       assert.equal((await p.get()).get("paidAmount"), 0);
       assert.equal((await journal.get()).size, 0);
 
+      const compteur = db.collection("settings").doc("invoiceCounter");
+      const audit = db.collection("invoice_audit").doc(p.id);
+      const n = (await compteur.get()).get("year_2031") ?? 0;
+      const { preparerRangFacture } = await import("../../src/lib/invoice-number");
       const trace = db.collection("assistant-journal").doc(p.id + "_cheque");
       await trace.create({ test: "conflit volontaire sur la dernière écriture" });
       await assert.rejects(ajouter);
       assert.equal((await p.get()).get("paidAmount"), 0);
       assert.equal((await journal.get()).size, 0);
       for (const ref of f.refs) assert.equal((await ref.get()).get("enrolled")[0].pending, true);
+      assert.equal((await p.get()).get("invoiceNumber"), undefined);
+      assert.equal((await compteur.get()).get("year_2031") ?? 0, n);
+      assert.equal((await audit.get()).exists, false);
       await trace.delete();
 
-      const [x, y] = await Promise.all([ajouter(), ajouter()]);
+      const classique = () => db.runTransaction(async tx => {
+        const rang = await preparerRangFacture(db, tx, "year_2031");
+        rang.appliquer();
+        return rang.sequence;
+      });
+      const [x, y, rangClassique] = await Promise.all([ajouter(), ajouter(), classique()]);
       assert.ok(x.ok && y.ok);
       assert.equal(x.decision, "confirme");
       assert.equal(y.decision, "confirme");
       assert.notEqual(x.rejoue, y.rejoue);
       assert.equal(x.encaissementId, y.encaissementId);
+      assert.match(x.invoiceNumber!, /^F-2031-\d{4,}$/);
+      assert.equal(x.invoiceNumber, y.invoiceNumber);
+      const auditFinal = (await audit.get()).data();
+      assert.equal(auditFinal?.invoiceNumber, x.invoiceNumber);
+      assert.deepEqual([auditFinal?.sequence, rangClassique].sort((a, b) => a - b), [n + 1, n + 2]);
+      assert.equal((await compteur.get()).get("year_2031"), n + 2);
+      assert.equal((await p.get()).get("invoiceNumber"), x.invoiceNumber);
+      assert.equal((await p.get()).get("assistantFacture").emissionIso, fixe().toISOString());
+      assert.equal((await db.collection("invoice_audit").where("paymentId", "==", p.id).get()).size, 1);
       const lignes = await journal.get();
       assert.equal(lignes.size, 1);
       const ligne = lignes.docs[0].data();
@@ -505,12 +526,15 @@ test("inscriptions déléguées : transaction, concurrence et rejeu (Firestore l
         const a = await recevoir(db, adminAuth, token, r.paiementId, recu, horloge);
         assert.ok(a.ok);
         assert.equal(a.decision, "a_verifier");
+        assert.equal(a.invoiceNumber, null);
         const motif = cas === "modifie" ? "places_absentes" : cas === "expire" ? "place_expiree" : "montant_incorrect";
         assert.equal(a.motif, motif);
         const p = db.collection("payments").doc(r.paiementId);
         assert.equal((await p.get()).get("paidAmount"), montantCentimes / 100);
         assert.equal((await p.get()).get("assistantPlacesConfirmeesLe"), undefined);
         assert.equal((await p.get()).get("needsReview"), true);
+        assert.equal((await p.get()).get("invoiceNumber"), undefined);
+        assert.equal((await db.collection("invoice_audit").doc(p.id).get()).exists, false);
         assert.equal((await db.collection("encaissements").doc(a.encaissementId).get()).get("montant"), montantCentimes / 100);
         if (cas === "modifie") await f.refs[1].update({ startTime: "10:00" });
         assert.equal((await traiter(db, r.paiementId, horloge())).ok, false);

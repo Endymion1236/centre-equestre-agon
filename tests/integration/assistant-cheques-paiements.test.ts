@@ -223,6 +223,17 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     for (const slot of familleConforme.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, true);
     const conforme = { ...familleConforme, paiementId: paiement.docs[0].id };
     const paymentId = conforme.paiementId;
+    const pdf = (token: string, id = paymentId) => fetch(origine + "/api/invoice-pdf", {
+      method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ paymentId: id, invoiceNumber: "AV-numero-a-ignorer", date: "01/01/2000",
+        documentType: "avoir", paidAmount: 0, totalTTC: 1 }),
+    });
+    const numeroClassique = await fetch(origine + "/api/invoice/next-number", {
+      method: "POST", headers: { authorization: `Bearer ${bureauToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ paymentId }),
+    });
+    assert.equal(numeroClassique.status, 409);
+    assert.equal((await pdf(enfantToken)).status, 409);
     const bonRef = db.collection("bons-cadeaux").doc(id + "-bon");
     const code = "BON-" + randomUUID().toUpperCase();
     await bonRef.create({ code, solde: 30, montant: 30, statut: "actif" });
@@ -291,11 +302,25 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     await famille.reload({ timeout: 100_000 });
     await vue().getByText("Chèque reçu, inscription confirmée").waitFor({ timeout: 60_000 });
     await ancien("annuler-reservation", enfantToken);
+    const facture = (await paiement.docs[0].ref.get()).get("invoiceNumber");
+    assert.match(facture, /^F-\d{4}-\d{4,}$/);
+    const telechargement = famille.waitForEvent("download", { timeout: 60_000 });
+    await vue().getByRole("button", { name: "Télécharger la facture", exact: true }).click();
+    assert.equal((await telechargement).suggestedFilename(), `facture-${facture}.pdf`);
     await famille.close();
+    const doc = await pdf(enfantToken);
+    assert.equal(doc.status, 200);
+    assert.equal(doc.headers.get("content-disposition"), `attachment; filename="facture-${facture}.pdf"`);
+    assert.equal(Buffer.from(await doc.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+    assert.equal((await pdf(familleRetrait.token)).status, 404);
+    assert.equal((await pdf(familleDeplacee.token, deplace.paiementId)).status, 409);
+    assert.equal((await db.collection("invoice_audit").where("paymentId", "==", paymentId).get()).size, 1);
     const reprise = await post({ paiementId: conforme.paiementId, montantCentimes: 7000, reference: "CHEQUE-DEMO",
       attesteReceptionPhysique: true });
     assert.equal(reprise.status, 200);
-    assert.equal((await reprise.json()).rejoue, true);
+    const resultatReprise = await reprise.json();
+    assert.equal(resultatReprise.rejoue, true);
+    assert.equal(resultatReprise.invoiceNumber, facture);
     for (const [d, pending] of [[conforme, undefined], [deplace, true]] as const) {
       assert.equal((await db.collection("encaissements").where("paymentId", "==", d.paiementId).get()).size, 1);
       for (const slot of d.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, pending);

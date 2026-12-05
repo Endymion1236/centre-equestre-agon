@@ -1,3 +1,4 @@
+import { estCommandeStageAssistant } from "@/lib/assistant-paiement-en-ligne";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuth } from "@/lib/api-auth";
@@ -25,6 +26,9 @@ export async function GET(req: NextRequest) {
     const snap = await adminDb.collection("payments").doc(paymentId).get();
     if (!snap.exists) return NextResponse.json({ error: "Paiement introuvable." }, { status: 404 });
     const p = snap.data() as any;
+    if (estCommandeStageAssistant(paymentId, p)) {
+      return NextResponse.json({ error: "L’export Factur-X n’est pas raccordé pour ce parcours par chèque." }, { status: 409 });
+    }
     if (!p.invoiceNumber) {
       return NextResponse.json(
         { error: "Cette commande n'a pas de numéro de facture — le Factur-X est réservé aux factures définitives." },
