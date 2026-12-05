@@ -32,6 +32,8 @@
 import {
   addDoc, collection, getDocs, query, orderBy, limit, serverTimestamp, Timestamp,
 } from "firebase/firestore";
+import { caisseAtelierLocale, messageCaisseAtelier } from "./assistant-atelier-client";
+import { authFetch } from "./auth-fetch";
 import { db } from "@/lib/firebase";
 import { hashEncaissement } from "@/lib/compta-hash";
 
@@ -82,6 +84,14 @@ async function getLastEncaissementHash(): Promise<string | null> {
  * Retourne l'ID Firestore du document créé.
  */
 export async function createEncaissement(data: NewEncaissement): Promise<string> {
+  if (caisseAtelierLocale()) {
+    const rep = await authFetch("/api/admin/assistant-caisse", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ecrire", data }),
+    });
+    const res = await rep.json();
+    if (!rep.ok || typeof res.id !== "string") throw new Error(messageCaisseAtelier(res.raison));
+    return res.id;
+  }
   const previousHash = await getLastEncaissementHash();
 
   // Date utilisée pour le hash : explicite si fournie, sinon now (approximation

@@ -1,6 +1,8 @@
 import type { Auth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { preparerFactureCheque } from "./invoice-number";
+import { preparerEcritureJournalAtelier, RefusJournalAtelier } from "./assistant-journal-transaction";
+import { atelierJournalCaisseServeur } from "./assistant-atelier-serveur";
 import { hashEncaissement } from "./compta-hash";
 import { debutPremiereSeanceStage } from "./assistant-debut-stage";
 import { CGV_STAGES_VERSION } from "./cgv-clauses";
@@ -83,7 +85,7 @@ type DecisionCheque = "confirme" | "a_verifier";
 type MotifCheque = "montant_incorrect" | "place_expiree" | "places_absentes" | null;
 type RetourCheque =
   | { ok: true; decision: DecisionCheque; motif: MotifCheque; encaissementId: string; invoiceNumber: string | null; rejoue: boolean }
-  | { ok: false; raison: "interdit" | "saisie_invalide" | "commande_non_autorisee" | "recu_a_verifier" };
+  | { ok: false; raison: "interdit" | "saisie_invalide" | "commande_non_autorisee" | "recu_a_verifier" | "jour_clos" | "journal_a_verifier" };
 
 export async function verifierGestionnaireChequeStageAssistant(auth: Auth, jeton: string) {
   const agent = await auth.verifyIdToken(jeton, true).catch(() => null);
@@ -141,7 +143,8 @@ export async function consignerChequePhysiqueStageAssistant(
 
     // Toutes les lectures précèdent les écritures. Comme pour les écritures
     // historiques, le maillon lu est celui de la dernière date du journal.
-    const dernier = (await tx.get(ledger.orderBy("date", "desc").limit(1))).docs[0]?.get("hash");
+    const atelierCaisse = atelierJournalCaisseServeur();
+    const dernier = atelierCaisse ? undefined : (await tx.get(ledger.orderBy("date", "desc").limit(1))).docs[0]?.get("hash");
     const previousHash = typeof dernier === "string" ? dernier : undefined;
     const dateIso = maintenant.toISOString(), montant = montantCentimes / 100;
     const payload = {
@@ -162,10 +165,21 @@ export async function consignerChequePhysiqueStageAssistant(
     } : null;
     if (assistantFacture && (!Number.isFinite(assistantFacture.totalHT) || assistantFacture.totalHT <= 0 ||
         assistantFacture.totalHT > montant)) return { ok: false, raison: "commande_non_autorisee" };
-    const hash = await hashEncaissement({ ...payload, previousHash });
+    const donnees = { ...payload, source: "assistant-cheque", recuPar: agent.uid };
+    let ajouterAuJournal: () => void;
+    if (atelierCaisse) {
+      try {
+        ajouterAuJournal = await preparerEcritureJournalAtelier(db, tx, recuRef, donnees, maintenant);
+      } catch (e) {
+        if (e instanceof RefusJournalAtelier) return { ok: false, raison: e.raison === "jour_clos" ? "jour_clos" : "journal_a_verifier" };
+        throw e;
+      }
+    } else {
+      const hash = await hashEncaissement({ ...payload, previousHash });
+      ajouterAuJournal = () => { tx.create(recuRef, { ...donnees, date: Timestamp.fromDate(maintenant), hash, previousHash: previousHash ?? null }); };
+    }
     facture?.appliquer();
-    tx.create(recuRef, { ...payload, source: "assistant-cheque", date: Timestamp.fromDate(maintenant),
-      hash, previousHash: previousHash ?? null, recuPar: agent.uid });
+    ajouterAuJournal();
     tx.update(f.ref, {
       paidAmount: montant, status: montantCentimes >= f.d.prixTtcCentimes ? "paid" : "partial",
       paymentMode: "cheque", paymentRef: referenceCheque, updatedAt: FieldValue.serverTimestamp(),

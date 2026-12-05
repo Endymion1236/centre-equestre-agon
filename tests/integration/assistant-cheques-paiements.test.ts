@@ -22,6 +22,9 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
   for (const nom of ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS"]) assert.ok(!process.env[nom]);
   const { adminDb: db, adminAuth: auth } = await import("../../src/lib/firebase-admin");
   const { consignerDemandeStageFamille, reserverStageAssistantAtomique } = await import("../../src/lib/assistant-inscription-stage");
+  const { jourCaisseParis } = await import("../../src/lib/assistant-journal-transaction");
+  const { hashCloture, verifyEncaissementHash } = await import("../../src/lib/compta-hash");
+  await db.collection("assistant-journal-technique").doc("caisse").create({ actif: true, position: 0 });
   const { CGV_STAGES_VERSION } = await import("../../src/lib/cgv-clauses");
 
   // Test du verrou avant démarrage du site de démo.
@@ -79,7 +82,9 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
     return { uid, email, token, slots, childId, stage, titre, jours };
   }
 
-  const [familleConforme, familleDeplacee, familleRetrait] = await Promise.all([dossier("conforme"), dossier("deplace"), dossier("retrait")]);
+  const [familleConforme, familleDeplacee, familleRetrait, familleFermee] = await Promise.all([
+    dossier("conforme"), dossier("deplace"), dossier("retrait"), dossier("jourclos"),
+  ]);
   const { childId, stage, titre, jours } = familleDeplacee;
   const d = await consignerDemandeStageFamille(db, auth, familleDeplacee.token, { action: "demander-inscription", childId, stageGroupId: stage,
     titre, jours, prixTtcCentimes: 7000, moyen: "cheque", cgvAcceptees: true, cgvVersion: CGV_STAGES_VERSION });
@@ -88,6 +93,12 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
   assert.ok(r.ok);
   const deplace = { ...familleDeplacee, paiementId: r.paiementId };
   await deplace.slots[1].update({ startTime: "10:30" });
+  const f = await consignerDemandeStageFamille(db, auth, familleFermee.token, { action: "demander-inscription",
+    childId: familleFermee.childId, stageGroupId: familleFermee.stage, titre: familleFermee.titre, jours: familleFermee.jours,
+    prixTtcCentimes: 7000, moyen: "cheque", cgvAcceptees: true, cgvVersion: CGV_STAGES_VERSION });
+  assert.ok(f.ok);
+  const aFermer = await reserverStageAssistantAtomique(db, assistant, f.demandeId);
+  assert.ok(aFermer.ok);
   await db.collection("assistant-acces").doc(assistant.uid).update({ inscriptionsStage: false });
   const jetonAssistant = await jeton(assistant.email);
   const enfantToken = familleConforme.token;
@@ -283,6 +294,19 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
       headers: { authorization: `Bearer ${bureauToken}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal((await post({ paiementId: conforme.paiementId }, "https://externe.example.test")).status, 403);
 
+    const caisse = (input: object, token = bureauToken) => fetch(origine + "/api/admin/assistant-caisse", {
+      method: "POST", headers: { authorization: `Bearer ${token}`, origin: origine, "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const saisieCaisse = { action: "ecrire", data: { montant: 15, mode: "especes", activityTitle: "Caisse fictive" } };
+    assert.equal((await caisse(saisieCaisse, enfantToken)).status, 403);
+    const jour = jourCaisseParis(new Date());
+    const essaiCloture = (idsVus: string[]) => caisse({ action: "clore", jour, idsVus });
+    const interditDirect = await fetch("http://127.0.0.1:18080/v1/projects/demo-club-assistant/databases/(default)/documents/encaissements/demo-direct", {
+      method: "PATCH", headers: { authorization: `Bearer ${bureauToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ fields: { montant: { integerValue: "15" }, mode: { stringValue: "especes" } } }),
+    });
+    assert.equal(interditDirect.status, 403);
     await page.goto(urlBureau, { timeout: 100_000 });
     await page.getByRole("heading", { name: "Chèques des stages gérés par l’assistant" }).waitFor({ timeout: 60_000 });
     for (const [famille, resultat] of [
@@ -296,7 +320,12 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
       await page.getByLabel("Montant reçu (€)").fill("70,00");
       await page.getByLabel("Référence du chèque").fill("CHEQUE-DEMO");
       await page.getByRole("checkbox", { name: /J’atteste avoir reçu ce chèque/ }).check();
-      await page.getByRole("button", { name: "Enregistrer la réception" }).click();
+      const clic = page.getByRole("button", { name: "Enregistrer la réception" }).click();
+      if (famille === "Famille fictive conforme") {
+        const [classique] = await Promise.all([caisse(saisieCaisse), clic]);
+        assert.equal(classique.status, 200);
+        assert.equal(typeof (await classique.json()).id, "string");
+      } else await clic;
       await page.getByText(resultat, { exact: false }).waitFor({ timeout: 40_000 });
     }
     await famille.reload({ timeout: 100_000 });
@@ -325,6 +354,43 @@ test("Espace famille → réservation de test → Paiements et Déclarations, su
       assert.equal((await db.collection("encaissements").where("paymentId", "==", d.paiementId).get()).size, 1);
       for (const slot of d.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, pending);
     }
+    const relus = await db.collection("encaissements").orderBy("positionJournalAtelier", "asc").get();
+    assert.equal(relus.size, 3);
+    const ecritures = relus.docs.map(d => d.data());
+    assert.deepEqual(ecritures.map(e => e.positionJournalAtelier), [1, 2, 3]);
+    for (const [i, e] of ecritures.entries()) {
+      assert.equal(e.previousHash, i > 0 ? ecritures[i - 1].hash : null);
+      assert.equal(await verifyEncaissementHash(e as Parameters<typeof verifyEncaissementHash>[0], e.hash), true);
+    }
+    const idsVus = relus.docs.map(d => d.id);
+    const perimee = await essaiCloture(idsVus.slice(0, -1));
+    assert.equal(perimee.status, 409);
+    assert.equal((await perimee.json()).raison, "apercu_modifie");
+    assert.ok((await db.collection("cloturesJournalieres").get()).empty);
+    await page.goto(origine + "/admin/comptabilite/cloture-journaliere", { timeout: 100_000 });
+    await page.getByRole("heading", { name: "Clôture journalière" }).waitFor({ timeout: 60_000 });
+    await page.getByText(/155[,.]00/).first().waitFor({ timeout: 60_000 });
+    page.on("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Clôturer (Z0001)", exact: true }).click();
+    await page.getByText(/Clôture Z0001 scellée/).first().waitFor();
+    const z = (await db.collection("cloturesJournalieres").doc("atelier_" + jour).get()).data();
+    assert.ok(z);
+    assert.deepEqual([...z.encaissementIds].sort(), [...idsVus].sort());
+    assert.deepEqual(z.totauxParMode, { cheque: 140, especes: 15 });
+    assert.equal(z.totalGeneral, 155);
+    assert.equal(await hashCloture({ date: jour, numero: 1, totalGeneral: 155, totauxParMode: z.totauxParMode,
+      encaissementHashes: [...z.encaissementHashes] }), z.hash);
+    const apres = await caisse(saisieCaisse);
+    assert.equal(apres.status, 409);
+    assert.equal((await apres.json()).raison, "jour_clos");
+    const apresCheque = await post({ paiementId: aFermer.paiementId, montantCentimes: 7000, reference: "CHEQUE-JOUR-CLOS",
+      attesteReceptionPhysique: true });
+    assert.equal(apresCheque.status, 409);
+    assert.equal((await apresCheque.json()).raison, "jour_clos");
+    assert.equal((await db.collection("payments").doc(aFermer.paiementId).get()).get("paidAmount"), 0);
+    for (const slot of familleFermee.slots) assert.equal((await slot.get()).get("enrolled")[0].pending, true);
+    assert.equal((await essaiCloture(idsVus)).status, 409);
+    assert.equal((await db.collection("encaissements").get()).size, 3);
   } catch (e) {
     console.error(messages);
     throw e;

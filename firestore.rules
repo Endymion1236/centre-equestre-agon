@@ -155,6 +155,10 @@ service cloud.firestore {
       // assistant, le futur service d'annulation doit tenir compte des places.
       allow delete: if !paiementAssistant() && resource.data.get('source', '') != 'assistant-stage' && isAdmin();
     }
+    function caisseAtelierVerrouillee() {
+      return exists(/databases/$(database)/documents/assistant-journal-technique/caisse)
+        && get(/databases/$(database)/documents/assistant-journal-technique/caisse).data.get('actif', false) == true;
+    }
     match /encaissements/{docId} {
       allow read: if isAdmin();
       // ─── INALTÉRABILITÉ (loi anti-fraude TVA 2018 / NF525 / Art 286-I-3°bis CGI) ───
@@ -167,7 +171,7 @@ service cloud.firestore {
       // passent par addDoc côté client/serveur → soumises aux mêmes règles.
       // adminDb (Firebase Admin SDK) bypasse ces règles — utilisé uniquement par
       // les routes API server-side de confiance (ex: webhooks).
-      allow create: if isStaff()
+      allow create: if isStaff() && !caisseAtelierVerrouillee()
         && !docId.matches('asst_cheque_[a-f0-9]{64}')
         && !estCommandeAssistant(request.resource.data.get('paymentId', ''))
         && request.resource.data.get('source', '') != 'assistant-cheque';
@@ -192,7 +196,7 @@ service cloud.firestore {
     // Aucune modification ni suppression possible, quel qu'en soit le motif.
     match /cloturesJournalieres/{docId} {
       allow read: if isAdmin();
-      allow create: if isAdmin();
+      allow create: if isAdmin() && !caisseAtelierVerrouillee();
       allow update, delete: if false;
     }
 

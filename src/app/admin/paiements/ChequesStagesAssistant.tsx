@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Card } from "@/components/ui";
+import { messageCaisseAtelier } from "@/lib/assistant-atelier-client";
 import { authFetch } from "@/lib/auth-fetch";
 
 type Commande = {
@@ -76,7 +77,8 @@ export function ChequesStagesAssistant({ rafraichirPaiements }: { rafraichirPaie
         body: JSON.stringify({ paiementId: saisie.id, montantCentimes, reference: fd.get("reference"), attesteReceptionPhysique }) });
       const result = await rep.json();
       if (!rep.ok || !result.ok) {
-        setAlerte(rep.status === 409
+        setAlerte(result.raison === "jour_clos" || result.raison === "journal_a_verifier"
+          ? messageCaisseAtelier(result.raison) : rep.status === 409
           ? "Ce dossier a changé ou un chèque a déjà été enregistré. Vérifie la liste avant de réessayer."
           : "La saisie a été refusée. Vérifie la référence et tes droits.");
         if (rep.status === 409) await actualiser();
