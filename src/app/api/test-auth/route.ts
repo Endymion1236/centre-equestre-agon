@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
     // Vérifier le token Firebase
     const decoded = await adminAuth.verifyIdToken(idToken);
 
+    if (decoded.assistantDedie === true) {
+      return NextResponse.json({ error: "Session de test indisponible pour un compte assistant." }, { status: 403 });
+    }
+
     if (decoded.email !== email) {
       return NextResponse.json({ error: "Token email mismatch" }, { status: 401 });
     }

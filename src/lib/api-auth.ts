@@ -63,6 +63,7 @@ export function serviceAuthHeader(): string {
  * réglage de la console Firebase. Audit 29/08/2026.
  */
 export function isAdminToken(decoded: any): boolean {
+  if (decoded?.assistantDedie === true) return false;
   if (decoded?.admin === true) return true;
   if (!repliEmailAutorise()) return false;
   return decoded?.email_verified === true && estEmailAdmin(decoded?.email);
@@ -89,6 +90,9 @@ export async function verifyAuth(
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
+    if (decoded.assistantDedie === true) {
+      return NextResponse.json({ error: "Compte réservé aux routes assistant" }, { status: 403 });
+    }
 
     if (options?.adminOnly && !isAdminToken(decoded)) {
       return NextResponse.json(

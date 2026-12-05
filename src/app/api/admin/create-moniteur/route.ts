@@ -57,6 +57,9 @@ export async function POST(req: NextRequest) {
         // IMPORTANT : fusionner les claims. setCustomUserClaims REMPLACE tout
         // l'objet : écrire { moniteur: true } seul retirerait un éventuel
         // claim admin au passage.
+        if (existant.customClaims?.assistantDedie === true) {
+          return NextResponse.json({ error: "Un compte assistant dédié ne peut pas devenir moniteur." }, { status: 409 });
+        }
         const claims = existant.customClaims || {};
         await adminAuth.setCustomUserClaims(existant.uid, { ...claims, moniteur: true });
         return NextResponse.json({
