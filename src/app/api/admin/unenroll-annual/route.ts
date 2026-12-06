@@ -4,7 +4,8 @@ import { adminDb } from "@/lib/firebase-admin";
 import { estPrelevementSepa } from "@/lib/sepa";
 import { verifyAuth } from "@/lib/api-auth";
 import { doitAnnulerReservationLorsDesinscriptionAnnuelle } from "@/lib/inscription-annuelle-paiement";
-import { attribuerNumeroAvoir } from "@/lib/invoice-number";
+import { toParisDateString } from "@/lib/date-local";
+import { avoirArretForfait, commandeAGarder, commandeDeLaSaison, debutSaison, seancePasseeDuForfait } from "@/lib/arret-forfait";
 
 export async function POST(req: NextRequest) {
   // 🔒 Auth obligatoire — route admin
@@ -18,22 +19,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "childId et familyId requis" }, { status: 400 });
     }
 
-    const today = new Date().toISOString().split("T")[0];
+    // Jour en heure de Paris : à 0 h 30 le serveur (UTC) est encore la veille.
+    const today = toParisDateString(new Date());
 
-    // ── 0. Calcul du prorata AVANT toute modification ──────────────────
-    // On compte les séances déjà effectuées (= créneaux clôturés avec
-    // presence='present') AVANT de retirer l'enfant des futurs créneaux.
-    // Sinon, l'étape 1 efface ces enrolled et le calcul retombe à 0.
+    // ── 0. Séances passées de la saison, AVANT toute modification ─────
+    // Toutes les séances clôturées de la saison où le cavalier était inscrit,
+    // présent ou non (lib/arret-forfait) : avant le 06/12/2026, seules les
+    // présences comptaient, toutes saisons confondues.
+    const debut = debutSaison(today);
     let seancesEffectuees = 0;
-    const allCreneauxSnap = await adminDb.collection("creneaux").get();
+    const allCreneauxSnap = await adminDb.collection("creneaux").where("date", ">=", debut).get();
     for (const cd of allCreneauxSnap.docs) {
-      const cdata = cd.data();
-      if (cdata.activityType === "stage" || cdata.activityType === "stage_journee") continue;
-      if (cdata.status !== "closed") continue;
-      const wasPresent = (cdata.enrolled || []).some((e: any) =>
-        e.childId === childId && e.presence === "present"
-      );
-      if (wasPresent) seancesEffectuees++;
+      if (seancePasseeDuForfait(cd.data(), childId, debut, today)) seancesEffectuees++;
     }
 
     // ── 1. Retirer l'enfant des créneaux futurs NON-CLÔTURÉS ────────────
@@ -95,6 +92,9 @@ export async function POST(req: NextRequest) {
     // ── 3. Annuler les paiements en attente liés à ce forfait ────────────────
     // Inclut : payments (pending/sepa_scheduled), echeances-sepa (pending non remises)
     let cancelledPayments = 0;
+    const commandesGardees: { id: string; montant: number; raison: string }[] = [];
+    const paiementsAnnules = new Set<string>();
+    const ordersAnnules = new Set<string>();
 
     const paymentsSnap = await adminDb
       .collection("payments")
@@ -128,6 +128,15 @@ export async function POST(req: NextRequest) {
         );
 
       if (!isForfaitOfChild) continue;
+      // Une commande déjà en partie réglée ou à facture numérotée ne s'annule
+      // pas d'un trait : elle reste, signalée, à traiter à la main.
+      const garder = commandeAGarder(p);
+      if (garder) {
+        commandesGardees.push({ id: doc.id, montant: Number(p.totalTTC) || 0, raison: garder });
+        continue;
+      }
+      if (p.orderId) ordersAnnules.add(String(p.orderId));
+      paiementsAnnules.add(doc.id);
 
       payBatch.update(doc.ref, {
         status: "cancelled",
@@ -139,233 +148,41 @@ export async function POST(req: NextRequest) {
     }
     if (payBatchCount > 0) await payBatch.commit();
 
-    // ── 4b. Créer un avoir au PRORATA des séances restantes ─────────────────
-    // ⚠️ HISTORIQUE BUG : avant cette correction, le code additionnait
-    // aveuglément TOUS les paiements 'paid' concernant l'enfant. Si l'enfant
-    // avait été inscrit/réinscrit plusieurs fois, ou si plusieurs forfaits
-    // existaient, l'avoir pouvait largement dépasser le montant réellement
-    // dû (cas Eliot : avoir de 1518€ pour un forfait de 735€).
-    //
-    // Nouvelle logique :
-    //   1. Identifier les paiements 'paid' liés au FORFAIT (items contenant
-    //      "Forfait" ou "Adhésion" ou ayant un forfaitRef), pas tous les
-    //      paiements de l'enfant
-    //   2. Calculer un prorata = séances retirées / séances totales depuis
-    //      le début de l'inscription
-    //   3. Plafonner à la somme effectivement payée ET au prix du forfait
-    let avoirCreated = 0;
-    let avoirAmount = 0;
-    const avoirDetails: { paymentId: string; total: number; counted: number; reason: string }[] = [];
+    // ── 4b. Avoir PROPOSÉ (jamais créé ici) ─────────────────────────────────
+    // Payé − consommé (lib/arret-forfait). L'écran le propose à Nicolas, qui
+    // le valide ou le corrige : avant le 06/12/2026 ce serveur créait un avoir
+    // au prorata de ce qui était payé (faux pour un prélèvement mensuel) et
+    // l'écran en proposait un second.
+    let prixForfait = 0;
+    let payeForfait = 0;
     try {
-      // ── Reprend le calcul du prorata fait en début (avant retrait) ──
-      // seancesEffectuees a été calculé à la phase 0 (status='closed' +
-      // presence='present'), avant que les enrolled ne soient modifiés.
-      const seancesRetirees = unenrolledCount;
-      const seancesTotales = seancesEffectuees + seancesRetirees;
-      // Prorata = part de l'argent à rembourser = retirees / totales
-      // (les seances effectuees n'ouvrent droit à aucun avoir).
-      const prorata = seancesTotales > 0 ? seancesRetirees / seancesTotales : 0;
-
-      console.log("[unenroll-annual] Prorata calcul:", {
-        childId, childName, seancesTotales, seancesEffectuees, seancesRetirees, prorata,
-      });
-
-      const paidSnap = await adminDb.collection("payments")
-        .where("familyId", "==", familyId)
-        .where("status", "==", "paid")
-        .get();
-
-
-      // ── 1. Identifier les paiements forfait et sommer la somme payée ──
-      // On somme TOUS les paiements 'paid' contenant un item forfait/adhésion
-      // pour cet enfant. Le prorata ne s'applique qu'UNE FOIS sur le total,
-      // pas paiement par paiement (sinon des paiements dupliqués gonflaient
-      // l'avoir : 2 paiements 735€ → avoir 2×735×0.93 = 1368€ au lieu de 684€).
-      const paymentLines: { paymentId: string; total: number; reason: string }[] = [];
-      for (const doc of paidSnap.docs) {
-        const p = doc.data();
-        const childForfaitItems = (p.items || []).filter((i: any) => {
-          if (i.childId !== childId) return false;
-          const title = (i.activityTitle || "").toLowerCase();
-          // Filtrage strict : forfait, adhésion, licence
-          return title.includes("forfait") || title.includes("adhésion") || title.includes("adhesion") || title.includes("licence") || p.forfaitRef;
-        });
-        if (childForfaitItems.length === 0) continue;
-        const paid = childForfaitItems.reduce((s: number, i: any) => s + (i.priceTTC || 0), 0);
-        if (paid <= 0) continue;
-        paymentLines.push({
-          paymentId: doc.id,
-          total: paid,
-          reason: childForfaitItems.map((i: any) => i.activityTitle).join(", "),
-        });
+      const [forfaitsDuCavalier, paidSnap] = await Promise.all([
+        adminDb.collection("forfaits").where("childId", "==", childId).where("familyId", "==", familyId).get(),
+        adminDb.collection("payments").where("familyId", "==", familyId).where("status", "in", ["paid", "partial"]).get(),
+      ]);
+      for (const fd of forfaitsDuCavalier.docs) {
+        const fdata = fd.data();
+        if (["active", "actif", "suspended"].includes(fdata.status)) prixForfait = Math.max(prixForfait, Number(fdata.forfaitPriceTTC) || 0);
       }
-
-      // Total réellement payé par la famille pour ce forfait
-      const totalPayeForfait = paymentLines.reduce((s, l) => s + l.total, 0);
-
-      // ── 2. Lecture du prix officiel du forfait depuis la collection ──
-      // Sert de plafond : l'avoir ne peut JAMAIS dépasser ce que coûte
-      // le forfait, même si des paiements en double existent en base.
-      let prixForfaitOfficiel = 0;
-      try {
-        const forfaitsActifsSnap = await adminDb.collection("forfaits")
-          .where("childId", "==", childId)
-          .where("familyId", "==", familyId)
-          .get();
-        for (const fd of forfaitsActifsSnap.docs) {
-          const fdata = fd.data();
-          // On prend le prix le plus récent / le plus élevé (cas multi-forfaits)
-          const prix = fdata.forfaitPriceTTC || 0;
-          if (prix > prixForfaitOfficiel) prixForfaitOfficiel = prix;
-        }
-      } catch (e) {
-        console.warn("[unenroll-annual] Lecture prix forfait:", e);
-      }
-
-      // ── 3. Calcul de l'avoir : prorata appliqué UNE fois sur le total ──
-      // On plafonne d'abord au prix officiel du forfait (anti-doublons),
-      // puis on applique le prorata.
-      const basePourAvoir = prixForfaitOfficiel > 0
-        ? Math.min(totalPayeForfait, prixForfaitOfficiel)
-        : totalPayeForfait;
-      avoirAmount = Math.round(basePourAvoir * prorata * 100) / 100;
-
-      // Pour la traçabilité, on enregistre chaque ligne avec sa quote-part
-      // calculée (proportionnelle au montant payé).
-      for (const line of paymentLines) {
-        const counted = totalPayeForfait > 0
-          ? Math.round((line.total / totalPayeForfait) * avoirAmount * 100) / 100
-          : 0;
-        avoirDetails.push({
-          paymentId: line.paymentId,
-          total: line.total,
-          counted,
-          reason: line.reason,
-        });
-      }
-
-      console.log("[unenroll-annual] Avoir details:", {
-        totalPayeForfait,
-        prixForfaitOfficiel,
-        basePourAvoir,
-        prorata,
-        avoirAmount,
-        details: avoirDetails,
-      });
-
-      // ── Garde-fou final ───────────────────────────────────────────
-      // Ne JAMAIS créer un avoir plus gros que la somme effectivement
-      // payée par la famille pour le forfait. C'est notre dernier rempart
-      // contre un calcul foireux.
-      const totalForfaitsPaid = avoirDetails.reduce((s, d) => s + d.total, 0);
-      if (avoirAmount > totalForfaitsPaid) {
-        console.warn("[unenroll-annual] Avoir plafonne au paiement reel:", { avoirAmount, totalForfaitsPaid });
-        avoirAmount = totalForfaitsPaid;
-      }
-      // Arrondi final au centime
-      avoirAmount = Math.round(avoirAmount * 100) / 100;
-
-      if (avoirAmount > 0) {
-        // Récupérer infos famille
-        const familyDoc = await adminDb.collection("families").doc(familyId).get();
-        const familyData = familyDoc.data();
-        const familyName = familyData?.parentName || familyData?.name || familyId;
-
-        const expiryDate = new Date();
-        expiryDate.setFullYear(expiryDate.getFullYear() + 1);
-        const { reference: newRef } = await attribuerNumeroAvoir({
-          // L'avoir peut solder plusieurs paiements ; on trace le premier,
-          // le détail complet restant dans avoirDetails.
-          paymentId: avoirDetails[0]?.paymentId || null,
-          familyId,
-          motif: "Désinscription annuelle",
-        });
-
-        // ── Fusion silencieuse avec les avoirs actifs existants ─────────
-        // Cohérent avec createAvoir() côté client : on ne laisse jamais
-        // 2 avoirs actifs sur la même famille pour éviter la dispersion.
-        let mergedAmount = 0;
-        const toMerge: { id: string; data: any }[] = [];
-        try {
-          const activeSnap = await adminDb.collection("avoirs")
-            .where("familyId", "==", familyId)
-            .where("status", "in", ["actif", "actif_partiel"])
-            .get();
-          for (const d of activeSnap.docs) {
-            const data = d.data();
-            const remaining = Math.round((data.remainingAmount || 0) * 100) / 100;
-            if (remaining <= 0) continue;
-            mergedAmount += remaining;
-            toMerge.push({ id: d.id, data });
-          }
-        } catch (e) {
-          console.warn("[unenroll-annual] Lecture avoirs actifs:", e);
-        }
-
-        const finalAmount = Math.round((avoirAmount + mergedAmount) * 100) / 100;
-
-        const avoirDocData: any = {
-          familyId,
-          familyName,
-          type: "avoir",
-          amount: finalAmount,
-          usedAmount: 0,
-          remainingAmount: finalAmount,
-          reason: `Désinscription annuelle — ${childName} (prorata ${Math.round(prorata * 100)}%)`,
-          reference: newRef,
-          expiryDate: expiryDate.toISOString(),
-          status: "actif",
-          usageHistory: [],
-          // Audit trail pour pouvoir retrouver d'où vient le calcul
-          _audit: {
-            seancesTotales,
-            seancesEffectuees,
-            seancesRetirees,
-            prorata,
-            details: avoirDetails,
-            // Si fusion : conserver l'origine des montants additionnels
-            ...(toMerge.length > 0 ? {
-              mergedAt: new Date().toISOString(),
-              mergedAmount,
-              newAmount: avoirAmount,
-              mergedFrom: toMerge.map(m => ({
-                avoirId: m.id,
-                reference: m.data.reference || "",
-                remaining: m.data.remainingAmount || 0,
-                reason: m.data.reason || "",
-              })),
-            } : {}),
-          },
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-
-        const newAvoirRef = await adminDb.collection("avoirs").add(avoirDocData);
-
-        // Marquer les anciens avoirs comme fusionnés
-        for (const m of toMerge) {
-          try {
-            await adminDb.collection("avoirs").doc(m.id).update({
-              status: "fusionne",
-              remainingAmount: 0,
-              mergedInto: newAvoirRef.id,
-              mergedIntoRef: newRef,
-              mergedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            });
-          } catch (e) {
-            console.warn("[unenroll-annual] Marquage fusionne:", m.id, e);
-          }
-        }
-
-        avoirCreated = 1;
+      for (const d of paidSnap.docs) {
+        const p = d.data();
+        if (!commandeDeLaSaison(p.date?.seconds ?? p.date?._seconds, debut)) continue;
+        const lignes = (p.items || []).filter((i: any) => i.childId === childId && (/forfait/i.test(String(i.activityTitle || "")) || p.forfaitRef));
+        if (!lignes.length) continue;
+        const totalLignes = lignes.reduce((s: number, i: any) => s + (Number(i.priceTTC) || 0), 0);
+        const totalCommande = Number(p.totalTTC) || totalLignes;
+        // Une échéance porte parfois les lignes du forfait entier pour le
+        // montant d'une échéance : seul l'argent reçu compte, au prorata de la part forfait.
+        const recu = p.status === "paid" ? totalCommande : Number(p.paidAmount) || 0;
+        payeForfait += totalCommande > 0 ? recu * Math.min(1, totalLignes / totalCommande) : 0;
       }
     } catch (e) {
-      console.error("Erreur création avoir:", e);
+      console.warn("[unenroll-annual] Lecture prix / payé :", e);
     }
-
+    const avoirPropose = { ...avoirArretForfait({ prix: prixForfait, paye: payeForfait, faites: seancesEffectuees, restantes: unenrolledCount }), faites: seancesEffectuees, restantes: unenrolledCount, prix: prixForfait };
 
     let cancelledSepa = 0;
+    let sepaRemises = 0;
     try {
       const sepaSnap = await adminDb
         .collection("echeances-sepa")
@@ -378,7 +195,9 @@ export async function POST(req: NextRequest) {
         for (const doc of sepaSnap.docs) {
           // Vérifier que c'est bien lié à cet enfant via la description
           const d = doc.data();
-          const concernsChild = d.description?.includes(childName) || !childName;
+          const concernsChild = (d.paymentId && paiementsAnnules.has(String(d.paymentId)))
+            || (d.orderId && ordersAnnules.has(String(d.orderId)))
+            || (!!childName && String(d.description || "").includes(childName));
           if (concernsChild) {
             sepaBatch.delete(doc.ref);
             cancelledSepa++;
@@ -386,6 +205,13 @@ export async function POST(req: NextRequest) {
         }
         await sepaBatch.commit();
       }
+      // Déjà remises à la banque : elles seront prélevées quand même.
+      const remisSnap = await adminDb.collection("echeances-sepa").where("familyId", "==", familyId).where("status", "==", "remis").get();
+      sepaRemises = remisSnap.docs.filter((d) => {
+        const e = d.data();
+        return (e.paymentId && paiementsAnnules.has(String(e.paymentId))) || (e.orderId && ordersAnnules.has(String(e.orderId)))
+          || (!!childName && String(e.description || "").includes(childName));
+      }).reduce((s, d) => s + (Number(d.data().montant) || 0), 0);
     } catch (e) {
       console.error("Erreur annulation SEPA:", e);
     }
@@ -423,14 +249,15 @@ export async function POST(req: NextRequest) {
       cancelledPayments,
       cancelledSepa,
       cancelledSubscriptions,
-      avoirCreated,
-      avoirAmount,
+      avoirPropose,
+      commandesGardees,
+      sepaRemises: Math.round(sepaRemises * 100) / 100,
       message: [
         `${childName || childId} désinscrit(e) de ${unenrolledCount} séance(s)`,
         cancelledReservations > 0 ? `${cancelledReservations} réservation(s) annulée(s)` : "",
         cancelledPayments > 0 ? `${cancelledPayments} paiement(s) annulé(s)` : "",
         cancelledSepa > 0 ? `${cancelledSepa} échéance(s) SEPA supprimée(s)` : "",
-        avoirCreated > 0 ? `✅ Avoir de ${avoirAmount.toFixed(2)}€ créé` : "",
+        commandesGardees.length > 0 ? `${commandesGardees.length} commande(s) gardée(s), à traiter à la main` : "",
       ].filter(Boolean).join(" · "),
     });
   } catch (error: any) {

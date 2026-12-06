@@ -470,30 +470,26 @@ export default function ForfaitsPage() {
       if (data.success) {
         await updateDoc(doc(db, "forfaits", f.id), { status: "cancelled", updatedAt: serverTimestamp() });
 
-        // ── Proposition d'avoir au prorata des seances non effectuees ──
-        // (demande Nicolas, option C : case a cocher + montant pre-rempli
-        // modifiable). On ne cree un avoir QUE si l'admin le confirme, car
-        // ce n'est pas systematique (depend du motif de depart et du
-        // reglement interieur du club).
-        const prix = f.forfaitPriceTTC || 0;
-        const dejaPaye = f.totalPaidTTC || 0;
-        const total = f.totalSessions || 0;
-        const faites = f.attendedSessions || 0;
-        const restantes = Math.max(0, total - faites);
+        // ── Une seule proposition d'avoir : payé − consommé (lib/arret-forfait,
+        // calculé par le serveur). Avant le 06/12/2026, le serveur créait déjà
+        // un avoir au prorata du payé (faux pour un prélèvement mensuel) et cet
+        // écran en proposait un second. Rien n'est créé sans confirmation.
+        const ap = data.avoirPropose || { avoir: 0, consomme: 0, resteDu: 0, paye: 0, faites: 0, restantes: 0, prix: 0 };
+        const total = (ap.faites || 0) + (ap.restantes || 0);
+        const restantes = ap.restantes || 0;
+        const prorataPaye = Number(ap.avoir) || 0;
+        const bilan =
+          `✅ ${data.message}\n\n` +
+          `Forfait ${Number(ap.prix || 0).toFixed(2)} € · séances passées ${ap.faites} sur ${total} (valeur ${Number(ap.consomme || 0).toFixed(2)} €) · payé ${Number(ap.paye || 0).toFixed(2)} €.\n` +
+          (ap.resteDu > 0 ? `\n⚠️ La famille doit encore ${Number(ap.resteDu).toFixed(2)} € pour les séances passées (à réclamer, ou à abandonner en geste commercial).\n` : "") +
+          (data.sepaRemises > 0 ? `\n⚠️ ${Number(data.sepaRemises).toFixed(2)} € de prélèvement(s) déjà remis à la banque partiront quand même.\n` : "") +
+          ((data.commandesGardees || []).length ? `\n⚠️ ${data.commandesGardees.length} commande(s) gardée(s) (${data.commandesGardees.map((c: any) => c.raison).join(", ")}) : à régler à la main dans Paiements.\n` : "");
 
-        // Prorata sur ce qui a ete REELLEMENT paye (on ne fait pas d'avoir
-        // sur de l'argent non encaisse). Arrondi a 2 decimales.
-        const prorataPaye = (dejaPaye > 0 && total > 0)
-          ? Math.round((dejaPaye / total) * restantes * 100) / 100
-          : 0;
-
-        if (dejaPaye > 0 && prorataPaye > 0) {
+        if (prorataPaye <= 0) alert(bilan + `\nRien à rendre : la famille n'a pas payé plus que les séances passées.`);
+        if (prorataPaye > 0) {
           const proposer = confirm(
-            `✅ ${data.message}\n\n` +
-            `${f.childName} a payé ${dejaPaye.toFixed(2)}€ sur ${total} séances.\n` +
-            `Séances effectuées : ${faites} · non effectuées : ${restantes}\n\n` +
-            `Veux-tu créer un AVOIR pour les séances non effectuées ?\n` +
-            `Montant proposé (prorata) : ${prorataPaye.toFixed(2)}€\n\n` +
+            bilan + `\nVeux-tu créer un AVOIR pour la part payée d'avance ?\n` +
+            `Montant proposé : ${prorataPaye.toFixed(2)} €\n\n` +
             `OK = créer l'avoir · Annuler = ne rien créer`
           );
 

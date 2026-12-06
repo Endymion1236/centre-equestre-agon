@@ -359,6 +359,26 @@ export const CHAPITRE_QUESTIONS_COMPTABLES: ManualChapter = {
       ],
     },
     {
+      id: "arret-forfait-en-cours-annee",
+      title: "Un cavalier au forfait (prélèvement SEPA) arrête en cours d'année : que faire ?",
+      text: `
+        <p>Dans <strong>Forfaits</strong>, sur la fiche du cavalier : <strong>« Désinscrire de tous les cours »</strong>. En un clic, l'application :</p>
+        <ul>
+          <li>le retire de toutes les séances à venir (les séances passées restent, avec leur présence) ;</li>
+          <li>supprime les prélèvements SEPA <strong>pas encore remis à la banque</strong> et annule les échéances non réglées ;</li>
+          <li>garde, en les signalant, les commandes déjà en partie réglées ou à facture numérotée (elles se traitent dans Paiements) ;</li>
+          <li>fait le compte : <strong>payé − valeur des séances passées</strong> (prix du forfait × séances passées ÷ séances de l'année, présent ou absent). S'il a payé d'avance, un <strong>avoir</strong> est proposé, montant modifiable, créé seulement si tu valides. S'il paie au mois, il n'y a en général rien à rendre, et le reste dû éventuel est affiché.</li>
+        </ul>
+        <p>Une échéance déjà <strong>remise à la banque</strong> sera prélevée quand même : vérifie dans <strong>SEPA</strong> et, si elle ne correspond à aucune séance, rembourse-la ou transforme-la en avoir.</p>
+      `,
+      href: "/admin/forfaits",
+      tips: [
+        "Le mandat SEPA peut rester actif s'il sert à autre chose ; sinon révoque-le dans SEPA.",
+        "Les CGV ne disent rien de l'arrêt en cours d'année : écris ta règle (préavis, mois en cours dû, remboursement ou avoir) pour l'appliquer pareil à tous.",
+        "Arrêt pour raison médicale : utilise plutôt « Arrêt médical » sur la fiche forfait, avec le certificat.",
+      ],
+    },
+    {
       id: "epargne-precaution-plafond",
       title: "Combien puis-je mettre en épargne de précaution ?",
       text: `
