@@ -9,6 +9,7 @@ import { safeNumber } from "@/lib/utils";
 import { Card, Badge } from "@/components/ui";
 import { Loader2, Download, FileText, Building2, Receipt, Calculator, Printer, Sparkles, Bot, EyeOff } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
+import { DiagnosticLiensCaisse } from "./DiagnosticLiensCaisse";
 import { BoutonControleBanque } from "./ControleBanque";
 import { BoutonRecapCartes } from "./RecapCartes";
 import { PLAN_COMPTABLE } from "@/lib/ventilation-comptable";
@@ -758,6 +759,7 @@ export default function ComptabilitePage() {
                 )}
               </div>
             )}
+            <DiagnosticLiensCaisse />
           </Card>
 
           <Card padding="md" className="bg-blue-50 border-blue-500/8">
