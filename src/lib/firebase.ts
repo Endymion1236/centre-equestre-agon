@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, GoogleAuthProvider, FacebookAuthProvider, browserLocalPersistence, setPersistence } from "firebase/auth";
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, FacebookAuthProvider, browserLocalPersistence, setPersistence } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   initializeFirestore,
   getFirestore,
   memoryLocalCache,
@@ -29,6 +30,11 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
 export const auth = getAuth(app);
+const emulationDiagnostic = typeof window !== "undefined" && process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_DIAGNOSTIC_REPRISE_DEMO === "1" &&
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant" && app.options.projectId === "demo-club-assistant" &&
+  window.location.hostname === "127.0.0.1";
+if (emulationDiagnostic && !auth.emulatorConfig) connectAuthEmulator(auth, "http://127.0.0.1:19099");
 
 // ─── Firestore avec cache MÉMOIRE (memoryLocalCache) ───────────────────
 // On utilise un cache EN MÉMOIRE (pas IndexedDB) volontairement.
@@ -61,6 +67,7 @@ try {
   }
 }
 export const db = _db;
+if (emulationDiagnostic) connectFirestoreEmulator(db, "127.0.0.1", 18080);
 
 export const storage = getStorage(app);
 

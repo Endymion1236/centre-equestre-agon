@@ -20,6 +20,7 @@ if (getApps().length === 0) {
 
   if (clientEmail && privateKey) {
     app = initializeApp({
+      projectId,
       credential: cert({ projectId, clientEmail, privateKey }),
       storageBucket,
     });
