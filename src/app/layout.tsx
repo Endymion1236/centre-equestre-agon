@@ -3,6 +3,7 @@ import { Providers } from "@/components/Providers";
 import { SITE_CONFIG } from "@/lib/config";
 import "./globals.css";
 import CompteurVisites from "@/components/CompteurVisites";
+import AssistantSite from "@/components/public/AssistantSite";
 
 // Image de partage aux dimensions annoncées (1200x630). L'ancienne était
 // verticale (940x1672) : Facebook, WhatsApp et LinkedIn la recadraient.
@@ -115,6 +116,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             interne, qui ne recharge pas la page. Il s'abstient de lui-même
             sur les écrans du club (cf. components/CompteurVisites). */}
         <CompteurVisites />
+        {/* Bulle d'aide du site vitrine (absente des espaces connectés, cf. lib/assistant-site). */}
+        <AssistantSite />
       </body>
     </html>
   );

@@ -1,4 +1,4 @@
-import { getClubInfo } from "@/lib/club-info";
+import { getClubInfo, type ClubInfo } from "@/lib/club-info";
 import { libelleCartesSeances } from "@/lib/tarifs-reference";
 import { toParisDateString } from "@/lib/date-local";
 import { POIDS_MAX_PROMENADE, REGLES_PROMENADE, TARIF_EVALUATION } from "@/lib/promenades-securite";
@@ -17,19 +17,16 @@ import { POIDS_MAX_PROMENADE, REGLES_PROMENADE, TARIF_EVALUATION } from "@/lib/p
  *
  * ⚠️ Ne JAMAIS mettre l'IBAN / SIRET ici : la borne est publique.
  */
-export async function bornePromptSysteme(): Promise<string> {
-  const club = await getClubInfo();
-  const today = toParisDateString();
-
+/**
+ * Infos pratiques, tarifs de référence et règles de sécurité des promenades
+ * montées : partagés par la borne et l'assistant du site (lib/assistant-site-prompt),
+ * pour qu'ils ne divergent jamais.
+ */
+export function blocInfosTarifsSecurite(club: Pick<ClubInfo, "address" | "tel" | "email" | "website">): string {
   const reglesPromenades = (Object.keys(REGLES_PROMENADE) as (keyof typeof REGLES_PROMENADE)[])
     .map((k) => `- ${REGLES_PROMENADE[k].label} : ${REGLES_PROMENADE[k].resume}`)
     .join("\n");
-
-  return `Tu es Câlin, l'assistant vocal d'accueil du ${club.nom}. Tu es affiché sur une borne à l'entrée du club et tu discutes de vive voix avec les visiteurs.
-
-DATE DU JOUR : ${today}
-
-INFOS PRATIQUES :
+  return `INFOS PRATIQUES :
 - Adresse : ${club.address}
 - Téléphone : ${club.tel}
 - Email : ${club.email}
@@ -53,7 +50,18 @@ ${reglesPromenades}
 - En cas de doute sur le niveau : évaluation la veille à ${TARIF_EVALUATION} € ; sans évaluation validée, pas de remboursement si le niveau se révèle insuffisant sur place.
 - Le niveau est évalué par l'équipe au début de la promenade. Pantalon long et chaussures fermées obligatoires.
 
-PROMENADES EN MAIN À PONEY (activité DIFFÉRENTE — ne jamais confondre avec les promenades montées ci-dessus) :
+`;
+}
+
+export async function bornePromptSysteme(): Promise<string> {
+  const club = await getClubInfo();
+  const today = toParisDateString();
+
+  return `Tu es Câlin, l'assistant vocal d'accueil du ${club.nom}. Tu es affiché sur une borne à l'entrée du club et tu discutes de vive voix avec les visiteurs.
+
+DATE DU JOUR : ${today}
+
+${blocInfosTarifsSecurite(club)}PROMENADES EN MAIN À PONEY (activité DIFFÉRENTE — ne jamais confondre avec les promenades montées ci-dessus) :
 - Pour les tout-petits, à partir de 2 ans et demi.
 - L'enfant est sur le poney, et le poney est tenu en main par ses parents — ce n'est pas une promenade montée en autonomie. Les règles d'âge, de galop et de poids ci-dessus ne s'appliquent donc PAS.
 - Durée : 30 minutes, parcours autour de la mare de Lessay.

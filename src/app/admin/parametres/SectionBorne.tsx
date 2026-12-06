@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import SectionAssistantSite from "./SectionAssistantSite";
 import { nettoyerComptes, normaliserCompte, DOC_REGLAGE_BORNE } from "@/lib/borne-acces";
 
 export default function SectionBorne() {
@@ -111,6 +112,7 @@ export default function SectionBorne() {
           </p>
         </>
       )}
+      <SectionAssistantSite />
     </div>
   );
 }
