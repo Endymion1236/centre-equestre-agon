@@ -10,6 +10,7 @@ import { Card, Badge } from "@/components/ui";
 import { Loader2, Download, FileText, Building2, Receipt, Calculator, Printer, Sparkles, Bot, EyeOff } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
 import { DiagnosticLiensCaisse } from "./DiagnosticLiensCaisse";
+import { DiagnosticRepriseCaisseAtelier } from "./DiagnosticRepriseCaisseAtelier";
 import { BoutonControleBanque } from "./ControleBanque";
 import { BoutonRecapCartes } from "./RecapCartes";
 import { PLAN_COMPTABLE } from "@/lib/ventilation-comptable";
@@ -54,7 +55,7 @@ interface Payment {
 const accounts = PLAN_COMPTABLE;
 
 
-export default function ComptabilitePage() {
+export default function ComptabilitePage({ diagnosticReprise = false }: { diagnosticReprise?: boolean }) {
   const searchParams = useSearchParams();
   // Les panneaux de maintenance sont montés par PanneauxDebug selon ce
   // paramètre : l'écran comptable n'a plus à connaître lequel s'affiche.
@@ -760,6 +761,7 @@ export default function ComptabilitePage() {
               </div>
             )}
             <DiagnosticLiensCaisse />
+            {diagnosticReprise && <DiagnosticRepriseCaisseAtelier />}
           </Card>
 
           <Card padding="md" className="bg-blue-50 border-blue-500/8">
