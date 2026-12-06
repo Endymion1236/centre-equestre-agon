@@ -10,6 +10,7 @@
  * soldée sans numéro de facture est signalée à part par Cohérence.
  */
 
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_BUREAU } from "@/lib/assistant-paiement-en-ligne";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { verifyAuth } from "@/lib/api-auth";
@@ -31,6 +32,10 @@ export async function POST(req: NextRequest) {
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Commande introuvable" }, { status: 404 });
     const p = snap.data() as any;
+    if (estCommandeStageAssistant(ref.id, p)) {
+      return NextResponse.json({ code: "STAGE_ASSISTANT_BUREAU", error: MESSAGE_STAGE_ASSISTANT_BUREAU }, { status: 409 });
+    }
+
     if (p.status === "cancelled") {
       return NextResponse.json(
         { error: "Commande annulée : l'écart se traite par avoir ou remboursement, pas par recalage." },

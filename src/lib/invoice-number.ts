@@ -13,7 +13,7 @@
  */
 
 import { adminDb } from "@/lib/firebase-admin";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 
 // Le serveur tourne en UTC. Sans fuseau explicite, une facture émise le
 // 1er janvier à 00h30 à Agon porterait l'année précédente — et rouvrirait
@@ -29,23 +29,42 @@ export function anneeComptable(date: Date = new Date()): number {
 }
 
 /**
- * Attribue le prochain numéro d'une séquence, en transaction.
- * Une seule mécanique pour les factures et les avoirs : deux compteurs
- * distincts dans le même document, même garantie d'unicité.
+ * Réserve le prochain rang dans la transaction de l'appelant. Ce calcul
+ * lit le compteur partagé avec la caisse et n'écrit que sur appel explicite,
+ * pour permettre à l'appelant de terminer toutes ses lectures auparavant.
  */
+export async function preparerRangFacture(db: Firestore, tx: Transaction, champ: string) {
+  const ref = db.collection("settings").doc("invoiceCounter");
+  const snap = await tx.get(ref);
+  const actuel: unknown = snap.data()?.[champ] ?? 0;
+  if (typeof actuel !== "number" || !Number.isSafeInteger(actuel) || actuel < 0 ||
+      !Number.isSafeInteger(actuel + 1)) throw new Error("Compteur de facturation à vérifier.");
+  const sequence = actuel + 1;
+  return { sequence, appliquer: () => {
+    tx.set(ref, { [champ]: sequence, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  } };
+}
+
 async function prochainNumero(champ: string): Promise<number> {
-  const counterRef = adminDb.collection("settings").doc("invoiceCounter");
-  return adminDb.runTransaction(async (tx) => {
-    const snap = await tx.get(counterRef);
-    const current = snap.exists ? snap.data()?.[champ] || 0 : 0;
-    const next = current + 1;
-    if (snap.exists) {
-      tx.update(counterRef, { [champ]: next, updatedAt: FieldValue.serverTimestamp() });
-    } else {
-      tx.set(counterRef, { [champ]: next, updatedAt: FieldValue.serverTimestamp() });
-    }
-    return next;
+  return adminDb.runTransaction(async tx => {
+    const rang = await preparerRangFacture(adminDb, tx, champ);
+    rang.appliquer();
+    return rang.sequence;
   });
+}
+
+/** Numérotation et audit à valider dans la même transaction que le chèque. */
+export async function preparerFactureCheque(db: Firestore, tx: Transaction, date: Date, paiementId: string, acteur: string) {
+  const year = anneeComptable(date);
+  const rang = await preparerRangFacture(db, tx, `year_${year}`);
+  const invoiceNumber = `F-${year}-${String(rang.sequence).padStart(4, "0")}`;
+  return { invoiceNumber, appliquer: () => {
+    rang.appliquer();
+    tx.create(db.collection("invoice_audit").doc(paiementId), {
+      invoiceNumber, sequence: rang.sequence, year, type: "facture", paymentId: paiementId,
+      source: "assistant-cheque", attributedBy: acteur, attributedByEmail: null, attributedAt: FieldValue.serverTimestamp(),
+    });
+  } };
 }
 
 export async function attribuerNumeroFacture(opts: {

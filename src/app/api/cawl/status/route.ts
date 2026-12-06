@@ -6,6 +6,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { loadTemplate } from "@/lib/email-template-loader";
 import { awardLoyaltyPointsServer } from "@/lib/fidelite";
 import { confirmReservationsForPayment } from "@/lib/reservations";
+import { estCommandeStageAssistant } from "@/lib/assistant-paiement-en-ligne";
+import { traiterReglementStageAssistant } from "@/lib/assistant-reglement-stage";
 import { confirmerPlacesTenues } from "@/lib/places-tenues";
 import { cloreDeclarationsRegleesEnLigne } from "@/lib/declarations-reglees";
 import { moyenPaiementCawl, libelleEncaissementCawl } from "@/lib/cawl-moyen-paiement";
@@ -105,6 +107,7 @@ export async function GET(req: NextRequest) {
   // Le RETURNMAC est un secret partagé entre nous et CAWL, généré par CAWL
   // lors du createHostedCheckout. Sans cette vérification, n'importe qui
   // connaissant un hostedCheckoutId pourrait déclencher la confirmation.
+  let stageAssistant = estCommandeStageAssistant(paymentId);
   try {
     const sessionSnap = await adminDb
       .collection("cawl_sessions")
@@ -119,6 +122,7 @@ export async function GET(req: NextRequest) {
     const sessionData = sessionSnap.data() as SessionCawl;
     const storedReturnMac = sessionData?.returnMac || "";
     sessionPaymentId = sessionData?.paymentId || "";
+    stageAssistant ||= estCommandeStageAssistant(sessionPaymentId);
     // Montant DEMANDÉ à la création du checkout (écrit côté serveur) —
     // référentiel du contrôle de cohérence : un lien de paiement partiel
     // (ex. acompte 30€ envoyé par l'admin) attend 30€, pas le total.
@@ -221,6 +225,9 @@ export async function GET(req: NextRequest) {
       if (!snap.empty) { payRef = snap.docs[0].ref; pData = snap.docs[0].data() as Paiement; }
     }
 
+    stageAssistant ||= estCommandeStageAssistant(payRef?.id || effectivePaymentId, pData);
+    const retourRevueStage = () => NextResponse.redirect(new URL("/espace-cavalier/reservations?review=true", req.nextUrl.origin));
+
     if (payRef && pData && pData.status !== "paid") {
       const totalTTC = pData.totalTTC || 0;
 
@@ -275,6 +282,7 @@ export async function GET(req: NextRequest) {
       });
 
       if (!lockAcquired) {
+        if (stageAssistant) return retourRevueStage();
         console.log(
           `CAWL status: confirmation déjà traitée pour ${hostedCheckoutId} (stage=${stage}), redirect succès`
         );
@@ -338,7 +346,7 @@ export async function GET(req: NextRequest) {
       // Le paiement est encaissé : les places tenues deviennent définitives.
       // Non bloquant — un échec ici ne doit pas faire échouer l'encaissement,
       // la purge respecte de toute façon les paiements aboutis.
-      await confirmerPlacesTenues(payRef.id);
+      if (!stageAssistant) await confirmerPlacesTenues(payRef.id);
       // Une déclaration « je paierai au bureau » sur cette commande n'a plus
       // lieu d'être : la famille a finalement réglé en ligne.
       await cloreDeclarationsRegleesEnLigne(payRef.id, `CAWL-${hostedCheckoutId}`);
@@ -375,6 +383,15 @@ export async function GET(req: NextRequest) {
       });
 
       console.log(`✅ Payment ${payRef.id} mis à jour: ${isFullyPaid ? "paid" : "partial"} — +${montantPaye}€ (cumul ${newPaidTotal}€/${totalTTC}€)`);
+
+      if (stageAssistant) {
+        const resultat = await traiterReglementStageAssistant(adminDb, payRef.id);
+        // Le paiement est au journal, mais la famille ne doit pas recevoir
+        // une confirmation sur une réservation qu'il faut encore vérifier.
+        return resultat.ok
+          ? NextResponse.redirect(new URL("/espace-cavalier/reservations?success=true", req.nextUrl.origin))
+          : retourRevueStage();
+      }
 
       // ── Attribution des points de fidélité ────────────────────────
       // Attribuer sur le montant effectivement encaissé (acompte OU solde)
@@ -552,12 +569,17 @@ export async function GET(req: NextRequest) {
       console.warn(`Payment Firestore introuvable: paymentId=${paymentId}, ref=${ref}`);
     }
 
+    if (stageAssistant && !(pData as (Paiement & { assistantPlacesConfirmeesLe?: unknown }) | null)?.assistantPlacesConfirmeesLe) {
+      return retourRevueStage();
+    }
+
     return NextResponse.redirect(
       new URL(isDeposit ? `/espace-cavalier/reservations?success=true&deposit=true` : `/espace-cavalier/reservations?success=true`, req.nextUrl.origin)
     );
 
   } catch (error: any) {
     console.error("CAWL status error:", error);
-    return NextResponse.redirect(new URL(`/espace-cavalier/reservations?success=true`, req.nextUrl.origin));
+    const retour = stageAssistant ? "/espace-cavalier/reservations?review=true" : "/espace-cavalier/reservations?success=true";
+    return NextResponse.redirect(new URL(retour, req.nextUrl.origin));
   }
 }

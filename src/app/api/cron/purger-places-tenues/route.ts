@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { champsNiveauApresRetrait } from "@/lib/promenade-niveau";
+import { purgerPlacesExpireesCreneau, purgerPrioriteExpireeCreneau } from "@/lib/purge-places-transaction";
 import { adminDb } from "@/lib/firebase-admin";
 
 export const dynamic = "force-dynamic";
@@ -44,116 +44,27 @@ export async function GET(req: NextRequest) {
       .get();
 
     for (const doc of snap.docs) {
-      const c = doc.data() as any;
-      const list: any[] = c.enrolled || [];
-      const expirees = list.filter(
-        (e) => e?.pending && typeof e.holdUntil === "string" && e.holdUntil < maintenant
-      );
-      if (expirees.length === 0) continue;
-      creneauxExamines++;
-
-      // Pour chaque entrée expirée : le paiement a-t-il fini par aboutir ?
-      const aPaye = new Map<string, boolean>();
-      for (const e of expirees) {
-        const cle = `${e.familyId}|${e.childId}`;
-        if (aPaye.has(cle)) continue;
-        let regle = false;
-        try {
-          const pays = await adminDb
-            .collection("payments")
-            .where("familyId", "==", e.familyId)
-            .get();
-          regle = pays.docs.some((p) => {
-            const d = p.data() as any;
-            if (!((d.paidAmount || 0) > 0)) return false;
-            return (d.items || []).some((it: any) => {
-              if (it?.childId !== e.childId) return false;
-              const ids: string[] = Array.isArray(it.creneauIds) && it.creneauIds.length
-                ? it.creneauIds
-                : it.creneauId ? [it.creneauId] : [];
-              return ids.includes(doc.id);
-            });
-          });
-        } catch (err) {
-          // En cas de doute, on ne touche à rien : ne jamais désinscrire
-          // quelqu'un sur la foi d'une lecture qui a échoué.
-          console.error("[purge-places] lecture paiements impossible", e.familyId, err);
-          regle = true;
-        }
-        aPaye.set(cle, regle);
+      const liste = doc.get("enrolled");
+      if (!Array.isArray(liste) || !liste.some(e => e?.pending && typeof e.holdUntil === "string" && e.holdUntil < maintenant)) continue;
+      try {
+        const r = await purgerPlacesExpireesCreneau(adminDb, doc.ref, maintenant);
+        creneauxExamines += r.creneauxExamines;
+        placesLiberees += r.placesLiberees;
+        placesConfirmees += r.placesConfirmees;
+        details.push(...r.details);
+      } catch (e) {
+        // Échec de lecture d'une commande : pas de mutation du créneau.
+        console.error("[purge-places] créneau non modifié :", doc.id, e);
       }
-
-      const conserves: any[] = [];
-      for (const e of list) {
-        const estExpiree = expirees.includes(e);
-        if (!estExpiree) { conserves.push(e); continue; }
-        if (aPaye.get(`${e.familyId}|${e.childId}`)) {
-          // Payé malgré tout → on rend l'inscription définitive (et on lève
-          // la pré-inscription éventuelle, comme confirmerPlacesTenues).
-          const { pending, holdUntil, preinscription, preinscriptionMode, ...reste } = e;
-          conserves.push(reste);
-          placesConfirmees++;
-        } else if (e.preinscription) {
-          // La famille avait repris en ligne une place que l'admin lui avait
-          // pré-réservée, puis n'a pas réglé : on libère la tenue mais on
-          // RESTITUE la pré-inscription, pour ne pas perdre la place retenue.
-          const { pending, holdUntil, paymentMethod, ...reste } = e;
-          conserves.push(reste);
-          placesLiberees++;
-          details.push({
-            creneauId: doc.id,
-            date: c.date,
-            activityTitle: c.activityTitle,
-            childName: e.childName,
-            familyName: e.familyName,
-            holdUntil: e.holdUntil,
-          });
-        } else {
-          placesLiberees++;
-          details.push({
-            creneauId: doc.id,
-            date: c.date,
-            activityTitle: c.activityTitle,
-            childName: e.childName,
-            familyName: e.familyName,
-            holdUntil: e.holdUntil,
-          });
-        }
-      }
-
-      await doc.ref.update({ enrolled: conserves, enrolledCount: conserves.length, ...champsNiveauApresRetrait(c, conserves) });
     }
 
-    // ── Nettoyage des waitlistHold (priorité 24h de liste d'attente) ──
-    // Deux cas à lever : le hold EXPIRÉ (la famille n'a pas confirmé à
-    // temps), et le hold ORPHELIN — son entrée de liste d'attente n'existe
-    // plus ou n'est plus « notified » (reset de la base, ménage admin).
-    // Un orphelin bloque une place pour tout le monde et affiche à la
-    // famille une promesse fantôme (vécu après un reset pré-production).
     let holdsLeves = 0;
-    const entreeValide = new Map<string, boolean>();
     for (const doc of snap.docs) {
-      const h = (doc.data() as any).waitlistHold;
-      if (!h) continue;
-      let lever = false;
-      if (typeof h.until === "string" && h.until < maintenant) {
-        lever = true;
-      } else if (h.waitlistEntryId) {
-        if (!entreeValide.has(h.waitlistEntryId)) {
-          try {
-            const w = await adminDb.collection("waitlist").doc(String(h.waitlistEntryId)).get();
-            entreeValide.set(h.waitlistEntryId, w.exists && (w.data() as any)?.status === "notified");
-          } catch {
-            // Lecture impossible : on ne touche pas — mieux vaut un hold de
-            // trop pendant 15 minutes qu'une priorité retirée à tort.
-            entreeValide.set(h.waitlistEntryId, true);
-          }
-        }
-        if (!entreeValide.get(h.waitlistEntryId)) lever = true;
-      }
-      if (lever) {
-        await doc.ref.update({ waitlistHold: null });
-        holdsLeves++;
+      if (!doc.get("waitlistHold")) continue;
+      try {
+        if (await purgerPrioriteExpireeCreneau(adminDb, doc.ref, maintenant)) holdsLeves++;
+      } catch (e) {
+        console.error("[purge-places] priorité non modifiée :", doc.id, e);
       }
     }
     if (holdsLeves > 0) console.log(`[purge-places] ${holdsLeves} hold(s) de liste d'attente levé(s)`);

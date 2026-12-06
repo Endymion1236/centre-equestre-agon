@@ -12,7 +12,9 @@
  */
 
 import { createHash } from "crypto";
-import { adminDb } from "@/lib/firebase-admin";
+import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { atelierJournalCaisseServeur } from "./assistant-atelier-serveur";
+import { preparerEcritureJournalAtelier } from "./assistant-journal-transaction";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 export interface ServerEncaissement {
@@ -137,6 +139,16 @@ export async function preparerEncaissementServer(
  * Retourne l'ID Firestore du document créé.
  */
 export async function createEncaissementServer(data: ServerEncaissement): Promise<string> {
+  if (atelierJournalCaisseServeur() && adminAuth.app.options.projectId === "demo-club-assistant") {
+    const ref = adminDb.collection("encaissements").doc();
+    const { explicitDate, ...champs } = data;
+    const date = explicitDate ?? new Date();
+    await adminDb.runTransaction(async tx => {
+      const ajouter = await preparerEcritureJournalAtelier(adminDb, tx, ref, { ...champs, dateIso: date.toISOString() }, date);
+      ajouter();
+    });
+    return ref.id;
+  }
   const payload = await preparerEncaissementServer(data);
   const ref = await adminDb.collection("encaissements").add(payload);
   return ref.id;

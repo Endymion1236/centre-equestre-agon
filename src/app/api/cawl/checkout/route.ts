@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cawlSdk, CAWL_PSPID } from "@/lib/cawl";
 import { adminDb } from "@/lib/firebase-admin";
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_PAIEMENT } from "@/lib/assistant-paiement-en-ligne";
 import { FieldValue } from "firebase-admin/firestore";
 import { verifyAuth, isAdminToken } from "@/lib/api-auth";
 import { auditPaymentPricing, logPricingAudit, evaluatePaymentEnforcement } from "@/lib/server-pricing";
@@ -20,6 +21,11 @@ export async function POST(req: NextRequest) {
       items, familyId, familyEmail, familyName,
       depositPercent: depositPercentDemande, paymentId, stageDate, totalTTC, adminInitiated, lienPaiement,
     } = body;
+    // Tant qu'on n'a pas validé la limite de durée et le traitement d'un
+    // règlement en vol chez CAWL, ne pas créer de session pour le pilote.
+    if (estCommandeStageAssistant(paymentId)) {
+      return NextResponse.json({ error: MESSAGE_STAGE_ASSISTANT_PAIEMENT }, { status: 409 });
+    }
     // Réassignés plus bas si le serveur ramène le montant à l'acompte dû.
     let depositPercent: number = Number(depositPercentDemande) || 0;
 

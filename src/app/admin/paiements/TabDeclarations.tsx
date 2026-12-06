@@ -8,6 +8,7 @@ import {
   rejeterDeclarationPaiement,
   type DeclarationPaiement,
 } from "./declarations-actions";
+import { ChequesStagesAssistant } from "./ChequesStagesAssistant";
 import { nombreEcheances } from "@/lib/echeancier-paiement";
 
 interface TabDeclarationsProps {
@@ -112,6 +113,10 @@ export function TabDeclarations(props: TabDeclarationsProps) {
         <h2 className="font-display text-lg font-bold text-blue-800">Déclarations de paiement</h2>
         <span className="font-body text-xs text-slate-500">{declarations.length} en attente de confirmation</span>
       </div>
+
+      {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_ASSISTANT_BUREAU_DEMO === "1" &&
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant" &&
+        <ChequesStagesAssistant rafraichirPaiements={refreshAll} />}
 
       {declarations.length === 0 ? (
         <Card padding="lg" className="text-center">

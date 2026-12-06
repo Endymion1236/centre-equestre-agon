@@ -115,32 +115,49 @@ service cloud.firestore {
       allow read, create, update, delete: if isStaff();
     }
 
+    function estCommandeAssistant(valeur) {
+      return valeur is string && valeur.matches('asst_[a-f0-9]{64}');
+    }
+
     // ── Paiements / Encaissements ─────────────────────────────────────────
     match /payments/{docId} {
+      // Les références de réservation assistant sont réservées au serveur.
+      function paiementAssistant() {
+        return estCommandeAssistant(docId);
+      }
       allow read: if isStaff() || (isAuth() && resource.data.familyId == request.auth.uid);
       // Cavalier peut créer UNIQUEMENT un paiement pending à son nom, non payé
-      allow create: if isStaff()
-        || (isAuth()
-            && request.resource.data.familyId == request.auth.uid
-            && request.resource.data.status == "pending"
-            && (request.resource.data.paidAmount == 0 || !('paidAmount' in request.resource.data)));
+      allow create: if !paiementAssistant()
+        && request.resource.data.get('source', '') != 'assistant-stage'
+        && (isStaff()
+          || (isAuth()
+              && request.resource.data.familyId == request.auth.uid
+              && request.resource.data.status == "pending"
+              && (request.resource.data.paidAmount == 0 || !('paidAmount' in request.resource.data))));
       // Le cavalier peut updater SON propre paiement pending tant qu'il n'est pas
       // encaisse, sur un set ferme de champs metadata (stage info + acompte). Ca
       // permet a l'espace client de completer le paiement avant le checkout CAWL
       // sans necessiter un appel API admin. Empeche toute modification de
       // amount/familyId/status/etc.
-      allow update: if isAdmin()
-        || (isAuth()
-            && resource.data.familyId == request.auth.uid
-            && resource.data.status == "pending"
-            && resource.data.paidAmount == 0
-            && request.resource.data.familyId == resource.data.familyId
-            && request.resource.data.status == resource.data.status
-            && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['stageDate', 'stageTitle', 'acompteAmount', 'soldeAmount']));
-      // Seul l'admin peut supprimer un paiement
-      // Les confirmations CAWL passent par adminDb (bypass rules)
-      allow delete: if isAdmin();
+      allow update: if !paiementAssistant()
+        && resource.data.get('source', '') != 'assistant-stage'
+        && request.resource.data.get('source', '') != 'assistant-stage'
+        && (isAdmin()
+          || (isAuth()
+              && resource.data.familyId == request.auth.uid
+              && resource.data.status == "pending"
+              && resource.data.paidAmount == 0
+              && request.resource.data.familyId == resource.data.familyId
+              && request.resource.data.status == resource.data.status
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['stageDate', 'stageTitle', 'acompteAmount', 'soldeAmount'])));
+      // Seul l'admin peut supprimer un paiement classique. Pour les commandes
+      // assistant, le futur service d'annulation doit tenir compte des places.
+      allow delete: if !paiementAssistant() && resource.data.get('source', '') != 'assistant-stage' && isAdmin();
+    }
+    function caisseAtelierVerrouillee() {
+      return exists(/databases/$(database)/documents/assistant-journal-technique/caisse)
+        && get(/databases/$(database)/documents/assistant-journal-technique/caisse).data.get('actif', false) == true;
     }
     match /encaissements/{docId} {
       allow read: if isAdmin();
@@ -154,7 +171,10 @@ service cloud.firestore {
       // passent par addDoc côté client/serveur → soumises aux mêmes règles.
       // adminDb (Firebase Admin SDK) bypasse ces règles — utilisé uniquement par
       // les routes API server-side de confiance (ex: webhooks).
-      allow create: if isStaff();
+      allow create: if isStaff() && !caisseAtelierVerrouillee()
+        && !docId.matches('asst_cheque_[a-f0-9]{64}')
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''))
+        && request.resource.data.get('source', '') != 'assistant-cheque';
       // Update : interdit sauf modification de métadonnées de rapprochement
       // bancaire NON COMPTABLES :
       //  - 'remiseId' : rattache l'encaissement à un bordereau de remise
@@ -176,7 +196,7 @@ service cloud.firestore {
     // Aucune modification ni suppression possible, quel qu'en soit le motif.
     match /cloturesJournalieres/{docId} {
       allow read: if isAdmin();
-      allow create: if isAdmin();
+      allow create: if isAdmin() && !caisseAtelierVerrouillee();
       allow update, delete: if false;
     }
 
@@ -548,6 +568,7 @@ service cloud.firestore {
       // son choix, et fixer lui-même `status` (audit complémentaire).
       // On impose la famille, le statut initial, et une liste fermée de champs.
       allow create: if isAuth()
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''))
         && request.resource.data.familyId == request.auth.uid
         && request.resource.data.status == "pending_confirmation"
         && request.resource.data.montant is number
@@ -558,7 +579,10 @@ service cloud.firestore {
              'pendingEnrollments', 'reservationIds', 'forfaitPayloads',
              'chequeRef', 'dateEncaissement', 'createdAt'
            ]);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        && !estCommandeAssistant(resource.data.get('paymentId', ''))
+        && !estCommandeAssistant(request.resource.data.get('paymentId', ''));
+      allow delete: if isAdmin() && !estCommandeAssistant(resource.data.get('paymentId', ''));
     }
 
     // ── Pédagogie (progressions, niveaux) ────────────────────────────────

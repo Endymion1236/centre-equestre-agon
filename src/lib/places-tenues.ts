@@ -1,3 +1,4 @@
+import { estCommandeStageAssistant } from "./assistant-paiement-en-ligne";
 import { adminDb } from "@/lib/firebase-admin";
 import { ciblesDeCommande, freresAConfirmer, recreerSiAbsent } from "@/lib/places-tenues-regles";
 
@@ -62,6 +63,12 @@ export async function confirmerPlacesTenues(
     const paySnap = await adminDb.collection("payments").doc(paymentId).get();
     if (!paySnap.exists) return { confirmees, reinscrites };
     const pData = paySnap.data() as any;
+    if (estCommandeStageAssistant(paySnap.id, pData)) {
+      // Ne jamais rétablir séparément les jours d'une commande assistant.
+      const { traiterReglementStageAssistant } = await import("./assistant-reglement-stage");
+      const decision = await traiterReglementStageAssistant(adminDb, paySnap.id);
+      return { confirmees: decision.ok ? decision.confirmees : 0, reinscrites: 0 };
+    }
 
     // Créneaux que la commande désigne elle-même (creneauIds d'un stage,
     // creneauId d'un cours) : les seuls où une inscription peut être recréée.

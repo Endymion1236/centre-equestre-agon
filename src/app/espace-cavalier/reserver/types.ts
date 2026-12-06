@@ -5,6 +5,7 @@ import type { IdFormule } from "@/lib/creneau-sur-demande";
 /** Un créneau tel que l'écran de réservation le manipule. */
 export interface Creneau {
   id: string; activityId: string; activityTitle: string; activityType: string;
+  stageGroupId?: string;
   date: string; startTime: string; endTime: string; monitor: string;
   maxPlaces: number; enrolled: any[]; enrolledCount: number;
   priceHT: number; priceTTC?: number; tvaTaux: number;

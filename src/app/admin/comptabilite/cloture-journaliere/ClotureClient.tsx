@@ -5,6 +5,9 @@ import Link from "next/link";
 import {
   collection, getDocs, addDoc, query, where, orderBy, Timestamp, limit, serverTimestamp,
 } from "firebase/firestore";
+import { caisseAtelierLocale, messageCaisseAtelier } from "@/lib/assistant-atelier-client";
+import { instantStageParis } from "@/lib/assistant-debut-stage";
+import { authFetch } from "@/lib/auth-fetch";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { Card, Badge } from "@/components/ui";
@@ -40,7 +43,7 @@ interface Cloture {
 export default function ClotureJournaliereClient() {
   const { user } = useAuth();
   const { toast } = useToast();
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", dateStyle: "short" }).format(new Date());
   const [date, setDate] = useState(todayStr);
   const [historique, setHistorique] = useState<Cloture[]>([]);
   const [dayEnc, setDayEnc] = useState<any[]>([]);
@@ -52,12 +55,13 @@ export default function ClotureJournaliereClient() {
   async function fetchAll() {
     setLoading(true);
     try {
-      const debutJour = new Date(`${date}T00:00:00`);
-      const finJour = new Date(`${date}T23:59:59.999`);
+      const suivant = new Date(Date.parse(date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+      const debutJour = new Date(instantStageParis(date, "00:00") ?? Date.parse(date + "T00:00:00"));
+      const finJour = new Date(instantStageParis(suivant, "00:00") ?? Date.parse(suivant + "T00:00:00"));
       const qEnc = query(
         collection(db, "encaissements"),
         where("date", ">=", Timestamp.fromDate(debutJour)),
-        where("date", "<=", Timestamp.fromDate(finJour)),
+        where("date", "<", Timestamp.fromDate(finJour)),
         orderBy("date", "asc")
       );
       const snap = await getDocs(qEnc);
@@ -112,6 +116,17 @@ export default function ClotureJournaliereClient() {
 
     setClosing(true);
     try {
+      if (caisseAtelierLocale()) {
+        const rep = await authFetch("/api/admin/assistant-caisse", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "clore", jour: date, idsVus: dayEnc.map(e => e.id) }),
+        });
+        const res = await rep.json();
+        if (!rep.ok) toast(messageCaisseAtelier(res.raison), "warning");
+        else toast(`Clôture ${numeroZ(res.numero)} scellée`, "success");
+        await fetchAll();
+        return;
+      }
       const numero = prochainNumero;
 
       const encaissementHashes: string[] = [];

@@ -21,6 +21,7 @@
  * Auth admin obligatoire.
  */
 
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_BUREAU } from "@/lib/assistant-paiement-en-ligne";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuth } from "@/lib/api-auth";
@@ -61,6 +62,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Commande introuvable" }, { status: 404 });
     }
     const p = paySnap.data() as any;
+
+    if (estCommandeStageAssistant(paymentId, p)) {
+      return NextResponse.json({ code: "STAGE_ASSISTANT_BUREAU", error: MESSAGE_STAGE_ASSISTANT_BUREAU }, { status: 409 });
+    }
 
     // Destinataire : l'adresse portée par la commande, sinon celle de la fiche.
     let familyEmail = (p.familyEmail || "").trim();

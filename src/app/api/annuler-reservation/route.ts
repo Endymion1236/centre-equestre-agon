@@ -31,6 +31,7 @@
  * d'attendre la purge — la place repart tout de suite à la vente.
  */
 
+import { estCommandeStageAssistant, MESSAGE_STAGE_ASSISTANT_BUREAU } from "@/lib/assistant-paiement-en-ligne";
 import { NextRequest, NextResponse } from "next/server";
 import { champsNiveauApresRetrait } from "@/lib/promenade-niveau";
 import { adminDb } from "@/lib/firebase-admin";
@@ -64,6 +65,10 @@ export async function POST(req: NextRequest) {
       // confirmerait l'existence d'une commande à qui devine un identifiant.
       return NextResponse.json({ error: "Cette commande n'existe plus." }, { status: 404 });
     }
+    if (estCommandeStageAssistant(payRef.id, p)) {
+      return NextResponse.json({ code: "STAGE_ASSISTANT_BUREAU", error: MESSAGE_STAGE_ASSISTANT_BUREAU }, { status: 409 });
+    }
+
     if (p.status === "cancelled") {
       return NextResponse.json({ ok: true, dejaAnnule: true });
     }
@@ -118,7 +123,8 @@ export async function POST(req: NextRequest) {
           if (!snap.exists) return 0;
           const list: any[] = (snap.data() as any).enrolled || [];
           const conserves = list.filter(
-            (e) => !(e?.pending === true && e.familyId === uid && childIds.has(e.childId))
+            (e) => !(e?.pending === true && e.familyId === uid && childIds.has(e.childId) &&
+              e.assistantPaiementId == null && e.assistantDemandeId == null)
           );
           const n = list.length - conserves.length;
           if (n > 0) tx.update(ref, { enrolled: conserves, enrolledCount: conserves.length, ...champsNiveauApresRetrait(snap.data() as any, conserves) });

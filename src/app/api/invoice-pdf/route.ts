@@ -14,7 +14,8 @@ try {
 import React from "react";
 import { verifyAuth } from "@/lib/api-auth";
 import { generateSEPAQR } from "@/lib/payment-qr";
-import { adminDb } from "@/lib/firebase-admin";
+import { estCommandeStageAssistant } from "@/lib/assistant-paiement-en-ligne";
+import { adminAuth, adminDb } from "@/lib/firebase-admin";
 import { construireAffichageReglementsFacture } from "@/lib/facture-reglements";
 import { echeancierSepaFacture, type EcheancierFacture } from "@/lib/echeancier-sepa-facture";
 import { lignesPourPdf } from "@/lib/lignes-facture";
@@ -157,7 +158,34 @@ export async function POST(request: NextRequest) {
 
   try {
     const CLUB = await getClubInfo();
-    const body = await request.json();
+    let body = await request.json();
+    // Une facture du pilote est une pièce lue en base, jamais recomposée depuis la fiche
+    // courante ou les paramètres envoyés par le navigateur.
+    if (estCommandeStageAssistant(body?.paymentId)) {
+      const paymentId = body.paymentId as string;
+      const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+      const auteur = token ? await adminAuth.verifyIdToken(token, true).catch(() => null) : null;
+      const p = (await adminDb.collection("payments").doc(paymentId).get()).data();
+      if (!auteur || auteur.email_verified !== true || auteur.assistantDedie || auteur.service ||
+          !p || p.source !== "assistant-stage" || (p.familyId !== auteur.uid && auteur.admin !== true)) {
+        return NextResponse.json({ error: "Facture introuvable." }, { status: 404 });
+      }
+      const f = p.assistantFacture;
+      if (p.status !== "paid" || p.needsReview || p.assistantReceptionCheque?.decision !== "confirme" ||
+          !p.assistantPlacesConfirmeesLe || typeof p.invoiceNumber !== "string" || !/^F-\d{4}-\d{4,}$/.test(p.invoiceNumber) ||
+          !f || !Number.isFinite(Date.parse(f.emissionIso)) || !Array.isArray(f.items) ||
+          f.totalTTC !== p.totalTTC || f.totalTTC !== p.paidAmount || typeof f.totalHT !== "number") {
+        return NextResponse.json({ error: "Aucune facture définitive pour cette réservation." }, { status: 409 });
+      }
+      const date = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris" }).format(new Date(f.emissionIso));
+      body = { paymentId, invoiceNumber: p.invoiceNumber, date, documentType: "facture",
+        familyName: f.familyName, familyEmail: f.familyEmail, familyAddress: f.familyAddress,
+        items: f.items, totalTTC: f.totalTTC, totalHT: f.totalHT,
+        totalTVA: Math.round((f.totalTTC - f.totalHT) * 100) / 100,
+        paidAmount: f.totalTTC, paymentMode: "Chèque", paymentDate: date,
+        paymentDetails: [{ mode: "cheque", modeLabel: "Chèque", montant: f.totalTTC, date }],
+      };
+    }
     const {
       invoiceNumber, date, prestationDate,
       familyName, familyEmail, familyAddress,
