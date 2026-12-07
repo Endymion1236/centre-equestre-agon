@@ -46,11 +46,11 @@ test("diagnostic des commandes à zéro sur données fictives, sans écriture", 
   const journal = adminDb.collection("encaissements"), trace = journal.doc("id-ligne-privee");
   const hash = await hashEncaissement(donnees);
   await trace.create({ ...donnees, date, hash });
-  await journal.doc("avoir-fictif").create({ montant: -1, mode: "avoir", date });
+  await journal.doc("avoir-fictif").create({ montant: -1, mode: "avoir", date, paymentId: "avoir-lie-prive" });
   const nouveaux = [
     { mode: "prelevement_sepa", montant: 50, sepaEcheanceId: "echeance-privee" }, { mode: "cheque_differe", montant: 10 },
     { mode: "ancv", montant: 12 }, { mode: "pass_sport", montant: 50 },
-    { mode: "remboursement_cb", montant: -14 }, { mode: "mode_inconnu", montant: 8 },
+    { mode: "remboursement_cb", montant: -14, paymentId: "remboursement-lie-prive" }, { mode: "mode_inconnu", montant: 8 },
   ];
   for (const [i, l] of nouveaux.entries()) {
     const ligne = { ...l, dateIso };
@@ -59,6 +59,8 @@ test("diagnostic des commandes à zéro sur données fictives, sans écriture", 
   const commandes = adminDb.collection("payments");
   const dateCommande = Timestamp.fromDate(new Date("2031-01-31T23:15:00Z")); // février à Paris
   const p = { date: dateCommande, totalTTC: 100, familyName: "Famille-Fictive-Privée" };
+  await commandes.doc("avoir-lie-prive").create({ ...p, status:"paid", paidAmount:42 });
+  await commandes.doc("remboursement-lie-prive").create({ ...p, status:"paid", paidAmount:42 });
   await commandes.doc("commande-ancienne-privee").create({ ...p, status: "paid", paidAmount: 42 });
   await commandes.doc("commande-sans-lien-privee").create({ ...p, status: "partial", paidAmount: 62.35 });
   await commandes.doc("commande-annulee-privee").create({ ...p, status: "cancelled", paidAmount: 50 });
@@ -144,16 +146,18 @@ test("diagnostic des commandes à zéro sur données fictives, sans écriture", 
     await comparaison.getByText(/1 avec une écriture initiale positive liée · 5 sans lien direct/).waitFor();
     await comparaison.getByText(/1 avec une piste SEPA cohérente, 0 ambiguë\(s\), 4 sans piste SEPA/).waitFor();
     await comparaison.getByText(/Parmi ces commandes sans lien : 1 offerte/).waitFor();
+    await comparaison.getByText(/1 avec avoir ou bon seul, 1 avec correction ou remboursement seul/).waitFor();
     await comparaison.getByText(/Paiements en ligne : 1 référence/).waitFor();
     await comparaison.getByText(/Un lien absent ne prouve pas qu’un paiement manque/).waitFor();
     const reponseCouverture = await resultatCouverture;
     assert.equal(reponseCouverture.headers()["cache-control"], "private, no-store");
     const contenuCouverture = await reponseCouverture.text();
-    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee|echeance-privee|CAWL-REF-FICTIVE-PRIVEE|CHAMP-FICTIF-PRIVE|verrou-fictif-prive|MOTIF-PRIVE-FICTIF|offerte-fictive-privee|institution-fictive-privee/);
+    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee|echeance-privee|CAWL-REF-FICTIVE-PRIVEE|CHAMP-FICTIF-PRIVE|verrou-fictif-prive|MOTIF-PRIVE-FICTIF|offerte-fictive-privee|institution-fictive-privee|avoir-lie-prive|remboursement-lie-prive/);
     assert.deepEqual(JSON.parse(contenuCouverture), {
-      etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 6,
-      liees: 1, sansLien: 5, avecLienSansLignePositiveInitiale: 0, sansDate: 0, montantNonExploitable: 3,
+      etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 8,
+      liees: 1, sansLien: 5, avecLienSansLignePositiveInitiale: 2, sansDate: 0, montantNonExploitable: 3,
       montantMarquePayeSansLienCentimes: 8535,
+      natureLiensSansInitiale: { avoirOuBon:1, correctionOuRemboursement:1, tresorerie:0, mixtes:0, aVerifier:0 },
       pistesSepa: { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 4 },
       natureSansLien: { offertes: 1, institutionnelles: 1, aVerifier: 3 },
       pistesCarte: { commandesSansLien: 5, pisteCarte: 1, ambiguite: 0, traceSeule: 1, sansIndiceCarte: 3 },
