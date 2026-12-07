@@ -9,7 +9,7 @@ const project = "demo-club-assistant", local = "http://127.0.0.1:18185";
 const authLocal = "http://127.0.0.1:19099", journalLocal = "http://127.0.0.1:18080";
 const endpoint = local + "/api/admin/diagnostic-reprise-caisse";
 const couverture = local + "/api/admin/diagnostic-couverture-reglements?mois=2031-02";
-test("pistes SEPA et paiements en ligne sur données fictives, sans écriture", { timeout: 240_000 }, async () => {
+test("diagnostic des commandes à zéro sur données fictives, sans écriture", { timeout: 240_000 }, async () => {
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, project);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
@@ -63,6 +63,10 @@ test("pistes SEPA et paiements en ligne sur données fictives, sans écriture", 
   await commandes.doc("commande-sans-lien-privee").create({ ...p, status: "partial", paidAmount: 62.35 });
   await commandes.doc("commande-annulee-privee").create({ ...p, status: "cancelled", paidAmount: 50 });
   await commandes.doc("commande-zero-privee").create({ ...p, status: "paid", paidAmount: 0 });
+  await commandes.doc("offerte-fictive-privee").create({ ...p, status:"paid", paidAmount:0, totalTTC:0,
+    paymentMode:"offert", isFree:true, freeReason:"MOTIF-PRIVE-FICTIF" });
+  await commandes.doc("institution-fictive-privee").create({ ...p, status:"paid", paidAmount:0, totalTTC:0,
+    paymentMode:"institutionnel", isInstitutional:true });
   await commandes.doc("commande-carte-privee").create({ ...p, status: "partial", paidAmount: 23, paymentRef: "CAWL-REF-FICTIVE-PRIVEE" });
   await journal.doc("carte-fictive").create({ montant: 23, mode: "cb_online", date, dateIso,
     ref: "CAWL-REF-FICTIVE-PRIVEE", hash: await hashEncaissement({ montant: 23, mode: "cb_online", dateIso, ref: "CAWL-REF-FICTIVE-PRIVEE" }) });
@@ -96,8 +100,9 @@ test("pistes SEPA et paiements en ligne sur données fictives, sans écriture", 
     const couvertureAdmin = await lire(admin.jeton, couverture);
     assert.equal(couvertureAdmin.status, 200);
     const donneesAdmin = await couvertureAdmin.json();
-    assert.deepEqual(donneesAdmin.pistesSepa, { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 2 });
-    assert.deepEqual(donneesAdmin.pistesCarte, { commandesSansLien: 3, pisteCarte: 1, ambiguite: 0, traceSeule: 1, sansIndiceCarte: 1 });
+    assert.deepEqual(donneesAdmin.pistesSepa, { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 4 });
+    assert.deepEqual(donneesAdmin.natureSansLien, { offertes: 1, institutionnelles: 1, aVerifier: 3 });
+    assert.deepEqual(donneesAdmin.pistesCarte, { commandesSansLien: 5, pisteCarte: 1, ambiguite: 0, traceSeule: 1, sansIndiceCarte: 3 });
     assert.deepEqual(await empreintesMaj(), avant);
     const executablePath = process.env.ASSISTANT_DEMO_CHROMIUM;
     const args = ["--no-sandbox", "--disable-dev-shm-usage"];
@@ -136,20 +141,22 @@ test("pistes SEPA et paiements en ligne sur données fictives, sans écriture", 
     await comparaison.getByLabel("Mois de la commande").fill("2031-02");
     const resultatCouverture = page.waitForResponse(r => r.url() === couverture);
     await comparaison.getByRole("button", { name: "Comparer les commandes au journal" }).click();
-    await comparaison.getByText(/1 avec une écriture initiale positive liée · 3 sans lien direct/).waitFor();
-    await comparaison.getByText(/1 avec une piste SEPA cohérente, 0 ambiguë\(s\), 2 sans piste SEPA/).waitFor();
+    await comparaison.getByText(/1 avec une écriture initiale positive liée · 5 sans lien direct/).waitFor();
+    await comparaison.getByText(/1 avec une piste SEPA cohérente, 0 ambiguë\(s\), 4 sans piste SEPA/).waitFor();
+    await comparaison.getByText(/Parmi ces commandes sans lien : 1 offerte/).waitFor();
     await comparaison.getByText(/Paiements en ligne : 1 référence/).waitFor();
     await comparaison.getByText(/Un lien absent ne prouve pas qu’un paiement manque/).waitFor();
     const reponseCouverture = await resultatCouverture;
     assert.equal(reponseCouverture.headers()["cache-control"], "private, no-store");
     const contenuCouverture = await reponseCouverture.text();
-    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee|echeance-privee|CAWL-REF-FICTIVE-PRIVEE|CHAMP-FICTIF-PRIVE|verrou-fictif-prive/);
+    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee|echeance-privee|CAWL-REF-FICTIVE-PRIVEE|CHAMP-FICTIF-PRIVE|verrou-fictif-prive|MOTIF-PRIVE-FICTIF|offerte-fictive-privee|institution-fictive-privee/);
     assert.deepEqual(JSON.parse(contenuCouverture), {
-      etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 4,
-      liees: 1, sansLien: 3, avecLienSansLignePositiveInitiale: 0, sansDate: 0, montantNonExploitable: 1,
+      etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 6,
+      liees: 1, sansLien: 5, avecLienSansLignePositiveInitiale: 0, sansDate: 0, montantNonExploitable: 3,
       montantMarquePayeSansLienCentimes: 8535,
-      pistesSepa: { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 2 },
-      pistesCarte: { commandesSansLien: 3, pisteCarte: 1, ambiguite: 0, traceSeule: 1, sansIndiceCarte: 1 },
+      pistesSepa: { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 4 },
+      natureSansLien: { offertes: 1, institutionnelles: 1, aVerifier: 3 },
+      pistesCarte: { commandesSansLien: 5, pisteCarte: 1, ambiguite: 0, traceSeule: 1, sansIndiceCarte: 3 },
     });
     await comparaison.getByLabel("Mois de la commande").fill("2031-03");
     assert.equal(await comparaison.getByRole("status").count(), 0);
