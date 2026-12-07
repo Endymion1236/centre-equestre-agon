@@ -23,3 +23,17 @@ Le test lance le serveur de développement sur 127.0.0.1:18185. Avec un
 Chromium local, renseigner `ASSISTANT_DEMO_CHROMIUM`. Pour toute future
 proposition de mise en service : examen de sécurité, accord explicite et
 validation du seul diagnostic. Ne pas élargir les droits d’inscription.
+
+## Comparaison des commandes (proposition séparée)
+
+Depuis la même page, la comparaison isolée prend le mois **de la commande**
+(heure de Paris), mais peut retrouver un lien dans n’importe quel mois
+du journal stocké. Elle ne s’appuie pas sur les lignes reconstituées de
+l’écran paiements. Les commandes et les écritures sont projetées dans une
+seule transaction en lecture seule, au maximum 5 000 par ensemble ; aucun
+résultat partiel. Le total « déclaré payé » ne réutilise jamais le montant
+facturé comme substitut. Ce rapprochement ne tranche pas les règlements
+groupés, les imports ou les paiements justifiés ailleurs. Il ne valide ni
+le FEC ni le solde d’une commande, et n’autorise aucune inscription.
+
+Testé uniquement avec des données fictives ; déploiement séparé sur accord.

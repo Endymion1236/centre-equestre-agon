@@ -1,0 +1,47 @@
+"use client";
+import { useState, type FormEvent } from "react";
+import { authFetch } from "@/lib/auth-fetch";
+import type { mesurerCouvertureReglements } from "@/lib/diagnostic-couverture-reglements";
+
+type Bilan = Extract<ReturnType<typeof mesurerCouvertureReglements>, { etat: "controle_disponible" }>;
+const moisParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit" });
+const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+
+export function DiagnosticCouvertureReglements() {
+  const [mois, setMois] = useState(() => moisParis.format(new Date()));
+  const [bilan, setBilan] = useState<Bilan>();
+  const [enCours, setEnCours] = useState(false);
+  const [erreur, setErreur] = useState("");
+  async function lancer(e: FormEvent) {
+    e.preventDefault();
+    if (enCours) return;
+    setBilan(undefined); setErreur(""); setEnCours(true);
+    try {
+      const r = await authFetch("/api/admin/diagnostic-couverture-reglements?" + new URLSearchParams({ mois }), { cache: "no-store" });
+      if (!r.ok) {
+        setErreur(r.status === 422 ? "Aucun bilan partiel n’est affiché." : "Comparaison indisponible.");
+        return;
+      }
+      const d = await r.json();
+      if (d.etat !== "controle_disponible" || d.mois !== mois) { setErreur("Comparaison indisponible."); return; }
+      setBilan(d);
+    } catch { setErreur("Comparaison indisponible."); } finally { setEnCours(false); }
+  }
+  return <section aria-label="Comparaison des commandes et du journal" className="mt-4 border-t pt-4 text-sm">
+    <form onSubmit={lancer} className="flex flex-wrap gap-2">
+      <label>Mois de la commande <input type="month" required disabled={enCours} value={mois}
+        onChange={e => { setMois(e.target.value); setBilan(undefined); setErreur(""); }} /></label>
+      <button type="submit" disabled={enCours}>Comparer les commandes au journal</button>
+    </form>
+    {erreur && <p role="alert">{erreur}</p>}
+    {bilan && <div role="status">
+      <p>{bilan.commandesExaminees} commandes signalées payées ou réglées en partie pour {bilan.mois}.</p>
+      <p>{bilan.liees} avec une écriture initiale positive liée · {bilan.sansLien} sans lien direct
+        {" · "}{bilan.avecLienSansLignePositiveInitiale} avec un lien, mais sans écriture initiale positive.</p>
+      <p>Montant déclaré payé sur les commandes sans lien : {euros.format(bilan.montantMarquePayeSansLienCentimes / 100)}.</p>
+      <p>{bilan.montantNonExploitable} montant(s) payé(s) non exploitable(s) pour ce mois ; {bilan.sansDate} commande(s) sans date, tous mois confondus.</p>
+      <p>Un lien absent ne prouve pas qu’un paiement manque. Les paiements groupés, imports et corrections restent à vérifier.
+        Aucune écriture modifiée, aucune inscription ouverte.</p>
+    </div>}
+  </section>;
+}
