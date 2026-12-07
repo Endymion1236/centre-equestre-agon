@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { contexteDiagnosticReprise } from "@/lib/diagnostic-reprise-acces";
+import { resumerCommandesSansLien } from "@/lib/diagnostic-commandes-zero";
 import { pistesCarte, type Trace } from "@/lib/diagnostic-pistes-carte";
 import { pistesSepa } from "@/lib/diagnostic-pistes-sepa";
 import { commandeDansCouverture, mesurerCouvertureReglements, moisCouvertureValide, PLAFOND_COUVERTURE } from "@/lib/diagnostic-couverture-reglements";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
     return json({ error: "Un mois au format AAAA-MM est requis." }, 400);
   try {
     const bilan = await adminDb.runTransaction(async tx => {
-      const commandes = await tx.get(adminDb.collection("payments").select("date", "status", "paidAmount", "orderId", "paymentRef").limit(PLAFOND_COUVERTURE + 1));
+      const commandes = await tx.get(adminDb.collection("payments").select("date", "status", "paidAmount", "orderId", "paymentRef", "totalTTC", "paymentMode", "isFree", "isInstitutional").limit(PLAFOND_COUVERTURE + 1));
       if (commandes.size > PLAFOND_COUVERTURE) return null;
       const journal = await tx.get(adminDb.collection("encaissements").select("paymentId", "montant", "mode", "correctionDe",
         "retablitDe", "isAvoir", "isApportCaisse", "isVersementBanque", "sepaEcheanceId", "ref").limit(PLAFOND_COUVERTURE + 1));
@@ -34,7 +35,9 @@ export async function GET(req: NextRequest) {
         const date = d.get("date"), orderId: unknown = d.get("orderId");
         return { id: d.id, date: typeof date?.toDate === "function" ? date.toDate() : undefined,
           status: d.get("status"), paidAmount: d.get("paidAmount"),
-          orderId: typeof orderId === "string" ? orderId : undefined, paymentRef: d.get("paymentRef") };
+          orderId: typeof orderId === "string" ? orderId : undefined, paymentRef: d.get("paymentRef"),
+          totalTTC: d.get("totalTTC"), paymentMode: d.get("paymentMode"),
+          isFree: d.get("isFree"), isInstitutional: d.get("isInstitutional") };
       });
       const recus = journal.docs.map(d => ({
         id: d.id, ref: d.get("ref"), paymentId: d.get("paymentId"), montant: d.get("montant"), mode: d.get("mode"),
@@ -54,21 +57,23 @@ export async function GET(req: NextRequest) {
       } : null;
       const eligibles = ordres.map(c => ({ ...c, aExaminer: commandeDansCouverture(c, mois) }));
       const idsLies = new Set(recus.map(r => r.paymentId));
-      const idsSansLien = eligibles.filter(c => c.aExaminer && !idsLies.has(c.id)).map(c => c.id);
+      const sansLien = eligibles.filter(c => c.aExaminer && !idsLies.has(c.id));
+      const idsSansLien = sansLien.map(c => c.id);
+      const natureSansLien = sansLien.length === couverture.sansLien ? resumerCommandesSansLien(sansLien) : null;
       // Au plus trois requêtes ciblées. Aucune lecture des sessions ou données de paiement sensibles.
       const limiteTraces = 500;
       if (idsSansLien.length !== couverture.sansLien || idsSansLien.length > 90)
-        return { ...couverture, pistesSepa: sepa, pistesCarte: null };
+        return { ...couverture, natureSansLien, pistesSepa: sepa, pistesCarte: null };
       const traces: Trace[] = [];
       for (let i = 0; i < idsSansLien.length; i += 30) {
         const snap = await tx.get(adminDb.collection("cawl_confirmations")
           .where("paymentId", "in", idsSansLien.slice(i, i + 30)).select("paymentId", "source", "amountCents")
           .limit(limiteTraces - traces.length + 1));
-        if (traces.length + snap.size > limiteTraces) return { ...couverture, pistesSepa: sepa, pistesCarte: null };
+        if (traces.length + snap.size > limiteTraces) return { ...couverture, natureSansLien, pistesSepa: sepa, pistesCarte: null };
         traces.push(...snap.docs.map(d => ({ paymentId: d.get("paymentId"), source: d.get("source"), amountCents: d.get("amountCents") })));
       }
       const carte = pistesCarte(eligibles, recus, traces, true);
-      return { ...couverture, pistesSepa: sepa, pistesCarte: carte?.commandesSansLien === couverture.sansLien ? carte : null };
+      return { ...couverture, natureSansLien, pistesSepa: sepa, pistesCarte: carte?.commandesSansLien === couverture.sansLien ? carte : null };
     }, { readOnly: true });
     if (!bilan || bilan.etat !== "controle_disponible")
       return json({ error: "Aucun bilan partiel n’est affiché." }, 422);
