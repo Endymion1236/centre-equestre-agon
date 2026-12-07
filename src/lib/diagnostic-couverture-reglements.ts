@@ -20,6 +20,17 @@ function lignePositiveInitiale(l: Ligne) {
     !l.correctionDe && !l.retablitDe && !l.mode.startsWith("remboursement_");
 }
 
+export function commandeDansCouverture(c: Commande, mois: string) {
+  return commandeADateValide(c) && calendrier.format(c.date) === mois && commandeSignaleeReglee(c);
+}
+function commandeADateValide(c: Commande): c is Commande & { date: Date } {
+  return c.date instanceof Date && Number.isFinite(c.date.getTime());
+}
+function commandeSignaleeReglee(c: Commande) {
+  return c.status !== "cancelled" && (c.status === "paid" ||
+    (typeof c.paidAmount === "number" && c.paidAmount > 0));
+}
+
 export function mesurerCouvertureReglements(
   mois: string, commandes: readonly Commande[], journal: readonly Ligne[], complet: boolean,
 ) {
@@ -38,10 +49,9 @@ export function mesurerCouvertureReglements(
     ids.add(c.id);
     // Reprend le périmètre du signal écran, pas son repli sur le total facturé.
     const centimes = enCentimes(c.paidAmount);
-    if (c.status === "cancelled" ||
-        (c.status !== "paid" && !(typeof c.paidAmount === "number" && c.paidAmount > 0))) continue;
-    if (!c.date || !Number.isFinite(c.date.getTime())) { sansDate++; continue; }
-    if (calendrier.format(c.date) !== mois) continue;
+    if (!commandeSignaleeReglee(c)) continue;
+    if (!commandeADateValide(c)) { sansDate++; continue; }
+    if (!commandeDansCouverture(c, mois)) continue;
     examinees++;
     if (centimes === null || centimes <= 0) montantNonExploitable++;
     if (!liens.has(c.id)) {

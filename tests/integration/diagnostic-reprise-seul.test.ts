@@ -9,7 +9,7 @@ const project = "demo-club-assistant", local = "http://127.0.0.1:18185";
 const authLocal = "http://127.0.0.1:19099", journalLocal = "http://127.0.0.1:18080";
 const endpoint = local + "/api/admin/diagnostic-reprise-caisse";
 const couverture = local + "/api/admin/diagnostic-couverture-reglements?mois=2031-02";
-test("diagnostic seul sur main, dans l’écran comptable et sur données fictives", { timeout: 240_000 }, async () => {
+test("pistes SEPA dans l’écran comptable sur données fictives, sans écriture", { timeout: 240_000 }, async () => {
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, project);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
   assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, "127.0.0.1:19099");
@@ -48,7 +48,7 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
   await trace.create({ ...donnees, date, hash });
   await journal.doc("avoir-fictif").create({ montant: -1, mode: "avoir", date });
   const nouveaux = [
-    { mode: "prelevement_sepa", montant: 50 }, { mode: "cheque_differe", montant: 10 },
+    { mode: "prelevement_sepa", montant: 50, sepaEcheanceId: "echeance-privee" }, { mode: "cheque_differe", montant: 10 },
     { mode: "ancv", montant: 12 }, { mode: "pass_sport", montant: 50 },
     { mode: "remboursement_cb", montant: -14 }, { mode: "mode_inconnu", montant: 8 },
   ];
@@ -60,10 +60,12 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
   const dateCommande = Timestamp.fromDate(new Date("2031-01-31T23:15:00Z")); // février à Paris
   const p = { date: dateCommande, totalTTC: 100, familyName: "Famille-Fictive-Privée" };
   await commandes.doc("commande-ancienne-privee").create({ ...p, status: "paid", paidAmount: 42 });
-  await commandes.doc("commande-sans-lien-privee").create({ ...p, status: "partial", paidAmount: 12.35 });
+  await commandes.doc("commande-sans-lien-privee").create({ ...p, status: "partial", paidAmount: 62.35 });
   await commandes.doc("commande-annulee-privee").create({ ...p, status: "cancelled", paidAmount: 50 });
   await commandes.doc("commande-zero-privee").create({ ...p, status: "paid", paidAmount: 0 });
-  const empreintesMaj = async () => (await Promise.all([journal.get(), commandes.get()])).map(snap => snap.docs.map(d =>
+  const echeances = adminDb.collection("echeances-sepa");
+  await echeances.doc("echeance-privee").create({ montant: 50, status: "preleve", paymentId: "commande-sans-lien-privee", familyName: "Famille-Fictive-Privée" });
+  const empreintesMaj = async () => (await Promise.all([journal.get(), commandes.get(), echeances.get()])).map(snap => snap.docs.map(d =>
     [d.id, d.updateTime.seconds, d.updateTime.nanoseconds]));
   const avant = await empreintesMaj();
   const moteur = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "18185"], {
@@ -85,7 +87,14 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     assert.equal((await lire(admin.jeton, couverture + "&mois=2031-01")).status, 400);
     assert.equal((await lire(admin.jeton, endpoint + "?du=2031-02-01")).status, 400);
     assert.equal((await lire(admin.jeton, local + "/api/admin/assistant-cheques")).status, 404);
-    navigateur = await chromium.launch({ executablePath: process.env.ASSISTANT_DEMO_CHROMIUM || undefined, args: ["--no-sandbox"] });
+    const couvertureAdmin = await lire(admin.jeton, couverture);
+    assert.equal(couvertureAdmin.status, 200);
+    assert.deepEqual((await couvertureAdmin.json()).pistesSepa,
+      { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 1 });
+    assert.deepEqual(await empreintesMaj(), avant);
+    const executablePath = process.env.ASSISTANT_DEMO_CHROMIUM;
+    const args = ["--no-sandbox", "--disable-dev-shm-usage"];
+    navigateur = await chromium.launch({ executablePath, args });
     const page = await navigateur.newPage();
     await page.route("**/*", route => [local, authLocal, journalLocal].some(o => route.request().url().startsWith(o + "/"))
       ? route.continue() : route.abort());
@@ -121,15 +130,17 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     const resultatCouverture = page.waitForResponse(r => r.url() === couverture);
     await comparaison.getByRole("button", { name: "Comparer les commandes au journal" }).click();
     await comparaison.getByText(/1 avec une écriture initiale positive liée · 2 sans lien direct/).waitFor();
+    await comparaison.getByText(/1 avec une piste SEPA cohérente, 0 ambiguë\(s\), 1 sans piste SEPA/).waitFor();
     await comparaison.getByText(/Un lien absent ne prouve pas qu’un paiement manque/).waitFor();
     const reponseCouverture = await resultatCouverture;
     assert.equal(reponseCouverture.headers()["cache-control"], "private, no-store");
     const contenuCouverture = await reponseCouverture.text();
-    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee/);
+    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee|echeance-privee/);
     assert.deepEqual(JSON.parse(contenuCouverture), {
       etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 3,
       liees: 1, sansLien: 2, avecLienSansLignePositiveInitiale: 0, sansDate: 0, montantNonExploitable: 1,
-      montantMarquePayeSansLienCentimes: 1235,
+      montantMarquePayeSansLienCentimes: 6235,
+      pistesSepa: { pisteSepaUnique: 1, pisteSepaAmbigue: 0, sansPisteSepa: 1 },
     });
     await comparaison.getByLabel("Mois de la commande").fill("2031-03");
     assert.equal(await comparaison.getByRole("status").count(), 0);
