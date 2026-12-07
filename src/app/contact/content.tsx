@@ -14,7 +14,7 @@ function parseAddress(full: string): { street: string; zipCity: string } {
   return { street: full, zipCity: "" };
 }
 
-export function ContactPageContent() {
+export function ContactPageContent({ demandeEssai = false }: { demandeEssai?: boolean }) {
   const { vitrine } = useVitrine();
   const address = vitrine.infos.adresse || `${SITE_CONFIG.address.street}, ${SITE_CONFIG.address.zip} ${SITE_CONFIG.address.city}`;
   const { street, zipCity } = parseAddress(address);
@@ -90,7 +90,7 @@ export function ContactPageContent() {
               <a href={SITE_CONFIG.social.facebook} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-5 py-3 font-body text-xs font-bold text-blue-700 no-underline hover:border-blue-200"><Facebook size={16} /> Suivre la vie du club sur Facebook</a>
             </div>
 
-            <ContactForm />
+            <ContactForm key={demandeEssai ? "essai" : "general"} demandeEssai={demandeEssai} />
           </div>
         </section>
 

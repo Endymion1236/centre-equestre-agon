@@ -43,6 +43,20 @@ export function TarifsContent() {
 
   return (
     <>
+      <section id="premiere-annee" aria-labelledby="titre-premiere-annee" className="scroll-mt-24 bg-cream px-6 py-10 sm:py-14">
+        <div className="mx-auto grid max-w-[1120px] gap-6 rounded-[28px] border border-blue-100 bg-white p-6 shadow-[0_12px_38px_rgba(12,26,46,0.06)] sm:p-9 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <p className="font-body text-xs font-bold uppercase tracking-widest text-gold-700">Cours débutants · à l’année</p>
+            <h2 id="titre-premiere-annee" className="mt-2 font-display text-3xl font-bold text-blue-950">Mon enfant n’a jamais monté</h2>
+            <p className="mt-3 max-w-xl font-body text-sm leading-relaxed text-slate-600">Pas besoin d’avoir déjà monté. La période d’essai permet de découvrir le poney et le groupe avant de s’inscrire à l’année. Donnez-nous l’âge de votre enfant et vos disponibilités : on vous aidera à trouver le bon créneau.</p>
+            <p className="mt-4 font-body text-sm text-blue-950"><strong className="font-display text-2xl">550 €</strong> le forfait première année.</p>
+          </div>
+          <div className="flex flex-col gap-3">
+            <Link href="/contact?demande=essai#demande-essai" className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3.5 text-center font-body text-sm font-bold text-white no-underline">Demander un essai <ArrowRight size={15} /></Link>
+            <Link href="/planning?type=cours" className="rounded-xl border border-blue-200 px-5 py-3.5 text-center font-body text-sm font-bold text-blue-800 no-underline">Voir le planning des cours</Link>
+          </div>
+        </div>
+      </section>
       <section className="bg-cream px-6 py-16 sm:py-20">
         <div className="mx-auto max-w-[1120px]">
           <div className="mb-10 text-center"><div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Stages vacances</div><h2 className="mt-3 font-display text-3xl font-bold text-blue-950 sm:text-4xl">Une semaine complète à poney</h2><p className="mx-auto mt-4 max-w-2xl font-body text-base leading-relaxed text-slate-500">Les groupes sont organisés par âge et niveau. La réservation affiche les dates et horaires réellement disponibles.</p></div>
@@ -115,12 +129,16 @@ export function TarifsContent() {
             <div className="rounded-[28px] border border-blue-500/[0.08] bg-white p-5 shadow-[0_18px_50px_rgba(12,26,46,0.05)] sm:p-6">
               <div className="mb-5"><div className="font-body text-[11px] font-bold uppercase tracking-[0.16em] text-gold-500">Forfaits annuels</div><h2 className="mt-2 font-display text-2xl font-bold text-blue-950">Choisissez la fréquence qui convient</h2></div>
               <div className="grid gap-3">
-                {annualCourses.map((course, index) => (
+                {annualCourses.map((course, index) => {
+                  // Les anciennes lignes « Trimestre » ne sont pas un prix annuel vérifié.
+                  const periodeAmbigue = /trimestr/i.test(course.freq || "");
+                  return (
                   <div key={`${course.label}-${index}`} className="flex items-center justify-between gap-5 rounded-[20px] border border-blue-500/[0.07] bg-cream p-5">
-                    <div><div className="font-display text-lg font-bold text-blue-950">{course.label}</div><div className="mt-1 font-body text-xs text-slate-400">{course.level}{course.freq ? ` · ${course.freq}` : ""}</div></div>
-                    <div className="flex-shrink-0 text-right">{course.from ? <div className="font-body text-xs text-slate-400">à partir de</div> : null}<div className="font-display text-2xl font-bold text-blue-700">{course.price}€</div><div className="font-body text-xs text-slate-400">forfait annuel</div></div>
+                    <div><div className="font-display text-lg font-bold text-blue-950">{course.label}</div><div className="mt-1 font-body text-xs text-slate-400">{course.level}{course.freq && !periodeAmbigue ? ` · ${course.freq}` : ""}</div></div>
+                    <div className="flex-shrink-0 text-right">{periodeAmbigue ? <Link href="/contact" className="font-body text-xs font-bold text-blue-800">Demander le tarif</Link> : <>{course.from ? <div className="font-body text-xs text-slate-400">à partir de</div> : null}<div className="font-display text-2xl font-bold text-blue-700">{course.price}€</div><div className="font-body text-xs text-slate-400">forfait annuel</div></>}</div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

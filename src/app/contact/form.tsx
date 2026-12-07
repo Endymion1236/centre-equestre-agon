@@ -25,8 +25,11 @@ const initialForm: FormState = {
 
 const inputClass = "w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 font-body text-sm text-blue-950 outline-none transition-colors placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-50";
 
-export function ContactForm() {
-  const [form, setForm] = useState<FormState>(initialForm);
+const SUJET_ESSAI = "Demande d’essai – équitation débutant";
+
+export function ContactForm({ demandeEssai = false }: { demandeEssai?: boolean }) {
+  const formInitial = demandeEssai ? { ...initialForm, subject: SUJET_ESSAI } : initialForm;
+  const [form, setForm] = useState<FormState>(formInitial);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError] = useState("");
 
@@ -46,7 +49,7 @@ export function ContactForm() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Le message n’a pas pu être envoyé.");
       setStatus("sent");
-      setForm(initialForm);
+      setForm(formInitial);
     } catch (submissionError) {
       setStatus("error");
       setError(submissionError instanceof Error ? submissionError.message : "Une erreur est survenue.");
@@ -65,11 +68,11 @@ export function ContactForm() {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-[26px] border border-blue-500/[0.08] bg-white p-6 shadow-[0_20px_55px_rgba(12,26,46,0.07)] sm:p-8">
+    <form id="demande-essai" onSubmit={submit} className="scroll-mt-24 rounded-[26px] border border-blue-500/[0.08] bg-white p-6 shadow-[0_20px_55px_rgba(12,26,46,0.07)] sm:p-8">
       <div className="mb-7">
         <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Écrivez-nous</div>
-        <h2 className="mt-2 font-display text-2xl font-bold text-blue-950">Parlez-nous de votre projet</h2>
-        <p className="mt-2 font-body text-sm leading-relaxed text-slate-500">Âge, niveau, dates souhaitées, nombre de personnes : plus nous avons de contexte, plus la réponse sera précise.</p>
+        <h2 className="mt-2 font-display text-2xl font-bold text-blue-950">{demandeEssai ? "Demander un essai" : "Parlez-nous de votre projet"}</h2>
+        <p className="mt-2 font-body text-sm leading-relaxed text-slate-500">{demandeEssai ? "Indiquez l’âge de votre enfant et vos disponibilités. L’équipe vous proposera un créneau adapté ; ce formulaire ne réserve pas de place." : "Âge, niveau, dates souhaitées, nombre de personnes : plus nous avons de contexte, plus la réponse sera précise."}</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -101,6 +104,7 @@ export function ContactForm() {
           <option>Stage vacances</option>
           <option>Balade à cheval</option>
           <option>Cours réguliers / forfait annuel</option>
+          <option>{SUJET_ESSAI}</option>
           <option>Anniversaire</option>
           <option>Compétition</option>
           <option>Groupe / collectivité</option>
