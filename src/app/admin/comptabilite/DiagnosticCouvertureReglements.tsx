@@ -3,9 +3,11 @@ import { useState, type FormEvent } from "react";
 import { authFetch } from "@/lib/auth-fetch";
 import type { mesurerCouvertureReglements } from "@/lib/diagnostic-couverture-reglements";
 
+import type { resumerCommandesSansLien } from "@/lib/diagnostic-commandes-zero";
 import type { pistesCarte } from "@/lib/diagnostic-pistes-carte";
 
 type Bilan = Extract<ReturnType<typeof mesurerCouvertureReglements>, { etat: "controle_disponible" }> & {
+  natureSansLien?: ReturnType<typeof resumerCommandesSansLien> | null;
   pistesCarte?: ReturnType<typeof pistesCarte>;
   pistesSepa?: { pisteSepaUnique: number; pisteSepaAmbigue: number; sansPisteSepa: number } | null;
 };
@@ -54,6 +56,9 @@ export function DiagnosticCouvertureReglements() {
           {" "}{bilan.pistesCarte.ambiguite} cas ambigu(s), {bilan.pistesCarte.sansIndiceCarte} sans indice.
           Ce contrôle ne confirme aucun règlement.</p>
         : <p>Vérification complémentaire des paiements en ligne indisponible.</p>)}
+      {bilan.sansLien > 0 && bilan.natureSansLien && <p>Parmi ces commandes sans lien : {bilan.natureSansLien.offertes} offerte(s),
+        {" "}{bilan.natureSansLien.institutionnelles} avec facturation à part prévue, {bilan.natureSansLien.aVerifier} à vérifier.
+        Un montant à zéro ne suffit pas pour classer une commande.</p>}
       <p>Montant déclaré payé sur les commandes sans lien : {euros.format(bilan.montantMarquePayeSansLienCentimes / 100)}.</p>
       <p>{bilan.montantNonExploitable} montant(s) payé(s) non exploitable(s) pour ce mois ; {bilan.sansDate} commande(s) sans date, tous mois confondus.</p>
       <p>Un lien absent ne prouve pas qu’un paiement manque. Les paiements groupés, imports et corrections restent à vérifier.
