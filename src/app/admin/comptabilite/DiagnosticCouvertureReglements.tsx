@@ -3,7 +3,10 @@ import { useState, type FormEvent } from "react";
 import { authFetch } from "@/lib/auth-fetch";
 import type { mesurerCouvertureReglements } from "@/lib/diagnostic-couverture-reglements";
 
+import type { pistesCarte } from "@/lib/diagnostic-pistes-carte";
+
 type Bilan = Extract<ReturnType<typeof mesurerCouvertureReglements>, { etat: "controle_disponible" }> & {
+  pistesCarte?: ReturnType<typeof pistesCarte>;
   pistesSepa?: { pisteSepaUnique: number; pisteSepaAmbigue: number; sansPisteSepa: number } | null;
 };
 const moisParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit" });
@@ -45,6 +48,12 @@ export function DiagnosticCouvertureReglements() {
           {" "}{bilan.pistesSepa.pisteSepaAmbigue} ambiguë(s), {bilan.pistesSepa.sansPisteSepa} sans piste SEPA.
           Une piste ne confirme pas le paiement.</p>
         : <p>Vérification complémentaire SEPA indisponible.</p>)}
+      {bilan.sansLien > 0 && (bilan.pistesCarte
+        ? <p>Paiements en ligne : {bilan.pistesCarte.pisteCarte} référence(s) retrouvée(s) au journal,
+          {" "}{bilan.pistesCarte.traceSeule} trace(s) de traitement sans écriture correspondante,
+          {" "}{bilan.pistesCarte.ambiguite} cas ambigu(s), {bilan.pistesCarte.sansIndiceCarte} sans indice.
+          Ce contrôle ne confirme aucun règlement.</p>
+        : <p>Vérification complémentaire des paiements en ligne indisponible.</p>)}
       <p>Montant déclaré payé sur les commandes sans lien : {euros.format(bilan.montantMarquePayeSansLienCentimes / 100)}.</p>
       <p>{bilan.montantNonExploitable} montant(s) payé(s) non exploitable(s) pour ce mois ; {bilan.sansDate} commande(s) sans date, tous mois confondus.</p>
       <p>Un lien absent ne prouve pas qu’un paiement manque. Les paiements groupés, imports et corrections restent à vérifier.
