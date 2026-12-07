@@ -1,3 +1,5 @@
+import { natureDiagnosticReprise } from "./diagnostic-reprise-nature";
+
 /** Comparaison agrégée, jamais une preuve d’encaissement ni un FEC. */
 type Commande = { id: string; date?: Date; status?: unknown; paidAmount?: unknown };
 type Ligne = {
@@ -20,6 +22,22 @@ function lignePositiveInitiale(l: Ligne) {
     !l.correctionDe && !l.retablitDe && !l.mode.startsWith("remboursement_");
 }
 
+const typesLien = { avoirOuBon: 1, correctionOuRemboursement: 2, tresorerie: 4, aVerifier: 8 } as const;
+
+function natureLien(l: Ligne) {
+  const centimes = enCentimes(l.montant);
+  const anterieures = [l.correctionDe,l.retablitDe];
+  if (centimes === null || centimes === 0 || anterieures.some(v=>v != null && typeof v !== "string"))
+    return typesLien.aVerifier;
+  const nature = natureDiagnosticReprise(l);
+  if (nature === "a_classer") return typesLien.aVerifier;
+  if (anterieures.some(v=>typeof v==="string" && v.trim()) || nature === "remboursement")
+    return typesLien.correctionOuRemboursement;
+  if (nature === "avoir_ou_bon") return typesLien.avoirOuBon;
+  if (nature === "apport_caisse" || nature === "versement_banque") return typesLien.tresorerie;
+  return typesLien.aVerifier;
+}
+
 export function commandeDansCouverture(c: Commande, mois: string) {
   return commandeADateValide(c) && calendrier.format(c.date) === mois && commandeSignaleeReglee(c);
 }
@@ -36,11 +54,14 @@ export function mesurerCouvertureReglements(
 ) {
   const blocage = { etat: "controle_indisponible", autoriseProduction: false } as const;
   if (!moisCouvertureValide.test(mois) || !complet || commandes.length > PLAFOND_COUVERTURE || journal.length > PLAFOND_COUVERTURE) return blocage;
-  const liens = new Map<string, boolean>();
+  const liens = new Map<string, { positive: boolean; types: number }>();
   for (const l of journal) {
     if (typeof l.paymentId !== "string" || !l.paymentId.trim()) continue;
-    liens.set(l.paymentId, (liens.get(l.paymentId) ?? false) || lignePositiveInitiale(l));
+    const ancien = liens.get(l.paymentId);
+    const positive = ancien?.positive || lignePositiveInitiale(l);
+    liens.set(l.paymentId, { positive, types: positive ? 0 : (ancien?.types ?? 0) | natureLien(l) });
   }
+  const natureLiensSansInitiale = { avoirOuBon: 0, correctionOuRemboursement: 0, tresorerie: 0, mixtes: 0, aVerifier: 0 };
   const ids = new Set<string>();
   let examinees = 0, liees = 0, sansLien = 0, avecLienSansLignePositiveInitiale = 0;
   let sansDate = 0, montantNonExploitable = 0, montantMarquePayeSansLienCentimes = 0;
@@ -54,14 +75,22 @@ export function mesurerCouvertureReglements(
     if (!commandeDansCouverture(c, mois)) continue;
     examinees++;
     if (centimes === null || centimes <= 0) montantNonExploitable++;
-    if (!liens.has(c.id)) {
+    const lien = liens.get(c.id);
+    if (!lien) {
       sansLien++;
       if (centimes !== null && centimes > 0) montantMarquePayeSansLienCentimes += centimes;
       if (!Number.isSafeInteger(montantMarquePayeSansLienCentimes)) return blocage;
-    } else if (liens.get(c.id)) liees++;
-    else avecLienSansLignePositiveInitiale++;
+    } else if (lien.positive) liees++;
+    else {
+      avecLienSansLignePositiveInitiale++;
+      if ((lien.types & typesLien.aVerifier) || lien.types===0) natureLiensSansInitiale.aVerifier++;
+      else if (lien.types===typesLien.avoirOuBon) natureLiensSansInitiale.avoirOuBon++;
+      else if (lien.types===typesLien.correctionOuRemboursement) natureLiensSansInitiale.correctionOuRemboursement++;
+      else if (lien.types===typesLien.tresorerie) natureLiensSansInitiale.tresorerie++;
+      else natureLiensSansInitiale.mixtes++;
+    }
   }
   return { etat: "controle_disponible", autoriseProduction: false, mois, commandesExaminees: examinees,
     liees, sansLien, avecLienSansLignePositiveInitiale, sansDate, montantNonExploitable,
-    montantMarquePayeSansLienCentimes } as const;
+    montantMarquePayeSansLienCentimes, natureLiensSansInitiale } as const;
 }
