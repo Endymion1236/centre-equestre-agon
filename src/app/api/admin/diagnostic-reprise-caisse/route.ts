@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyserLiensCaisse, type LienCaisse } from "@/lib/diagnostic-liens-caisse";
 import { hashEncaissement } from "@/lib/compta-hash";
+import { natureDiagnosticReprise } from "@/lib/diagnostic-reprise-nature";
 import { contexteDiagnosticReprise } from "@/lib/diagnostic-reprise-acces";
 
 export const dynamic = "force-dynamic";
@@ -9,17 +10,7 @@ const LIMITE = 5000;
 const json = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 const moisParis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit" });
-const modesArgent = new Set(["especes", "cheque", "cb_terminal", "cb_online", "virement", "sepa"]);
 const sha256 = /^[a-f0-9]{64}$/;
-function nature(r: { mode?: unknown; isAvoir?: unknown; isApportCaisse?: unknown; isVersementBanque?: unknown }) {
-  const { mode, isAvoir, isApportCaisse: apport, isVersementBanque: versement } = r;
-  if ([isAvoir, apport, versement].some(v => v !== undefined && typeof v !== "boolean")) return "a_classer";
-  if ((apport && versement) || ((apport || versement) && (mode !== "especes" || isAvoir))) return "a_classer";
-  if (apport) return "apport_caisse";
-  if (versement) return "versement_banque";
-  if (mode === "avoir" || isAvoir) return "avoir_ou_bon";
-  return typeof mode === "string" && modesArgent.has(mode) ? "argent" : "a_classer";
-}
 
 export async function GET(req: NextRequest) {
   const hote = req.headers.get("host");
@@ -59,7 +50,7 @@ export async function GET(req: NextRequest) {
           hash !== await hashEncaissement({ ...r, montant: r.montant, mode: r.mode, dateIso, previousHash: precedent }))) {
         empreintesInvalides++;
       }
-      const c = nature(r);
+      const c = natureDiagnosticReprise(r);
       if (c === "a_classer") aClasser++;
       const brut = typeof r.montant === "number" ? r.montant * 100 : NaN;
       const centimes = Math.round(brut);

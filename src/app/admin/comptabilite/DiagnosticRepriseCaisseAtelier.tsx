@@ -12,6 +12,8 @@ const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR
 const libelles: Record<string, string> = {
   argent: "Paiements en argent", avoir_ou_bon: "Avoirs et bons", apport_caisse: "Apports de caisse",
   versement_banque: "Versements en banque", a_classer: "À classer",
+  cheque_differe: "Chèques différés", ancv_a_encaisser: "Chèques-vacances à encaisser",
+  pass_sport_a_recevoir: "Pass’Sport à recevoir", remboursement: "Remboursements",
 };
 export function DiagnosticRepriseCaisseAtelier() {
   const [rapport, setRapport] = useState<Rapport>();
@@ -35,7 +37,7 @@ export function DiagnosticRepriseCaisseAtelier() {
       <p>{rapport.parentsPartages} précédents partagés · {rapport.empreintesRepetees} empreintes répétées.</p>
       <p>{rapport.nonTotalisees} lignes non totalisées · {rapport.aClasser} lignes à classer.</p>
       <ul>{rapport.totaux.map((t) => <li key={t.mois + t.nature}>
-        {t.mois} · {libelles[t.nature]} · {t.lignes} ligne(s) · {euros.format(t.centimes / 100)}
+        {t.mois} · {libelles[t.nature] ?? "À classer"} · {t.lignes} ligne(s) · {euros.format(t.centimes / 100)}
       </li>)}</ul>
     </div>}
   </section>;

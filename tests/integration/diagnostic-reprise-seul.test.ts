@@ -44,6 +44,15 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
   const hash = await hashEncaissement(donnees);
   await trace.create({ ...donnees, date, hash });
   await journal.doc("avoir-fictif").create({ montant: -1, mode: "avoir", date });
+  const nouveaux = [
+    { mode: "prelevement_sepa", montant: 50 }, { mode: "cheque_differe", montant: 10 },
+    { mode: "ancv", montant: 12 }, { mode: "pass_sport", montant: 50 },
+    { mode: "remboursement_cb", montant: -14 }, { mode: "mode_inconnu", montant: 8 },
+  ];
+  for (const [i, l] of nouveaux.entries()) {
+    const ligne = { ...l, dateIso };
+    await journal.doc("mode-fictif-" + i).create({ ...ligne, date, hash: await hashEncaissement(ligne) });
+  }
   const avant = (await journal.get()).docs.map(d => [d.id, d.updateTime.toMillis()]);
   const moteur = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "18185"], {
     cwd: process.cwd(), env: { ...process.env, DIAGNOSTIC_REPRISE_DEMO: "1", NEXT_PUBLIC_DIAGNOSTIC_REPRISE_DEMO: "1",
@@ -76,8 +85,10 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     const section = page.getByRole("region", { name: "Contrôle de reprise du journal" });
     const rep = page.waitForResponse(r => r.url() === endpoint);
     await section.getByRole("button", { name: "Contrôler le journal en lecture seule" }).click();
-    await section.getByText(/2 écritures lues · 1 sans empreinte · 0 empreintes invalides/).waitFor();
-    assert.match(await section.innerText(), /Avoirs et bons/);
+    await section.getByText(/8 écritures lues · 1 sans empreinte · 0 empreintes invalides/).waitFor();
+    const rendu = await section.innerText();
+    for (const libelle of ["Avoirs et bons", "Chèques différés", "Chèques-vacances à encaisser", "Pass’Sport à recevoir", "Remboursements"])
+      assert.ok(rendu.includes(libelle));
     const r = await rep;
     assert.equal(r.headers()["cache-control"], "private, no-store");
     const contenu = await r.text();
@@ -85,7 +96,12 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     assert.ok(!contenu.includes(hash));
     const bilan = JSON.parse(contenu);
     assert.equal(bilan.ouvertureAutorisee, false);
-    assert.deepEqual(bilan.totaux.map((t: { centimes: number }) => t.centimes), [4200, -100]);
+    assert.equal(bilan.nonTotalisees, 0);
+    assert.equal(bilan.aClasser, 1);
+    assert.deepEqual(Object.fromEntries(bilan.totaux.map((t: { nature: string; centimes: number }) => [t.nature, t.centimes])),
+      { a_classer: 800, ancv_a_encaisser: 1200, argent: 9200, avoir_ou_bon: -100,
+        cheque_differe: 1000, pass_sport_a_recevoir: 5000, remboursement: -1400 });
+    assert.equal(bilan.totaux.reduce((s: number, t: { lignes: number }) => s + t.lignes, 0), 8);
     assert.deepEqual((await journal.get()).docs.map(d => [d.id, d.updateTime.toMillis()]), avant);
     assert.equal((await adminDb.collection("cloturesJournalieres").get()).size, 0);
   } catch (e) { console.error(messages); throw e; }
