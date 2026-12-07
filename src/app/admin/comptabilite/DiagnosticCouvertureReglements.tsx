@@ -45,6 +45,12 @@ export function DiagnosticCouvertureReglements() {
       <p>{bilan.commandesExaminees} commandes signalées payées ou réglées en partie pour {bilan.mois}.</p>
       <p>{bilan.liees} avec une écriture initiale positive liée · {bilan.sansLien} sans lien direct
         {" · "}{bilan.avecLienSansLignePositiveInitiale} avec un lien, mais sans écriture initiale positive.</p>
+      {bilan.avecLienSansLignePositiveInitiale > 0 && bilan.natureLiensSansInitiale && <p>Pour les commandes liées sans encaissement d’origine :
+        {" "}{bilan.natureLiensSansInitiale.avoirOuBon} avec avoir ou bon seul,
+        {" "}{bilan.natureLiensSansInitiale.correctionOuRemboursement} avec correction ou remboursement seul,
+        {" "}{bilan.natureLiensSansInitiale.tresorerie} avec mouvement de caisse seul,
+        {" "}{bilan.natureLiensSansInitiale.mixtes} avec plusieurs types,
+        {" "}{bilan.natureLiensSansInitiale.aVerifier} à vérifier. Ces liens ne prouvent pas un règlement.</p>}
       {bilan.sansLien > 0 && (bilan.pistesSepa
         ? <p>Sur les commandes sans lien direct : {bilan.pistesSepa.pisteSepaUnique} avec une piste SEPA cohérente,
           {" "}{bilan.pistesSepa.pisteSepaAmbigue} ambiguë(s), {bilan.pistesSepa.sansPisteSepa} sans piste SEPA.
