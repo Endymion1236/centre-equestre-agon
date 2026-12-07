@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { contexteDiagnosticReprise } from "@/lib/diagnostic-reprise-acces";
+import { pistesCarte, type Trace } from "@/lib/diagnostic-pistes-carte";
 import { pistesSepa } from "@/lib/diagnostic-pistes-sepa";
 import { commandeDansCouverture, mesurerCouvertureReglements, moisCouvertureValide, PLAFOND_COUVERTURE } from "@/lib/diagnostic-couverture-reglements";
 
@@ -24,19 +25,19 @@ export async function GET(req: NextRequest) {
     return json({ error: "Un mois au format AAAA-MM est requis." }, 400);
   try {
     const bilan = await adminDb.runTransaction(async tx => {
-      const commandes = await tx.get(adminDb.collection("payments").select("date", "status", "paidAmount", "orderId").limit(PLAFOND_COUVERTURE + 1));
+      const commandes = await tx.get(adminDb.collection("payments").select("date", "status", "paidAmount", "orderId", "paymentRef").limit(PLAFOND_COUVERTURE + 1));
       if (commandes.size > PLAFOND_COUVERTURE) return null;
       const journal = await tx.get(adminDb.collection("encaissements").select("paymentId", "montant", "mode", "correctionDe",
-        "retablitDe", "isAvoir", "isApportCaisse", "isVersementBanque", "sepaEcheanceId").limit(PLAFOND_COUVERTURE + 1));
+        "retablitDe", "isAvoir", "isApportCaisse", "isVersementBanque", "sepaEcheanceId", "ref").limit(PLAFOND_COUVERTURE + 1));
       if (journal.size > PLAFOND_COUVERTURE) return null;
       const ordres = commandes.docs.map(d => {
         const date = d.get("date"), orderId: unknown = d.get("orderId");
         return { id: d.id, date: typeof date?.toDate === "function" ? date.toDate() : undefined,
           status: d.get("status"), paidAmount: d.get("paidAmount"),
-          orderId: typeof orderId === "string" ? orderId : undefined };
+          orderId: typeof orderId === "string" ? orderId : undefined, paymentRef: d.get("paymentRef") };
       });
       const recus = journal.docs.map(d => ({
-        id: d.id, paymentId: d.get("paymentId"), montant: d.get("montant"), mode: d.get("mode"),
+        id: d.id, ref: d.get("ref"), paymentId: d.get("paymentId"), montant: d.get("montant"), mode: d.get("mode"),
         correctionDe: d.get("correctionDe"), retablitDe: d.get("retablitDe"), sepaEcheanceId: d.get("sepaEcheanceId"),
         isAvoir: d.get("isAvoir"), isApportCaisse: d.get("isApportCaisse"), isVersementBanque: d.get("isVersementBanque"),
       }));
@@ -48,9 +49,26 @@ export async function GET(req: NextRequest) {
       const pistes = pistesSepa(ordres.map(c => ({ id: c.id, orderId: c.orderId, aExaminer: commandeDansCouverture(c, mois) })),
         echeances.docs.map(d => ({ id: d.id, paymentId: d.get("paymentId"), orderId: d.get("orderId"),
           montant: d.get("montant"), status: d.get("status") })), recus, echeances.size <= PLAFOND_COUVERTURE);
-      if (!pistes || pistes.sansLienDirect !== couverture.sansLien) return { ...couverture, pistesSepa: null };
-      const { pisteSepaUnique, pisteSepaAmbigue, sansPisteSepa } = pistes;
-      return { ...couverture, pistesSepa: { pisteSepaUnique, pisteSepaAmbigue, sansPisteSepa } };
+      const sepa = pistes && pistes.sansLienDirect === couverture.sansLien ? {
+        pisteSepaUnique: pistes.pisteSepaUnique, pisteSepaAmbigue: pistes.pisteSepaAmbigue, sansPisteSepa: pistes.sansPisteSepa,
+      } : null;
+      const eligibles = ordres.map(c => ({ ...c, aExaminer: commandeDansCouverture(c, mois) }));
+      const idsLies = new Set(recus.map(r => r.paymentId));
+      const idsSansLien = eligibles.filter(c => c.aExaminer && !idsLies.has(c.id)).map(c => c.id);
+      // Au plus trois requêtes ciblées. Aucune lecture des sessions ou données de paiement sensibles.
+      const limiteTraces = 500;
+      if (idsSansLien.length !== couverture.sansLien || idsSansLien.length > 90)
+        return { ...couverture, pistesSepa: sepa, pistesCarte: null };
+      const traces: Trace[] = [];
+      for (let i = 0; i < idsSansLien.length; i += 30) {
+        const snap = await tx.get(adminDb.collection("cawl_confirmations")
+          .where("paymentId", "in", idsSansLien.slice(i, i + 30)).select("paymentId", "source", "amountCents")
+          .limit(limiteTraces - traces.length + 1));
+        if (traces.length + snap.size > limiteTraces) return { ...couverture, pistesSepa: sepa, pistesCarte: null };
+        traces.push(...snap.docs.map(d => ({ paymentId: d.get("paymentId"), source: d.get("source"), amountCents: d.get("amountCents") })));
+      }
+      const carte = pistesCarte(eligibles, recus, traces, true);
+      return { ...couverture, pistesSepa: sepa, pistesCarte: carte?.commandesSansLien === couverture.sansLien ? carte : null };
     }, { readOnly: true });
     if (!bilan || bilan.etat !== "controle_disponible")
       return json({ error: "Aucun bilan partiel n’est affiché." }, 422);
