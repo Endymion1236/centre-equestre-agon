@@ -8,6 +8,7 @@ import { chromium, type Browser } from "playwright";
 const project = "demo-club-assistant", local = "http://127.0.0.1:18185";
 const authLocal = "http://127.0.0.1:19099", journalLocal = "http://127.0.0.1:18080";
 const endpoint = local + "/api/admin/diagnostic-reprise-caisse";
+const couverture = local + "/api/admin/diagnostic-couverture-reglements?mois=2031-02";
 test("diagnostic seul sur main, dans l’écran comptable et sur données fictives", { timeout: 240_000 }, async () => {
   assert.equal(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, project);
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, "127.0.0.1:18080");
@@ -18,6 +19,8 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
   const { GET } = await import("../../src/app/api/admin/diagnostic-reprise-caisse/route");
   assert.notEqual(process.env.DIAGNOSTIC_REPRISE_DEMO, "1");
   assert.equal((await GET(new NextRequest(endpoint, { headers: { host: "127.0.0.1:18185" } }))).status, 404);
+  const { GET: couvertureHorsAtelier } = await import("../../src/app/api/admin/diagnostic-couverture-reglements/route");
+  assert.equal((await couvertureHorsAtelier(new NextRequest(couverture, { headers: { host: "127.0.0.1:18185" } }))).status, 404);
   const { adminAuth, adminDb } = await import("../../src/lib/firebase-admin");
   const { Timestamp } = await import("firebase-admin/firestore");
   const { hashEncaissement } = await import("../../src/lib/compta-hash");
@@ -39,7 +42,7 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     email("assistant", { admin: true, assistantDedie: true }), email("nonverifie", { admin: true }, false),
   ]);
   const dateIso = "2031-02-01T10:00:00.000Z", date = Timestamp.fromDate(new Date(dateIso));
-  const donnees = { montant: 42, mode: "cb_online", dateIso, familyName: "Famille-Fictive-Privée", ref: "REF-PRIVEE" };
+  const donnees = { montant: 42, mode: "cb_online", dateIso, paymentId: "commande-ancienne-privee", familyName: "Famille-Fictive-Privée", ref: "REF-PRIVEE" };
   const journal = adminDb.collection("encaissements"), trace = journal.doc("id-ligne-privee");
   const hash = await hashEncaissement(donnees);
   await trace.create({ ...donnees, date, hash });
@@ -53,7 +56,16 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     const ligne = { ...l, dateIso };
     await journal.doc("mode-fictif-" + i).create({ ...ligne, date, hash: await hashEncaissement(ligne) });
   }
-  const avant = (await journal.get()).docs.map(d => [d.id, d.updateTime.toMillis()]);
+  const commandes = adminDb.collection("payments");
+  const dateCommande = Timestamp.fromDate(new Date("2031-01-31T23:15:00Z")); // février à Paris
+  const p = { date: dateCommande, totalTTC: 100, familyName: "Famille-Fictive-Privée" };
+  await commandes.doc("commande-ancienne-privee").create({ ...p, status: "paid", paidAmount: 42 });
+  await commandes.doc("commande-sans-lien-privee").create({ ...p, status: "partial", paidAmount: 12.35 });
+  await commandes.doc("commande-annulee-privee").create({ ...p, status: "cancelled", paidAmount: 50 });
+  await commandes.doc("commande-zero-privee").create({ ...p, status: "paid", paidAmount: 0 });
+  const empreintesMaj = async () => (await Promise.all([journal.get(), commandes.get()])).map(snap => snap.docs.map(d =>
+    [d.id, d.updateTime.seconds, d.updateTime.nanoseconds]));
+  const avant = await empreintesMaj();
   const moteur = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "18185"], {
     cwd: process.cwd(), env: { ...process.env, DIAGNOSTIC_REPRISE_DEMO: "1", NEXT_PUBLIC_DIAGNOSTIC_REPRISE_DEMO: "1",
       NEXT_PUBLIC_FIREBASE_API_KEY: "demo-key", NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: project + ".firebaseapp.com",
@@ -69,6 +81,8 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
     assert.match(messages, /Ready in/);
     const lire = (token: string, url = endpoint) => fetch(url, { headers: { authorization: `Bearer ${token}` } });
     for (const x of [famille, assistant, nonVerifie]) assert.equal((await lire(x.jeton)).status, 403);
+    for (const x of [famille, assistant, nonVerifie]) assert.equal((await lire(x.jeton, couverture)).status, 403);
+    assert.equal((await lire(admin.jeton, couverture + "&mois=2031-01")).status, 400);
     assert.equal((await lire(admin.jeton, endpoint + "?du=2031-02-01")).status, 400);
     assert.equal((await lire(admin.jeton, local + "/api/admin/assistant-cheques")).status, 404);
     navigateur = await chromium.launch({ executablePath: process.env.ASSISTANT_DEMO_CHROMIUM || undefined, args: ["--no-sandbox"] });
@@ -102,7 +116,24 @@ test("diagnostic seul sur main, dans l’écran comptable et sur données fictiv
       { a_classer: 800, ancv_a_encaisser: 1200, argent: 9200, avoir_ou_bon: -100,
         cheque_differe: 1000, pass_sport_a_recevoir: 5000, remboursement: -1400 });
     assert.equal(bilan.totaux.reduce((s: number, t: { lignes: number }) => s + t.lignes, 0), 8);
-    assert.deepEqual((await journal.get()).docs.map(d => [d.id, d.updateTime.toMillis()]), avant);
+    const comparaison = page.getByRole("region", { name: "Comparaison des commandes et du journal" });
+    await comparaison.getByLabel("Mois de la commande").fill("2031-02");
+    const resultatCouverture = page.waitForResponse(r => r.url() === couverture);
+    await comparaison.getByRole("button", { name: "Comparer les commandes au journal" }).click();
+    await comparaison.getByText(/1 avec une écriture initiale positive liée · 2 sans lien direct/).waitFor();
+    await comparaison.getByText(/Un lien absent ne prouve pas qu’un paiement manque/).waitFor();
+    const reponseCouverture = await resultatCouverture;
+    assert.equal(reponseCouverture.headers()["cache-control"], "private, no-store");
+    const contenuCouverture = await reponseCouverture.text();
+    assert.doesNotMatch(contenuCouverture, /Famille-Fictive|commande-ancienne-privee|commande-sans-lien-privee|id-ligne-privee/);
+    assert.deepEqual(JSON.parse(contenuCouverture), {
+      etat: "controle_disponible", autoriseProduction: false, mois: "2031-02", commandesExaminees: 3,
+      liees: 1, sansLien: 2, avecLienSansLignePositiveInitiale: 0, sansDate: 0, montantNonExploitable: 1,
+      montantMarquePayeSansLienCentimes: 1235,
+    });
+    await comparaison.getByLabel("Mois de la commande").fill("2031-03");
+    assert.equal(await comparaison.getByRole("status").count(), 0);
+    assert.deepEqual(await empreintesMaj(), avant);
     assert.equal((await adminDb.collection("cloturesJournalieres").get()).size, 0);
   } catch (e) { console.error(messages); throw e; }
   finally {

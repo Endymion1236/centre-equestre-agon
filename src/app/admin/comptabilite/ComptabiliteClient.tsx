@@ -10,6 +10,7 @@ import { Card, Badge } from "@/components/ui";
 import { Loader2, Download, FileText, Building2, Receipt, Calculator, Printer, Sparkles, Bot, EyeOff } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
 import { DiagnosticLiensCaisse } from "./DiagnosticLiensCaisse";
+import { DiagnosticCouvertureReglements } from "./DiagnosticCouvertureReglements";
 import { DiagnosticRepriseCaisseAtelier } from "./DiagnosticRepriseCaisseAtelier";
 import { BoutonControleBanque } from "./ControleBanque";
 import { BoutonRecapCartes } from "./RecapCartes";
@@ -761,7 +762,7 @@ export default function ComptabilitePage({ diagnosticReprise = false }: { diagno
               </div>
             )}
             <DiagnosticLiensCaisse />
-            {diagnosticReprise && <DiagnosticRepriseCaisseAtelier />}
+            {diagnosticReprise && <><DiagnosticRepriseCaisseAtelier /><DiagnosticCouvertureReglements /></>}
           </Card>
 
           <Card padding="md" className="bg-blue-50 border-blue-500/8">
