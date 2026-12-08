@@ -11,6 +11,7 @@ import { Loader2, Download, FileText, Building2, Receipt, Calculator, Printer, S
 import { authFetch } from "@/lib/auth-fetch";
 import { DiagnosticLiensCaisse } from "./DiagnosticLiensCaisse";
 import { DiagnosticCouvertureReglements } from "./DiagnosticCouvertureReglements";
+import { DiagnosticPointDepart } from "./DiagnosticPointDepart";
 import { DiagnosticRepriseCaisseAtelier } from "./DiagnosticRepriseCaisseAtelier";
 import { BoutonControleBanque } from "./ControleBanque";
 import { BoutonRecapCartes } from "./RecapCartes";
@@ -56,7 +57,7 @@ interface Payment {
 const accounts = PLAN_COMPTABLE;
 
 
-export default function ComptabilitePage({ diagnosticReprise = false }: { diagnosticReprise?: boolean }) {
+export default function ComptabilitePage({ diagnosticReprise = false, diagnosticPointDepart = false }: { diagnosticReprise?: boolean; diagnosticPointDepart?: boolean }) {
   const searchParams = useSearchParams();
   // Les panneaux de maintenance sont montés par PanneauxDebug selon ce
   // paramètre : l'écran comptable n'a plus à connaître lequel s'affiche.
@@ -763,6 +764,7 @@ export default function ComptabilitePage({ diagnosticReprise = false }: { diagno
             )}
             <DiagnosticLiensCaisse />
             {diagnosticReprise && <><DiagnosticRepriseCaisseAtelier /><DiagnosticCouvertureReglements /></>}
+            {diagnosticPointDepart && <DiagnosticPointDepart />}
           </Card>
 
           <Card padding="md" className="bg-blue-50 border-blue-500/8">
