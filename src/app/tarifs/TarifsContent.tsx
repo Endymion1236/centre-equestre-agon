@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useVitrine } from "@/lib/use-vitrine";
 import IllustratedFeatureBand from "@/components/public/IllustratedFeatureBand";
 import { ArrowRight, Check, CreditCard, Gift, Trophy } from "lucide-react";
+import { Apparition, Cascade, CascadeElement } from "@/components/public/Animations";
 
 function StageCard({ title, subtitle, price, features, unite = "/ semaine", highlight = false }: { title: string; subtitle: string; price: string; features: string[]; unite?: string; highlight?: boolean }) {
   return (
@@ -44,7 +45,7 @@ export function TarifsContent() {
   return (
     <>
       <section className="bg-cream px-6 py-16 sm:py-20">
-        <div className="mx-auto max-w-[1120px]">
+        <Apparition className="mx-auto max-w-[1120px]">
           <div className="mb-10 text-center"><div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Stages vacances</div><h2 className="mt-3 font-display text-3xl font-bold text-blue-950 sm:text-4xl">Une semaine complète à poney</h2><p className="mx-auto mt-4 max-w-2xl font-body text-base leading-relaxed text-slate-500">Les groupes sont organisés par âge et niveau. La réservation affiche les dates et horaires réellement disponibles.</p></div>
           <div className={`grid gap-5 ${formules.length >= 3 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2"}`}>
             {formules.map((f, i) => (
@@ -59,11 +60,11 @@ export function TarifsContent() {
               />
             ))}
           </div>
-        </div>
+        </Apparition>
       </section>
 
       <section className="bg-white px-6 py-20">
-        <div className="mx-auto grid max-w-[1120px] gap-7 lg:grid-cols-[1fr_1fr] lg:items-stretch">
+        <Apparition className="mx-auto grid max-w-[1120px] gap-7 lg:grid-cols-[1fr_1fr] lg:items-stretch">
           <IllustratedFeatureBand
             image="/images/vitrine/choices/balade-plage.webp"
             alt="Une balade à poney sur la plage d'Agon-Coutainville"
@@ -94,12 +95,12 @@ export function TarifsContent() {
               <Link href="/offrir-un-bon" className="inline-flex items-center gap-2 rounded-xl border border-gold-200 bg-gold-50 px-5 py-3.5 font-body text-sm font-bold text-gold-700 no-underline"><Gift size={15} /> Offrir une balade</Link>
             </div>
           </div>
-        </div>
+        </Apparition>
       </section>
 
       {annualCourses.length > 0 && (
         <section className="bg-sand px-6 py-20">
-          <div className="mx-auto grid max-w-[1120px] gap-7 lg:grid-cols-[0.92fr_1.08fr] lg:items-stretch">
+          <Apparition className="mx-auto grid max-w-[1120px] gap-7 lg:grid-cols-[0.92fr_1.08fr] lg:items-stretch">
             <IllustratedFeatureBand
               image="/images/vitrine/choices/cavalier-regulier.webp"
               alt="Une cavalière progresse à l'obstacle avec son poney"
@@ -114,16 +115,18 @@ export function TarifsContent() {
 
             <div className="rounded-[28px] border border-blue-500/[0.08] bg-white p-5 shadow-[0_18px_50px_rgba(12,26,46,0.05)] sm:p-6">
               <div className="mb-5"><div className="font-body text-[11px] font-bold uppercase tracking-[0.16em] text-gold-500">Forfaits annuels</div><h2 className="mt-2 font-display text-2xl font-bold text-blue-950">Choisissez la fréquence qui convient</h2></div>
-              <div className="grid gap-3">
+              <Cascade className="grid gap-3">
                 {annualCourses.map((course, index) => (
+                  <CascadeElement key={`${course.label}-${index}`} className="grid">
                   <div key={`${course.label}-${index}`} className="flex items-center justify-between gap-5 rounded-[20px] border border-blue-500/[0.07] bg-cream p-5">
                     <div><div className="font-display text-lg font-bold text-blue-950">{course.label}</div><div className="mt-1 font-body text-xs text-slate-400">{course.level}{course.freq ? ` · ${course.freq}` : ""}</div></div>
                     <div className="flex-shrink-0 text-right">{course.from ? <div className="font-body text-xs text-slate-400">à partir de</div> : null}<div className="font-display text-2xl font-bold text-blue-700">{course.price}€</div><div className="font-body text-xs text-slate-400">forfait annuel</div></div>
                   </div>
+                  </CascadeElement>
                 ))}
-              </div>
+              </Cascade>
             </div>
-          </div>
+          </Apparition>
         </section>
       )}
 
@@ -140,10 +143,10 @@ export function TarifsContent() {
       </section>
 
       <section className="bg-cream px-6 pb-24 pt-8">
-        <div className="mx-auto grid max-w-[1000px] overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#07111f,#12346b)] text-white shadow-[0_22px_65px_rgba(12,26,46,0.14)] md:grid-cols-[1fr_auto] md:items-center">
+        <Apparition className="mx-auto grid max-w-[1000px] overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#07111f,#12346b)] text-white shadow-[0_22px_65px_rgba(12,26,46,0.14)] md:grid-cols-[1fr_auto] md:items-center">
           <div className="p-7 sm:p-9"><div className="flex items-center gap-2 font-body text-[11px] font-bold uppercase tracking-[0.15em] text-gold-300"><CreditCard size={15} /> Paiement</div><h2 className="mt-3 font-display text-2xl font-bold text-white">Réservez en ligne, puis suivez vos règlements dans l’espace famille</h2>{tariffs.paiement_note && <p className="mt-3 max-w-2xl font-body text-sm leading-relaxed text-white/55">{tariffs.paiement_note}</p>}</div>
           <div className="flex flex-col gap-2 p-7 pt-0 md:p-9"><Link href="/espace-cavalier/reserver" className="rounded-xl bg-gold-400 px-6 py-3.5 text-center font-body text-sm font-bold text-blue-950 no-underline">Réserver maintenant</Link><Link href="/contact" className="rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-center font-body text-sm font-bold text-white no-underline">Une question ?</Link></div>
-        </div>
+        </Apparition>
       </section>
     </>
   );

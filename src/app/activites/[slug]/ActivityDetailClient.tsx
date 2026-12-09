@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Apparition, Cascade, CascadeElement } from "@/components/public/Animations";
 import { useVitrine } from "@/lib/use-vitrine";
 import { EditableImage } from "@/components/ui/EditableImage";
 import { getCatalogueVisual } from "@/lib/catalogue-visuals";
@@ -117,20 +118,20 @@ export default function ActivityDetailClient({ activity }: { activity: PublicAct
 
       <section className="px-6 py-20 sm:py-24">
         <div className="mx-auto grid max-w-[1120px] gap-12 lg:grid-cols-[1.08fr_0.92fr]">
-          <div>
+          <Apparition>
             <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">L’expérience</div>
             <h2 className="mt-3 font-display text-3xl font-bold leading-tight text-blue-950 sm:text-4xl">Ce que vous allez vivre</h2>
             <p className="mt-5 font-body text-base leading-relaxed text-slate-600">{display.intro}</p>
 
-            <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            <Cascade className="mt-8 grid gap-3 sm:grid-cols-2">
               {display.features.map((feature) => (
-                <div key={feature} className="flex items-start gap-3 rounded-2xl border border-blue-500/[0.07] bg-white p-4 shadow-[0_7px_25px_rgba(12,26,46,0.025)]">
+                <CascadeElement key={feature} className="flex items-start gap-3 rounded-2xl border border-blue-500/[0.07] bg-white p-4 shadow-[0_7px_25px_rgba(12,26,46,0.025)]">
                   <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600"><Check size={13} strokeWidth={3} /></span>
                   <span className="font-body text-sm font-semibold leading-relaxed text-blue-950">{feature}</span>
-                </div>
+                </CascadeElement>
               ))}
-            </div>
-          </div>
+            </Cascade>
+          </Apparition>
 
           <aside className="self-start rounded-[26px] border border-blue-500/[0.08] bg-white p-6 shadow-[0_18px_55px_rgba(12,26,46,0.07)] sm:p-8 lg:sticky lg:top-28">
             <div className="flex items-center gap-3">
@@ -159,26 +160,28 @@ export default function ActivityDetailClient({ activity }: { activity: PublicAct
             <div><div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Dans le même univers</div><h2 className="mt-2 font-display text-3xl font-bold text-blue-950">À découvrir aussi</h2></div>
             <Link href="/activites" className="inline-flex items-center gap-2 font-body text-sm font-bold text-blue-700 no-underline">Toutes les activités <ArrowRight size={15} /></Link>
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
+          <Cascade className="grid gap-4 md:grid-cols-3">
             {related.map((item) => (
-              <Link key={item.id} href={`/activites/${item.id}`} className="group rounded-[22px] border border-blue-500/[0.08] bg-cream p-5 no-underline transition-all hover:-translate-y-1 hover:bg-white hover:shadow-[0_15px_40px_rgba(12,26,46,0.08)]">
+              <CascadeElement key={item.id} className="grid">
+              <Link href={`/activites/${item.id}`} className="group rounded-[22px] border border-blue-500/[0.08] bg-cream p-5 no-underline transition-all hover:-translate-y-1 hover:bg-white hover:shadow-[0_15px_40px_rgba(12,26,46,0.08)]">
                 <div className="font-body text-[11px] font-bold uppercase tracking-[0.14em] text-gold-500">{item.ages}</div>
                 <h3 className="mt-3 font-display text-xl font-bold text-blue-950">{item.title}</h3>
                 <p className="mt-2 line-clamp-3 font-body text-sm leading-relaxed text-slate-500">{item.description}</p>
                 <div className="mt-5 flex items-center gap-2 font-body text-xs font-bold text-blue-700">Voir la fiche <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" /></div>
               </Link>
+              </CascadeElement>
             ))}
-          </div>
+          </Cascade>
         </div>
       </section>
 
       <section className="bg-cream px-6 py-20 text-center">
-        <div className="mx-auto max-w-2xl">
+        <Apparition className="mx-auto max-w-2xl">
           <Gift size={28} className="mx-auto text-gold-500" />
           <h2 className="mt-4 font-display text-3xl font-bold text-blue-950">Offrir cette expérience</h2>
           <p className="mx-auto mt-4 max-w-lg font-body text-sm leading-relaxed text-slate-500">Les bons cadeaux permettent de faire plaisir tout en laissant le bénéficiaire choisir son créneau.</p>
           <Link href="/offrir-un-bon" className="mt-7 inline-flex items-center gap-2 rounded-xl border border-gold-200 bg-gold-50 px-5 py-3.5 font-body text-sm font-bold text-gold-700 no-underline hover:border-gold-300">Découvrir les bons cadeaux <ArrowRight size={15} /></Link>
-        </div>
+        </Apparition>
       </section>
     </main>
   );

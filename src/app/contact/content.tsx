@@ -7,6 +7,7 @@ import { ContactForm } from "./form";
 import { useVitrine } from "@/lib/use-vitrine";
 import { SCHEDULE, SITE_CONFIG } from "@/lib/config";
 import { Clock3, Facebook, Mail, MapPin, Navigation, Phone } from "lucide-react";
+import { Apparition } from "@/components/public/Animations";
 
 function parseAddress(full: string): { street: string; zipCity: string } {
   const parts = full.split(",").map((value) => value.trim()).filter(Boolean);
@@ -54,7 +55,7 @@ export function ContactPageContent() {
         </section>
 
         <section className="px-5 py-16 sm:px-6 sm:py-20">
-          <div className="mx-auto grid max-w-[1120px] gap-10 lg:grid-cols-[0.88fr_1.12fr] lg:items-start">
+          <Apparition className="mx-auto grid max-w-[1120px] gap-10 lg:grid-cols-[0.88fr_1.12fr] lg:items-start">
             <div>
               <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Informations pratiques</div>
               <h2 className="mt-3 font-display text-3xl font-bold text-blue-950">Venez nous rencontrer</h2>
@@ -91,11 +92,11 @@ export function ContactPageContent() {
             </div>
 
             <ContactForm />
-          </div>
+          </Apparition>
         </section>
 
         <section className="px-5 pb-12 sm:px-6">
-          <div className="mx-auto max-w-[1120px]">
+          <Apparition className="mx-auto max-w-[1120px]">
             <IllustratedFeatureBand
               image="/images/vitrine/choices/balade-plage.webp"
               alt="Une cavalière se promène à poney sur la plage d'Agon-Coutainville"
@@ -107,11 +108,11 @@ export function ContactPageContent() {
               tone="orange"
               compact
             />
-          </div>
+          </Apparition>
         </section>
 
         <section className="px-5 pb-20 sm:px-6">
-          <div className="mx-auto max-w-[1120px] overflow-hidden rounded-[26px] border border-blue-500/[0.08] bg-white shadow-[0_18px_55px_rgba(12,26,46,0.07)]">
+          <Apparition className="mx-auto max-w-[1120px] overflow-hidden rounded-[26px] border border-blue-500/[0.08] bg-white shadow-[0_18px_55px_rgba(12,26,46,0.07)]">
             <iframe
               title="Carte du Centre Équestre d’Agon-Coutainville"
               src={`https://www.google.com/maps?q=${mapQuery}&output=embed`}
@@ -124,7 +125,7 @@ export function ContactPageContent() {
               <div><div className="font-display text-lg font-bold text-blue-950">Centre Équestre d’Agon-Coutainville</div><div className="mt-1 font-body text-xs text-slate-400">{street}, {zipCity}</div></div>
               <a href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 font-body text-xs font-bold text-white no-underline"><Navigation size={15} /> Ouvrir l’itinéraire</a>
             </div>
-          </div>
+          </Apparition>
         </section>
       </main>
       <Footer />

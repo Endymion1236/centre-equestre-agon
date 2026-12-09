@@ -16,6 +16,7 @@ import {
   type PublicActivityCategory,
 } from "@/lib/public-activities";
 import { ArrowRight, Check, Clock, Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Apparition } from "@/components/public/Animations";
 
 type DisplayActivity = PublicActivity & { image?: string };
 
@@ -349,7 +350,7 @@ export function ActivitiesContent() {
                       <span className="font-body text-xs font-semibold text-slate-400">{groupe.length} activité{groupe.length > 1 ? "s" : ""}</span>
                     </h2>
                     <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
-                      {groupe.map((activity) => <ActivityCard key={activity.id} activity={activity} highlight={activity.id === highlightId} />)}
+                      {groupe.map((activity) => <Apparition key={activity.id} className="grid"><ActivityCard activity={activity} highlight={activity.id === highlightId} /></Apparition>)}
                     </div>
                   </div>
                 );
@@ -357,7 +358,7 @@ export function ActivitiesContent() {
             </div>
           ) : (
             <div className="grid gap-5 sm:gap-6 lg:grid-cols-2">
-              {filtered.map((activity) => <ActivityCard key={activity.id} activity={activity} highlight={activity.id === highlightId} />)}
+              {filtered.map((activity) => <Apparition key={activity.id} className="grid"><ActivityCard activity={activity} highlight={activity.id === highlightId} /></Apparition>)}
             </div>
           )
         ) : (

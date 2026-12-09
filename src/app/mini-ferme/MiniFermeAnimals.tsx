@@ -4,6 +4,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Card } from "@/components/ui";
 import { Heart, Loader2 } from "lucide-react";
+import { Cascade, CascadeElement } from "@/components/public/Animations";
 
 interface Animal {
   name: string;
@@ -49,9 +50,10 @@ export default function MiniFermeAnimals() {
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <Cascade className="grid grid-cols-1 md:grid-cols-2 gap-6">
       {animals.map((animal, i) => (
-        <Card key={i} hover className="!p-0 overflow-hidden">
+        <CascadeElement key={i} souleve className="grid">
+        <Card className="!p-0 overflow-hidden">
           {animal.photo ? (
             <div className="h-56 overflow-hidden rounded-t-xl">
               <img
@@ -84,7 +86,8 @@ export default function MiniFermeAnimals() {
             </p>
           </div>
         </Card>
+        </CascadeElement>
       ))}
-    </div>
+    </Cascade>
   );
 }

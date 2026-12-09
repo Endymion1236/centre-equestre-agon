@@ -14,19 +14,39 @@
  * qui a demandé « réduire les animations » sur son téléphone (MotionConfig
  * dans components/Providers).
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { animate, motion, useInView, useReducedMotion, useScroll, useTransform, type Variants } from "motion/react";
 
 /** Courbe douce, rapide au départ (« ease out expo »). */
 const DOUX = [0.22, 1, 0.36, 1] as const;
 
+/** useLayoutEffect côté navigateur seulement (pas d'avertissement au rendu serveur). */
+const useEffetAvantAffichage = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/**
+ * Visible ou à montrer : entré à l'écran, ou déjà dépassé quand il apparaît
+ * (contenu chargé après coup alors que le visiteur a défilé plus bas — Tarifs,
+ * 09/12/2026 : ces blocs restaient cachés au-dessus de lui).
+ */
+function useAMontrer(ref: RefObject<HTMLDivElement | null>, marge: string) {
+  const vu = useInView(ref, { once: true, margin: marge as any });
+  const [depasse, setDepasse] = useState(false);
+  useEffetAvantAffichage(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && r.bottom < 0) setDepasse(true);
+  }, []);
+  return vu || depasse;
+}
+
 export function Apparition({ children, delai = 0, decalage = 28, className }: { children: ReactNode; delai?: number; decalage?: number; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const montrer = useAMontrer(ref, "0px 0px -80px 0px");
   return (
     <motion.div
+      ref={ref}
       className={className}
       initial={{ opacity: 0, y: decalage }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "0px 0px -80px 0px" }}
+      animate={montrer ? { opacity: 1, y: 0 } : { opacity: 0, y: decalage }}
       transition={{ duration: 0.8, ease: DOUX, delay: delai }}
     >
       {children}
@@ -44,8 +64,10 @@ const element: Variants = {
 };
 
 export function Cascade({ children, className, intervalle = 0.09 }: { children: ReactNode; className?: string; intervalle?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const montrer = useAMontrer(ref, "0px 0px -60px 0px");
   return (
-    <motion.div className={className} variants={conteneur(intervalle)} initial="cache" whileInView="visible" viewport={{ once: true, margin: "0px 0px -60px 0px" }}>
+    <motion.div ref={ref} className={className} variants={conteneur(intervalle)} initial="cache" animate={montrer ? "visible" : "cache"}>
       {children}
     </motion.div>
   );

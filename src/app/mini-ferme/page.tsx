@@ -5,6 +5,7 @@ import { ArrowRight, Heart, PawPrint, Sparkles, TreePine } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import MiniFermeAnimals from "./MiniFermeAnimals";
+import { Apparition } from "@/components/public/Animations";
 
 export const metadata: Metadata = {
   title: "La mini-ferme pédagogique",
@@ -49,14 +50,14 @@ export default function MiniFermePage() {
         </section>
 
         <section className="px-6 py-20 sm:py-24">
-          <div className="mx-auto max-w-[1080px]">
+          <Apparition className="mx-auto max-w-[1080px]">
             <div className="mx-auto mb-10 max-w-2xl text-center"><div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-600">Nos pensionnaires</div><h2 className="mt-3 font-display text-3xl font-bold text-blue-950 sm:text-4xl">Rencontrez les animaux de la ferme</h2><p className="mt-4 font-body text-base leading-relaxed text-slate-500">Les portraits ci-dessous sont alimentés directement depuis la gestion du centre pour rester à jour.</p></div>
             <MiniFermeAnimals />
-          </div>
+          </Apparition>
         </section>
 
         <section className="bg-white px-6 py-20 sm:py-24">
-          <div className="mx-auto grid max-w-[1050px] gap-10 lg:grid-cols-[1fr_0.9fr] lg:items-center">
+          <Apparition className="mx-auto grid max-w-[1050px] gap-10 lg:grid-cols-[1fr_0.9fr] lg:items-center">
             <div>
               <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Une pédagogie concrète</div>
               <h2 className="mt-3 font-display text-3xl font-bold leading-tight text-blue-950 sm:text-4xl">Apprendre à s’occuper d’un animal, c’est déjà grandir</h2>
@@ -72,7 +73,7 @@ export default function MiniFermePage() {
               <p className="mt-4 font-body text-sm leading-relaxed text-white/58">La cavalerie possède maintenant sa propre page, avec les poneys mis en avant directement depuis leur fiche de gestion.</p>
               <Link href="/equipe" className="group mt-7 inline-flex items-center gap-2 rounded-xl bg-gold-400 px-5 py-3.5 font-body text-sm font-bold text-blue-950 no-underline transition-transform hover:-translate-y-0.5">Découvrir l’équipe et les poneys <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" /></Link>
             </div>
-          </div>
+          </Apparition>
         </section>
 
         <section className="bg-sand px-6 py-20 text-center">

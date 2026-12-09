@@ -9,6 +9,7 @@ import IllustratedFeatureBand from "@/components/public/IllustratedFeatureBand";
 import { compareCreneaux } from "@/lib/creneau-sort";
 import { addCalendarDays, calendarDaysBetween, comparePublicPlanningSlots, renseignementsActivite, type PublicPlanningSlot, tarifJournee } from "@/lib/public-planning";
 import { ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Filter, Sparkles, Users } from "lucide-react";
+import { Apparition } from "@/components/public/Animations";
 
 type Creneau = PublicPlanningSlot;
 
@@ -194,7 +195,7 @@ export default function PlanningPublic() {
         </section>
 
         <section className="px-4 pt-8 sm:px-6 sm:pt-10">
-          <div className="mx-auto max-w-[1120px]">
+          <Apparition className="mx-auto max-w-[1120px]">
             <IllustratedFeatureBand
               image="/images/vitrine/choices/balade-plage.webp"
               alt="Une cavalière découvre le littoral à poney"
@@ -207,11 +208,11 @@ export default function PlanningPublic() {
               compact
             />
             <div className="mt-4"><GuideChoixStage /></div>
-          </div>
+          </Apparition>
         </section>
 
         <section className="px-4 py-10 sm:px-6 sm:py-14">
-          <div className="mx-auto max-w-[1120px]">
+          <Apparition className="mx-auto max-w-[1120px]">
             <div className="mb-6 rounded-[22px] border border-blue-500/[0.08] bg-white p-4 shadow-[0_10px_35px_rgba(12,26,46,0.04)] sm:p-5">
               <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                 <button type="button" onClick={() => { didSelectInitialWeek.current = true; setWeekOffset((value) => value - 1); }} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 font-body text-xs font-bold text-slate-600 hover:border-blue-200 hover:text-blue-700"><ChevronLeft size={16} /> Semaine précédente</button>
@@ -338,7 +339,7 @@ export default function PlanningPublic() {
               <div className="p-7 sm:p-9"><div className="font-body text-[11px] font-bold uppercase tracking-[0.16em] text-gold-300">Votre espace famille</div><h2 className="mt-3 font-display text-2xl font-bold text-white">Réservez, payez et retrouvez toutes vos activités au même endroit</h2><p className="mt-3 max-w-2xl font-body text-sm leading-relaxed text-white/55">Ajoutez vos cavaliers, choisissez le bon niveau et suivez les inscriptions depuis votre compte.</p></div>
               <div className="flex flex-col gap-2 p-7 pt-0 md:p-9"><Link href="/espace-cavalier/reserver" className="rounded-xl bg-gold-400 px-6 py-3.5 text-center font-body text-sm font-bold text-blue-950 no-underline">Réserver en ligne</Link><Link href="/contact" className="rounded-xl border border-white/15 bg-white/[0.06] px-6 py-3.5 text-center font-body text-sm font-bold text-white no-underline">Nous contacter</Link></div>
             </div>
-          </div>
+          </Apparition>
         </section>
       </main>
       <Footer />

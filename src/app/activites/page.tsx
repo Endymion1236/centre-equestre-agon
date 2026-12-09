@@ -6,6 +6,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { ActivitiesContent } from "./content";
 import Image from "next/image";
+import { Apparition, Cascade, CascadeElement } from "@/components/public/Animations";
 
 export const metadata: Metadata = {
   title: "Activités équestres",
@@ -67,7 +68,7 @@ export default function ActivitesPage() {
             </div>
           </div>
 
-          <div className="mt-12 grid gap-3 sm:grid-cols-3">
+          <Cascade className="mt-12 grid gap-3 sm:grid-cols-3">
             {[
               { icon: ShieldCheck, title: "Casque fourni", text: "Tenue longue et chaussures fermées à prévoir" },
               { icon: Sparkles, title: "Groupes adaptés", text: "Par âge, niveau et objectifs" },
@@ -75,20 +76,21 @@ export default function ActivitesPage() {
             ].map((item) => {
               const Icon = item.icon;
               return (
-                <div key={item.title} className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-4 backdrop-blur-sm">
+                <CascadeElement key={item.title} className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.05] p-4 backdrop-blur-sm">
                   <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/10 text-gold-300"><Icon size={17} /></div>
                   <div><div className="font-body text-sm font-bold text-white">{item.title}</div><div className="mt-1 font-body text-xs leading-relaxed text-white/45">{item.text}</div></div>
-                </div>
+                </CascadeElement>
               );
             })}
-          </div>
+          </Cascade>
         </div>
       </section>
 
       <section className="relative z-10 -mt-12 px-5 sm:px-6">
-        <div className="mx-auto grid max-w-[1180px] gap-4 md:grid-cols-3">
+        <Cascade className="mx-auto grid max-w-[1180px] gap-4 md:grid-cols-3">
           {universes.map((universe) => (
-            <Link key={universe.title} href={universe.href} className={`group relative min-h-[275px] overflow-hidden rounded-[26px] border bg-white no-underline shadow-[0_18px_55px_rgba(12,26,46,0.1)] transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_28px_65px_rgba(12,26,46,0.16)] ${universe.border}`}>
+            <CascadeElement key={universe.title} className="grid">
+            <Link href={universe.href} className={`group relative min-h-[275px] overflow-hidden rounded-[26px] border bg-white no-underline shadow-[0_18px_55px_rgba(12,26,46,0.1)] transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_28px_65px_rgba(12,26,46,0.16)] ${universe.border}`}>
               <Image src={universe.image} alt="" aria-hidden="true" fill sizes="(max-width: 768px) 100vw, 33vw" className="object-cover transition-transform duration-700 group-hover:scale-[1.025]" />
               <div className={`absolute inset-0 bg-gradient-to-r ${universe.wash}`} />
               <div className="relative z-10 flex min-h-[275px] max-w-[68%] flex-col justify-end p-6">
@@ -98,14 +100,15 @@ export default function ActivitesPage() {
                 <div className="mt-5 inline-flex items-center gap-2 font-body text-xs font-bold text-blue-800">Explorer <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" /></div>
               </div>
             </Link>
+            </CascadeElement>
           ))}
-        </div>
+        </Cascade>
       </section>
 
       <div id="catalogue" className="scroll-mt-20"><Suspense fallback={null}><ActivitiesContent /></Suspense></div>
 
       <section className="bg-white px-6 py-20 text-center">
-        <div className="mx-auto max-w-2xl">
+        <Apparition className="mx-auto max-w-2xl">
           <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Besoin d’un conseil</div>
           <h2 className="mt-3 font-display text-3xl font-bold text-blue-950">Vous hésitez entre deux activités ?</h2>
           <p className="mx-auto mt-4 max-w-lg font-body text-base leading-relaxed text-slate-500">Indiquez-nous l’âge, l’expérience et ce que le cavalier aime. Nous vous orienterons vers le groupe le plus adapté.</p>
@@ -113,7 +116,7 @@ export default function ActivitesPage() {
             <Link href="/contact" className="rounded-xl bg-blue-700 px-6 py-3.5 font-body text-sm font-bold text-white no-underline shadow-lg hover:bg-blue-600">Demander conseil</Link>
             <Link href="/espace-cavalier/reserver" className="rounded-xl border border-blue-200 bg-blue-50 px-6 py-3.5 font-body text-sm font-bold text-blue-700 no-underline hover:border-blue-300">Réserver en ligne</Link>
           </div>
-        </div>
+        </Apparition>
       </section>
 
       <Footer />
