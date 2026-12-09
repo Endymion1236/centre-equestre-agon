@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MessageCircle, Send, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { bulleSurLaPage, DELAI_BULLE_MS, LONGUEUR_MAX_QUESTION, MESSAGE_ACCUEIL, SUGGESTIONS, type MessageAssistant } from "@/lib/assistant-site";
 
 type Ligne = MessageAssistant & { liens?: { label: string; href: string }[] };
@@ -70,8 +71,11 @@ export default function AssistantSite() {
 
   return (
     <div className="fixed bottom-4 right-4 z-[9000] flex flex-col items-end gap-2 font-body" style={{ maxWidth: "calc(100vw - 32px)" }}>
+      <AnimatePresence>
       {ouvert && (
-        <div role="dialog" aria-label="Assistant du club" className="w-[360px] max-w-full h-[min(560px,75vh)] bg-white rounded-2xl shadow-2xl border border-blue-100 flex flex-col overflow-hidden">
+        <motion.div key="fenetre" initial={{ opacity: 0, y: 24, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.97 }}
+          transition={{ type: "spring", stiffness: 320, damping: 28 }} style={{ transformOrigin: "bottom right" }}
+          role="dialog" aria-label="Assistant du club" className="w-[360px] max-w-full h-[min(560px,75vh)] bg-white rounded-2xl shadow-2xl border border-blue-100 flex flex-col overflow-hidden">
           <div className="bg-blue-800 text-white px-4 py-3 flex items-center justify-between">
             <div>
               <div className="font-display font-bold">Câlin, l&apos;assistant du club</div>
@@ -108,21 +112,26 @@ export default function AssistantSite() {
               className="flex-1 min-w-0 border border-gray-200 rounded-full px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-400" />
             <button type="submit" disabled={attente || !saisie.trim()} aria-label="Envoyer" className="bg-blue-500 text-white rounded-full w-10 h-10 flex items-center justify-center border-none cursor-pointer disabled:opacity-40"><Send size={16} /></button>
           </form>
-        </div>
+        </motion.div>
       )}
       {!ouvert && bulle && (
-        <div className="relative bg-white border border-blue-100 shadow-lg rounded-2xl rounded-br-sm px-4 py-3 text-sm text-slate-700 max-w-[260px]">
+        <motion.div key="bulle" initial={{ opacity: 0, y: 12, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
+          transition={{ type: "spring", stiffness: 380, damping: 22 }} style={{ transformOrigin: "bottom right" }}
+          className="relative bg-white border border-blue-100 shadow-lg rounded-2xl rounded-br-sm px-4 py-3 text-sm text-slate-700 max-w-[260px]">
           <button type="button" onClick={() => setBulle(false)} aria-label="Fermer la bulle" className="absolute top-1 right-1 bg-transparent border-none text-slate-400 cursor-pointer p-1"><X size={14} /></button>
           <button type="button" onClick={ouvrir} className="bg-transparent border-none p-0 text-left cursor-pointer text-slate-700 pr-4">
             Une question sur les stages, les balades ou les tarifs ? <b className="text-blue-700">Je peux vous aider.</b>
           </button>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
       {!ouvert && (
-        <button type="button" onClick={ouvrir} aria-label="Ouvrir l'assistant du club"
-          className="w-14 h-14 rounded-full bg-blue-800 text-white shadow-xl border-2 border-gold-400 flex items-center justify-center cursor-pointer hover:scale-105 transition-transform">
+        <motion.button type="button" onClick={ouvrir} aria-label="Ouvrir l'assistant du club"
+          initial={{ scale: 0 }} animate={{ scale: 1 }} whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.94 }}
+          transition={{ type: "spring", stiffness: 400, damping: 18 }}
+          className="w-14 h-14 rounded-full bg-blue-800 text-white shadow-xl border-2 border-gold-400 flex items-center justify-center cursor-pointer">
           <MessageCircle size={24} />
-        </button>
+        </motion.button>
       )}
     </div>
   );

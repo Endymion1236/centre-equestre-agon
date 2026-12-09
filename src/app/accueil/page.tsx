@@ -25,6 +25,7 @@ import {
 import ActusBanner from "@/components/ActusBanner";
 import { NextStagesBanner } from "./NextStagesBanner";
 import { HeroTitreSaison, HeroVoileSaison } from "@/components/public/HeroSaison";
+import { Apparition, Cascade, CascadeElement, Compteur, DefilementHero, VaguesAnimees } from "@/components/public/Animations";
 
 const strengths = [
   {
@@ -80,16 +81,13 @@ export default function HomePage() {
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(7,17,31,0.78)_0%,rgba(12,26,46,0.54)_47%,rgba(12,26,46,0.14)_100%)]" style={{ zIndex: 1 }} />
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_78%_20%,rgba(240,160,16,0.14)_0%,transparent_45%)]" style={{ zIndex: 2 }} />
         <HeroVoileSaison />
-        <svg className="absolute bottom-0 left-0 z-[3] h-20 w-full" viewBox="0 0 1440 80" preserveAspectRatio="none">
-          <path d="M0,40 C360,75 720,10 1440,50 L1440,80 L0,80Z" className="fill-cream/45" />
-          <path d="M0,55 C480,25 960,70 1440,40 L1440,80 L0,80Z" className="fill-cream" />
-        </svg>
+        <VaguesAnimees className="absolute bottom-0 left-0 z-[3] h-20 w-full" />
 
         {/* Marges resserrées : pt-36/pb-28 laissaient près de 290 px de vide et
             repoussaient tout sous la ligne de flottaison. Le haut doit encore
             dégager le bandeau (2 rem) et la barre de navigation fixe — d'où
             pt-28, pas moins. */}
-        <div className="relative z-10 mx-auto w-full max-w-[1180px] px-6 pb-16 pt-28 sm:pb-20 sm:pt-32">
+        <DefilementHero className="relative z-10 mx-auto w-full max-w-[1180px] px-6 pb-16 pt-28 sm:pb-20 sm:pt-32">
           <AnnonceAccueilBandeau />
           <div className="mb-7 animate-fade-in-up">
             <LiveHeroStatus />
@@ -114,7 +112,7 @@ export default function HomePage() {
 
           <div className="mt-14 flex flex-wrap gap-x-10 gap-y-5 border-t border-white/12 pt-6">
             {[
-              { value: `Depuis ${SITE_CONFIG.since}`, label: "une histoire familiale" },
+              { value: <Compteur prefixe="Depuis " depuis={1950} valeur={Number(SITE_CONFIG.since)} />, label: "une histoire familiale" },
               { value: SITE_CONFIG.distanceToBeach, label: "de la plage" },
               { value: "Dès 3 ans", label: "pour tous les niveaux" },
             ].map((stat) => (
@@ -124,7 +122,7 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        </div>
+        </DefilementHero>
       </HeroEditable>
 
       <HomeActivityFinder />
@@ -133,29 +131,32 @@ export default function HomePage() {
 
       <section className="bg-cream px-6 py-20 sm:py-24">
         <div className="mx-auto max-w-[1180px]">
-          <SectionHeader
-            tag="Pourquoi venir à Agon"
-            title="Un centre entre terre et mer"
-            subtitle="Un cadre rare, une équipe proche des familles et une équitation qui garde le plaisir au centre."
-          />
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Apparition>
+            <SectionHeader
+              tag="Pourquoi venir à Agon"
+              title="Un centre entre terre et mer"
+              subtitle="Un cadre rare, une équipe proche des familles et une équitation qui garde le plaisir au centre."
+            />
+          </Apparition>
+          <Cascade className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {strengths.map((item) => {
               const Icon = item.icon;
               return (
-                <div key={item.title} className="rounded-[22px] border border-blue-500/[0.07] bg-white p-6 shadow-[0_10px_35px_rgba(12,26,46,0.035)] transition-all hover:-translate-y-1 hover:shadow-[0_18px_42px_rgba(12,26,46,0.08)]">
+                <CascadeElement souleve key={item.title} className="rounded-[22px] border border-blue-500/[0.07] bg-white p-6 shadow-[0_10px_35px_rgba(12,26,46,0.035)] transition-shadow hover:shadow-[0_18px_42px_rgba(12,26,46,0.08)]">
                   <div className={`mb-5 flex h-12 w-12 items-center justify-center rounded-2xl ${item.tone}`}>
                     <Icon size={24} />
                   </div>
                   <h3 className="font-display text-lg font-bold text-blue-900">{item.title}</h3>
                   <p className="mt-2 font-body text-sm leading-relaxed text-gray-500">{item.description}</p>
-                </div>
+                </CascadeElement>
               );
             })}
-          </div>
+          </Cascade>
         </div>
       </section>
 
       <section className="bg-white px-6 py-20 sm:py-24">
+        <Apparition>
         <div className="mx-auto grid max-w-[1120px] gap-8 overflow-hidden rounded-[30px] border border-blue-500/[0.07] bg-[linear-gradient(135deg,#f7f3eb_0%,#ffffff_55%,#edf4ff_100%)] p-7 shadow-[0_20px_60px_rgba(12,26,46,0.06)] sm:p-10 lg:grid-cols-[1fr_0.95fr] lg:items-center">
           <div>
             <div className="font-body text-[11px] font-bold uppercase tracking-[0.18em] text-gold-500">Les installations</div>
@@ -165,19 +166,20 @@ export default function HomePage() {
               Découvrir le centre <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
             </Link>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2 rounded-2xl bg-blue-950 p-5 text-white"><Warehouse size={22} className="text-gold-300" /><div className="mt-5 font-display text-3xl font-bold">3 manèges</div><div className="mt-1 font-body text-xs text-white/48">dont un circulaire pour le Baby Poney</div></div>
-            <div className="rounded-2xl bg-blue-50 p-5"><div className="font-display text-2xl font-bold text-blue-950">80 × 45 m</div><div className="mt-2 font-body text-xs leading-relaxed text-slate-500">carrière en sable de Fontainebleau</div></div>
-            <div className="rounded-2xl bg-emerald-50 p-5"><Heart size={21} className="text-emerald-600" /><div className="mt-5 font-display text-lg font-bold text-emerald-950">Vie extérieure</div><div className="mt-1 font-body text-xs text-emerald-800/60">au plus près des besoins naturels</div></div>
-          </div>
+          <Cascade className="grid grid-cols-2 gap-3">
+            <CascadeElement souleve className="col-span-2 rounded-2xl bg-blue-950 p-5 text-white"><Warehouse size={22} className="text-gold-300" /><div className="mt-5 font-display text-3xl font-bold"><Compteur valeur={3} duree={1} /> manèges</div><div className="mt-1 font-body text-xs text-white/48">dont un circulaire pour le Baby Poney</div></CascadeElement>
+            <CascadeElement souleve className="rounded-2xl bg-blue-50 p-5"><div className="font-display text-2xl font-bold text-blue-950"><Compteur valeur={80} /> × <Compteur valeur={45} /> m</div><div className="mt-2 font-body text-xs leading-relaxed text-slate-500">carrière en sable de Fontainebleau</div></CascadeElement>
+            <CascadeElement souleve className="rounded-2xl bg-emerald-50 p-5"><Heart size={21} className="text-emerald-600" /><div className="mt-5 font-display text-lg font-bold text-emerald-950">Vie extérieure</div><div className="mt-1 font-body text-xs text-emerald-800/60">au plus près des besoins naturels</div></CascadeElement>
+          </Cascade>
         </div>
+        </Apparition>
       </section>
 
       <NextStagesBanner />
 
       <section className="bg-blue-950 px-6 py-20 text-white sm:py-24">
         <div className="mx-auto grid max-w-[1100px] gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
-          <div>
+          <Apparition>
             <div className="mb-3 font-body text-[11px] font-bold uppercase tracking-[0.2em] text-gold-300">Le club depuis 1976</div>
             <h2 className="font-display text-3xl font-bold leading-tight text-white sm:text-4xl">Une histoire de poneys, de plage et de transmission</h2>
             <p className="mt-5 max-w-xl font-body text-base leading-relaxed text-white/65">
@@ -191,8 +193,8 @@ export default function HomePage() {
                 Voir la vie du club
               </Link>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          </Apparition>
+          <Cascade className="grid grid-cols-2 gap-3">
             {[
               { icon: ShieldCheck, value: "Diplômés", label: "encadrement professionnel" },
               { icon: Heart, value: "Bien-être", label: "une cavalerie suivie au quotidien" },
@@ -201,20 +203,20 @@ export default function HomePage() {
             ].map((item) => {
               const Icon = item.icon;
               return (
-                <div key={item.value} className="rounded-2xl border border-white/10 bg-white/[0.06] p-5 backdrop-blur-sm">
+                <CascadeElement souleve key={item.value} className="rounded-2xl border border-white/10 bg-white/[0.06] p-5 backdrop-blur-sm">
                   <Icon size={21} className="mb-5 text-gold-300" />
                   <div className="font-display text-lg font-bold text-white">{item.value}</div>
                   <div className="mt-1 font-body text-xs leading-relaxed text-white/48">{item.label}</div>
-                </div>
+                </CascadeElement>
               );
             })}
-          </div>
+          </Cascade>
         </div>
       </section>
 
       <section className="bg-cream px-6 py-20 sm:py-24">
         <div className="mx-auto grid max-w-[1050px] gap-10 lg:grid-cols-[1fr_0.9fr] lg:items-center">
-          <div>
+          <Apparition>
             <SectionHeader
               tag="Mini-ferme pédagogique"
               title="Les animaux font partie de l’aventure"
@@ -224,21 +226,24 @@ export default function HomePage() {
             <Link href="/mini-ferme" className="group inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-5 py-3 font-body text-sm font-bold text-blue-700 no-underline shadow-sm hover:border-blue-300">
               Découvrir la mini-ferme <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
             </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          </Apparition>
+          <Cascade className="grid grid-cols-2 gap-3">
             {["Pépita", "Ronron", "Les chèvres", "Les poules"].map((name, index) => (
-              <Card key={name} hover padding="md" className="!rounded-2xl text-center">
+              <CascadeElement souleve key={name}>
+              <Card padding="md" className="!rounded-2xl text-center">
                 <div className={`mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl ${index < 2 ? "bg-pink-50 text-pink-500" : "bg-amber-50 text-amber-500"}`}>
                   <Heart size={20} />
                 </div>
                 <div className="font-body text-sm font-bold text-blue-900">{name}</div>
               </Card>
+              </CascadeElement>
             ))}
-          </div>
+          </Cascade>
         </div>
       </section>
 
       <section className="px-6 py-20 sm:py-24">
+        <Apparition>
         <div className="mx-auto grid max-w-[1100px] overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#06130e_0%,#0a3324_48%,#0f6846_100%)] shadow-[0_25px_70px_rgba(5,35,24,0.18)] lg:grid-cols-[1fr_auto] lg:items-center">
           <div className="p-7 sm:p-10">
             <div className="mb-3 flex items-center gap-2 font-body text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-300">
@@ -251,37 +256,40 @@ export default function HomePage() {
             Découvrir LaserBay <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
           </a>
         </div>
+        </Apparition>
       </section>
 
       <section className="bg-sand px-6 py-20">
         <div className="mx-auto max-w-[1000px]">
-          <SectionHeader tag="Infos pratiques" title="Venir au centre" subtitle="Tout ce qu’il faut pour préparer votre visite à Agon-Coutainville." />
-          <div className="grid gap-4 md:grid-cols-3">
-            <Card padding="md" className="!rounded-2xl text-center">
+          <Apparition>
+            <SectionHeader tag="Infos pratiques" title="Venir au centre" subtitle="Tout ce qu’il faut pour préparer votre visite à Agon-Coutainville." />
+          </Apparition>
+          <Cascade className="grid gap-4 md:grid-cols-3">
+            <CascadeElement souleve><Card padding="md" className="!rounded-2xl text-center h-full">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50"><MapPin size={23} className="text-blue-600" /></div>
               <h3 className="font-display text-base font-bold text-blue-900">Adresse</h3>
               <p className="mt-2 font-body text-sm text-gray-500">{SITE_CONFIG.address.street}<br />{SITE_CONFIG.address.zip} {SITE_CONFIG.address.city}</p>
               <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${SITE_CONFIG.address.street} ${SITE_CONFIG.address.zip} ${SITE_CONFIG.address.city}`)}`} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block font-body text-xs font-bold text-blue-600 no-underline">Ouvrir l’itinéraire →</a>
-            </Card>
-            <Card padding="md" className="!rounded-2xl text-center">
+            </Card></CascadeElement>
+            <CascadeElement souleve><Card padding="md" className="!rounded-2xl text-center h-full">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50"><Phone size={23} className="text-blue-600" /></div>
               <h3 className="font-display text-base font-bold text-blue-900">Nous joindre</h3>
               <p className="mt-2 font-body text-sm text-gray-500">{SITE_CONFIG.contact.phone}<br />{SITE_CONFIG.contact.email}</p>
               <Link href="/contact" className="mt-3 inline-block font-body text-xs font-bold text-blue-600 no-underline">Poser une question →</Link>
-            </Card>
-            <Card padding="md" className="!rounded-2xl text-center">
+            </Card></CascadeElement>
+            <CascadeElement souleve><Card padding="md" className="!rounded-2xl text-center h-full">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50"><Clock size={23} className="text-blue-600" /></div>
               <h3 className="font-display text-base font-bold text-blue-900">Horaires</h3>
               <p className="mt-2 font-body text-sm leading-relaxed text-gray-500">Juillet–août : lun–sam<br />Vacances : lun–ven<br />Période scolaire : mer & sam</p>
               <Link href="/contact" className="mt-3 inline-block font-body text-xs font-bold text-blue-600 no-underline">Voir les horaires →</Link>
-            </Card>
-          </div>
+            </Card></CascadeElement>
+          </Cascade>
         </div>
       </section>
 
       <section className="relative overflow-hidden bg-cream px-6 py-24 text-center">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(32,80,160,0.06)_0%,transparent_52%)]" />
-        <div className="relative z-10 mx-auto max-w-2xl">
+        <Apparition className="relative z-10 mx-auto max-w-2xl">
           <div className="mb-4 font-body text-[11px] font-bold uppercase tracking-[0.2em] text-gold-500">Votre prochaine aventure</div>
           <h2 className="font-display text-3xl font-bold leading-tight text-blue-900 sm:text-4xl">Prêt à monter à cheval à Agon ?</h2>
           <p className="mx-auto mt-5 max-w-lg font-body text-base leading-relaxed text-gray-500">Consultez les créneaux, ajoutez vos cavaliers et réservez directement depuis votre espace famille.</p>
@@ -289,7 +297,7 @@ export default function HomePage() {
             <Link href="/espace-cavalier/reserver" className="no-underline"><Button variant="primary" size="lg">Réserver maintenant</Button></Link>
             <Link href="/planning" className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-6 py-4 font-body text-sm font-bold text-blue-700 no-underline hover:border-blue-300">Voir le planning <ArrowRight size={15} /></Link>
           </div>
-        </div>
+        </Apparition>
       </section>
 
       <Footer />

@@ -49,6 +49,7 @@
     "isomorphic-dompurify": "^3.22.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.460.0",
+    "motion": "12.40.0",
     "next": "^15.5.29",
     "onlinepayments-sdk-nodejs": "^7.4.0",
     "openai": "^6.33.0",
