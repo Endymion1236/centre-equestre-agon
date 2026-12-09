@@ -74,6 +74,7 @@ export default function ActivityDetailClient({ activity }: { activity: PublicAct
                 pré-filtré sur cette activité ; la connexion n'arrive qu'au
                 clic sur « Réserver », depuis le créneau choisi. */}
             <div className="mt-9 flex flex-wrap gap-3">
+              {activity.id === "cours-loisir" && <Link href="/tarifs#premiere-annee" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-4 font-body text-sm font-bold text-blue-950 no-underline hover:bg-gold-50">Mon enfant débute <ArrowRight size={16} /></Link>}
               <Link href={lienPlanning} className="group inline-flex items-center gap-2 rounded-xl bg-gold-400 px-6 py-4 font-body text-sm font-bold text-blue-950 no-underline shadow-[0_12px_28px_rgba(240,160,16,0.2)] transition-transform hover:-translate-y-0.5">
                 {display.bookingLabel || "Voir les disponibilités"} <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
               </Link>

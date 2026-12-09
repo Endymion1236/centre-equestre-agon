@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
 };
 
-export default function ContactPage() {
-  return <ContactPageContent />;
+export default async function ContactPage({ searchParams }: { searchParams: Promise<{ demande?: string | string[] }> }) {
+  const { demande } = await searchParams;
+  return <ContactPageContent demandeEssai={demande === "essai"} />;
 }
