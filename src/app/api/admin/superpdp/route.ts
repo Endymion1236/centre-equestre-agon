@@ -6,6 +6,7 @@ import { apercuDepense } from "@/lib/superpdp-depenses";
 import { adminDb } from "@/lib/firebase-admin";
 import { compteDeProductionDuClub } from "@/lib/superpdp-reception";
 import { importerFacturesRecues } from "@/lib/superpdp-import";
+import { etatRegion } from "@/lib/superpdp-region";
 
 // ═══════════════════════════════════════════════════════════════════
 // /api/admin/superpdp — essai de la plateforme agréée Super PDP
@@ -25,6 +26,9 @@ import { importerFacturesRecues } from "@/lib/superpdp-import";
 // ═══════════════════════════════════════════════════════════════════
 
 export const dynamic = "force-dynamic";
+// Super PDP n'accepte que des appels venus de l'Union européenne (à partir du
+// 20/12/2026) : cette fonction tourne à Paris, pas aux États-Unis (lib/superpdp-region).
+export const preferredRegion = "cdg1";
 export const maxDuration = 60;
 
 const ROLES: RoleSuperPdp[] = ["club", "fournisseur"];
@@ -46,7 +50,7 @@ export async function GET(req: NextRequest) {
           return { role, configure: true, ok: false, erreur: e?.message || String(e) };
         }
       }));
-      return NextResponse.json({ roles });
+      return NextResponse.json({ roles, region: etatRegion(process.env.VERCEL_REGION) });
     }
     if (action === "factures") {
       const role = req.nextUrl.searchParams.get("role");

@@ -29,6 +29,7 @@ export default function SuperPdpPage() {
   const [factures, setFactures] = useState<FactureResumee[] | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  const [region, setRegion] = useState<{ connue: boolean; dansUE: boolean; libelle: string } | null>(null);
   const [apercus, setApercus] = useState<Apercu[] | null>(null);
 
   const voirApercu = async () => {
@@ -45,6 +46,7 @@ export default function SuperPdpPage() {
     try {
       const e = await (await authFetch("/api/admin/superpdp?action=etat")).json();
       setEtat(e.roles || []);
+      setRegion(e.region || null);
       const club = (e.roles || []).find((r: EtatRole) => r.role === "club");
       if (club?.ok) {
         const f = await (await authFetch("/api/admin/superpdp?action=factures&role=club")).json();
@@ -101,6 +103,12 @@ export default function SuperPdpPage() {
             {busy === "charger" ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Actualiser
           </button>
         </div>
+        {region && (
+          <p className={`font-body text-sm ${region.dansUE ? "text-green-700" : region.connue ? "text-red-700" : "text-slate-500"}`}>
+            <b>Appels envoyés depuis</b> : {region.libelle}
+            {region.dansUE ? " — Union européenne ✓" : region.connue ? " — Super PDP refuse les appels hors Union européenne depuis le 20/12/2026 : prévenir le développement." : ""}
+          </p>
+        )}
         {!etat ? <p className="font-body text-sm text-slate-500">Vérification…</p> : etat.filter(r => !(production && r.role === "fournisseur")).map(r => (
           <p key={r.role} className="font-body text-sm">
             <b>{LIBELLE[r.role]}</b> :{" "}

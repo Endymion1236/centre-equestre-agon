@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { importerFacturesRecues } from "@/lib/superpdp-import";
 
 export const dynamic = "force-dynamic";
+// Super PDP n'accepte que des appels venus de l'Union européenne (à partir du
+// 20/12/2026) : cette fonction tourne à Paris, pas aux États-Unis (lib/superpdp-region).
+export const preferredRegion = "cdg1";
 export const maxDuration = 120;
 
 /**
