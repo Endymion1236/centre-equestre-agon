@@ -3,6 +3,7 @@
 import { ficheClub, type Club } from "@/moteur/preparation";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import type { HorairesRanges } from "@/lib/donnees";
+import { phraseRetard } from "@/moteur/direct";
 
 const nomEpreuve = (id: string) => EPREUVES_2026_2027.find((e) => e.id === id)?.nom || id;
 
@@ -14,8 +15,10 @@ export function TableauHoraires({ h, clubs, monClubId }: { h: HorairesRanges; cl
   const manches = [...r.manches].sort((a, b) => a.debut.localeCompare(b.debut) || a.piste - b.piste);
   const fiche = monClubId ? ficheClub(r, monClubId, h.equipes) : null;
 
+  const retard = phraseRetard(h.retards);
   return (
     <div className="flex flex-col gap-6">
+      {retard && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 font-semibold text-amber-900">⏱️ {retard}</p>}
       {fiche && fiche.manches.length > 0 && (
         <section className="rounded-xl border-2 border-ocre/40 bg-white p-4">
           <h3 className="text-xl font-bold text-marine">Votre club — {nomClub(monClubId!)}</h3>

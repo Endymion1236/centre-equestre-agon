@@ -3,7 +3,8 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/session";
-import { ecouterUnConcours, lireHoraires, type HorairesRanges } from "@/lib/donnees";
+import { ecouterHoraires, ecouterUnConcours, type HorairesRanges } from "@/lib/donnees";
+import JourJ from "@/components/JourJ";
 import type { Concours } from "@/moteur/preparation";
 import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
 import MesEquipes from "@/components/MesEquipes";
@@ -24,7 +25,8 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
   const [h, setH] = useState<HorairesRanges | null>(null);
   useEffect(() => ecouterUnConcours(id, setConcours), [id]);
   useEffect(() => { if (!clubId && mesClubs[0]) setClubId(mesClubs[0].id); }, [mesClubs, clubId]);
-  useEffect(() => { if (concours?.statut === "publie") lireHoraires(id).then(setH); }, [id, concours?.statut]);
+  // Horaires en direct (retards du jour J) dès qu'ils sont publiés.
+  useEffect(() => (concours?.statut === "publie" ? ecouterHoraires(id, setH) : undefined), [id, concours?.statut]);
 
   if (concours === undefined) return <p className="text-slate-500">Chargement…</p>;
   if (concours === null) return <p>Concours introuvable. <Link href="/">Retour</Link></p>;
@@ -68,6 +70,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
       {actif === "horaires" && (
         h?.publie ? (
           <>
+            {hote && <JourJ concoursId={concours.id} h={h} />}
             <button type="button" onClick={() => window.print()} className="pas-imprime self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
             <TableauHoraires h={h} clubs={clubs} monClubId={club?.id} />
           </>

@@ -63,6 +63,8 @@ await test("un club relit sa mémoire", () => assertSucceeds(getDoc(doc(qui("s@x
 await test("un autre club ne lit pas la mémoire", () => assertFails(getDoc(doc(qui("c@x.fr"), "effectifs/stlo"))));
 await test("même le club qui accueille ne la lit pas", () => assertFails(getDoc(doc(qui("a@x.fr"), "effectifs/stlo"))));
 await test("un club n'écrit pas la mémoire d'un autre", () => assertFails(setDoc(doc(qui("c@x.fr"), "effectifs/stlo"), ef)));
+await test("horaires publiés : lisibles sans connexion (familles)", () => assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1/horaires/actuel"))));
+await test("sans connexion : pas d'écriture des horaires", () => assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1/horaires/actuel"), { publie: true })));
 await test("non connecté : rien", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"))));
 
 await env.cleanup();

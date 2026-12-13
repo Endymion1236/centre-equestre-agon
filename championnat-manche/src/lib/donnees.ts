@@ -4,6 +4,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query
 import { db } from "./firebase";
 import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import type { Horaires } from "@/moteur/horaires";
+import type { Retard } from "@/moteur/direct";
 import { journeeVide, type Journee } from "@/moteur/journee";
 import { effectifVide, type Effectif } from "@/moteur/effectif";
 
@@ -15,6 +16,11 @@ export interface HorairesRanges {
   publie: boolean;
   calculeLe?: string;
   publieLe?: string | null;
+  /** Retards annoncés le jour J (déjà appliqués aux heures des manches). */
+  retards?: Retard[];
+  /** Noms des clubs et du concours, pour la page publique des familles (sans connexion). */
+  nomsClubs?: Record<string, string>;
+  concours?: { nom: string; date: string; lieu: string; pistes: number };
 }
 
 export const idSur = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || `x${Date.now()}`;
@@ -49,6 +55,10 @@ export async function lireHoraires(concoursId: string): Promise<HorairesRanges |
     const d = await getDoc(doc(db, "concours", concoursId, "horaires", "actuel"));
     return d.exists() ? (d.data() as HorairesRanges) : null;
   } catch { return null; } // pas encore publiés : lecture refusée aux autres clubs
+}
+/** Horaires en direct : chaque retard annoncé arrive aussitôt sur les téléphones. */
+export function ecouterHoraires(concoursId: string, rappel: (h: HorairesRanges | null) => void) {
+  return onSnapshot(doc(db, "concours", concoursId, "horaires", "actuel"), (d) => rappel(d.exists() ? (d.data() as HorairesRanges) : null), () => rappel(null));
 }
 export const enregistrerHoraires = (concoursId: string, h: HorairesRanges) =>
   setDoc(doc(db, "concours", concoursId, "horaires", "actuel"), { ...h, majLe: serverTimestamp() });

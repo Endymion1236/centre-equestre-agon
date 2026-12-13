@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="0" fill="#10243f"/>
+  <path d="M190 300 140 470l75-36 50 62 38-176Z M322 300l50 170-75-36-50 62-38-176Z" fill="#f3c879"/>
+  <circle cx="256" cy="210" r="150" fill="#d18a1c"/>
+  <circle cx="256" cy="210" r="112" fill="none" stroke="#10243f" stroke-opacity=".35" stroke-width="8" stroke-dasharray="14 14"/>
+  <text x="256" y="252" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="700" font-size="118" fill="#10243f">PG</text>
+</svg>

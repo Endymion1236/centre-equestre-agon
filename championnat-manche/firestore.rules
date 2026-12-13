@@ -7,7 +7,7 @@ rules_version = '2';
 //   concours/{id}                          réglages du concours, club qui accueille, statut
 //   concours/{id}/engagements/{clubId}     équipes d'un club (cavaliers, années de naissance, poneys)
 //   concours/{id}/journees/{clubId}       « Ma journée » d'un club : qui fait quoi (juge, placeur, échauffement…)
-//   concours/{id}/horaires/actuel          horaires calculés ; visibles de tous une fois publiés
+//   concours/{id}/horaires/actuel          horaires calculés ; visibles de tous une fois publiés, même sans connexion
 //
 // Les noms et années de naissance des cavaliers d'un club ne sont lus que par ce
 // club, le club qui accueille le concours et les coordinateurs. Les horaires
@@ -75,7 +75,9 @@ service cloud.firestore {
       }
 
       match /horaires/{doc} {
-        allow read: if admin() || hote(id) || (connecte() && resource.data.publie == true);
+        // Publiés : lisibles par tous, sans connexion (lien et QR code pour les familles) ;
+        // ils ne portent que les noms d'équipes et de clubs, jamais les cavaliers.
+        allow read: if resource.data.publie == true || admin() || hote(id);
         allow write: if admin() || hote(id);
       }
     }

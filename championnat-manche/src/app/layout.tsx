@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   title: { default: "Championnat de la Manche — Pony Games", template: "%s · Championnat de la Manche" },
   description: "Engagements des clubs et horaires des concours du championnat de la Manche de Pony Games.",
   robots: { index: false, follow: false },
+  manifest: "/manifest.webmanifest",
+  icons: { icon: [{ url: "/icone-192.png", sizes: "192x192" }, { url: "/icone.svg", type: "image/svg+xml" }], apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Championnat PG", statusBarStyle: "black-translucent" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#10243f" };
 

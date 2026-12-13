@@ -220,7 +220,11 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
   const ranger = async (publier: boolean) => {
     if (!h) return;
     if (publier && controle.some((a) => a.niveau === "bloquant") && !confirm("Le contrôle signale des problèmes bloquants. Publier quand même ?")) return;
-    const r: HorairesRanges = { ...h, publie: publier, publieLe: publier ? new Date().toISOString() : null };
+    const r: HorairesRanges = {
+      ...h, publie: publier, publieLe: publier ? new Date().toISOString() : null,
+      nomsClubs: Object.fromEntries(clubs.map((k) => [k.id, k.nom])),
+      concours: { nom: c.nom, date: c.date, lieu: clubs.find((k) => k.id === c.clubHoteId)?.nom || "", pistes: c.pistes },
+    };
     try {
       await enregistrerHoraires(c.id, r); setH(r);
       if (publier) await statut("publie");

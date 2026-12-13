@@ -2,7 +2,7 @@
 /** En-tête, session et garde de connexion de toutes les pages. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { MotionConfig } from "motion/react";
 import { SessionProvider, useSession } from "@/lib/session";
 import { firebaseConfigure } from "@/lib/firebase";
@@ -62,12 +62,22 @@ function Garde({ children }: { children: ReactNode }) {
   const chemin = usePathname();
   if (!firebaseConfigure && process.env.NEXT_PUBLIC_EMULATEURS !== "1")
     return <p className="mx-auto max-w-xl p-6 text-red-800">Projet Firebase non configuré : renseigner les variables NEXT_PUBLIC_FIREBASE_* (voir README).</p>;
+  // Pages des familles : sans connexion.
+  if (chemin.startsWith("/public/")) return <>{children}</>;
   if (!pret) return <p className="p-6 text-center text-slate-500">Chargement…</p>;
   if (!utilisateur || chemin === "/connexion") return <Connexion />;
   return <>{children}</>;
 }
 
 export function Cadre({ children }: { children: ReactNode }) {
+  // Application installable sur l'écran d'accueil du téléphone.
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Proposition d'installation d'Android/Chrome, gardée pour le bouton de « Compte ».
+    const garder = (e: Event) => { e.preventDefault(); (window as any).__installation = e; window.dispatchEvent(new Event("installation-possible")); };
+    window.addEventListener("beforeinstallprompt", garder);
+    return () => window.removeEventListener("beforeinstallprompt", garder);
+  }, []);
   return (
     <SessionProvider>
       <MotionConfig reducedMotion="user">

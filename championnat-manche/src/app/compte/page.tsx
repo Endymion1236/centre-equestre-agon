@@ -1,8 +1,41 @@
 "use client";
 /** Mon compte : créer ou changer son mot de passe (pour ne plus attendre de lien à chaque connexion). */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { aUnMotDePasse, definirMotDePasse, messageConnexion, useSession } from "@/lib/session";
 import { Bandeau, bouton, champ } from "@/components/ui";
+
+/** Installer le site comme une application (icône sur l'écran d'accueil, plein écran). */
+function Installation() {
+  const [possible, setPossible] = useState(false);
+  const [installee, setInstallee] = useState(false);
+  const [iphone, setIphone] = useState(false);
+  useEffect(() => {
+    setInstallee(window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone === true);
+    setIphone(/iphone|ipad|ipod/i.test(navigator.userAgent));
+    const maj = () => setPossible(!!(window as any).__installation);
+    maj(); window.addEventListener("installation-possible", maj);
+    return () => window.removeEventListener("installation-possible", maj);
+  }, []);
+  const installer = async () => {
+    const e = (window as any).__installation; if (!e) return;
+    e.prompt(); const r = await e.userChoice.catch(() => null);
+    if (r?.outcome === "accepted") { setInstallee(true); (window as any).__installation = null; setPossible(false); }
+  };
+  return (
+    <section className="carte flex max-w-lg flex-col gap-2 p-6">
+      <h2 className="text-2xl font-bold text-marine">L&apos;application sur votre téléphone</h2>
+      {installee ? <p className="text-sm text-green-800">✓ Installée : ouvrez-la depuis l&apos;icône « Championnat PG » de votre écran d&apos;accueil.</p> : (
+        <>
+          <p className="text-sm text-slate-600">Une icône sur l&apos;écran d&apos;accueil, l&apos;ouverture en plein écran, et la connexion qui reste.</p>
+          {possible && <button type="button" onClick={() => void installer()} className={`${bouton} self-start`}>📲 Installer l&apos;application</button>}
+          {!possible && (iphone
+            ? <p className="text-sm text-slate-700">Sur iPhone : dans Safari, touchez <b>Partager</b> (carré avec une flèche) puis <b>« Sur l&apos;écran d&apos;accueil »</b>.</p>
+            : <p className="text-sm text-slate-700">Dans Chrome : menu <b>⋮</b> puis <b>« Installer l&apos;application »</b> (ou « Ajouter à l&apos;écran d&apos;accueil »).</p>)}
+        </>
+      )}
+    </section>
+  );
+}
 
 export default function Compte() {
   const { email, deconnecter } = useSession();
@@ -34,6 +67,7 @@ export default function Compte() {
         <button type="button" disabled={envoi || !mdp} onClick={() => void enregistrer()} className={`${bouton} self-start`}>Enregistrer le mot de passe</button>
         {message && <p className={`rounded-xl p-3 text-sm ${message.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"}`}>{message.texte}</p>}
       </section>
+      <Installation />
       <section className="carte flex max-w-lg flex-col gap-2 p-6">
         <h2 className="text-2xl font-bold text-marine">Rester connecté</h2>
         <p className="text-sm text-slate-600">
