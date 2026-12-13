@@ -4,6 +4,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query
 import { db } from "./firebase";
 import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import type { Horaires } from "@/moteur/horaires";
+import { journeeVide, type Journee } from "@/moteur/journee";
 
 /** Horaires rangés : le résultat, les équipes (noms seulement) et l'état de publication. */
 export interface HorairesRanges {
@@ -58,3 +59,15 @@ export async function positionCommune(commune: string): Promise<{ lat: number; l
   const f = (await r.json())?.features?.[0];
   return f ? { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], libelle: `${f.properties.city} (${f.properties.postcode})` } : null;
 }
+
+/** « Ma journée » d'un club : rôles par passage et par session (lue aussi par le club qui accueille). */
+export async function lireJournee(concoursId: string, clubId: string): Promise<Journee> {
+  const d = await getDoc(doc(db, "concours", concoursId, "journees", clubId));
+  return d.exists() ? { ...journeeVide(clubId), ...(d.data() as Partial<Journee>), clubId } : journeeVide(clubId);
+}
+export async function lireJournees(concoursId: string): Promise<Journee[]> {
+  const s = await getDocs(collection(db, "concours", concoursId, "journees"));
+  return s.docs.map((d) => ({ ...journeeVide(d.id), ...(d.data() as Partial<Journee>), clubId: d.id }));
+}
+export const enregistrerJournee = (concoursId: string, j: Journee, email: string | null) =>
+  setDoc(doc(db, "concours", concoursId, "journees", j.clubId), { ...j, majLe: serverTimestamp(), majPar: email || "" });

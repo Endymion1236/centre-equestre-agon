@@ -51,6 +51,12 @@ await test("non publiés : les autres clubs ne les lisent pas", () => assertFail
 await test("un autre club n'écrit pas les horaires", () => assertFails(setDoc(doc(qui("s@x.fr"), "concours/c1/horaires/actuel"), { publie: true })));
 await test("l'hôte publie", () => assertSucceeds(setDoc(doc(qui("a@x.fr"), "concours/c1/horaires/actuel"), { publie: true, equipes: [] })));
 await test("publiés : tous les clubs les lisent", () => assertSucceeds(getDoc(doc(qui("c@x.fr"), "concours/c1/horaires/actuel"))));
+const jr = { clubId: "saint-lo", prepaMin: 30, passages: {}, sessions: { m1: { juge: "Marc", placeur: "Sophie" } } };
+await test("un club remplit sa journée", () => assertSucceeds(setDoc(doc(qui("s@x.fr"), "concours/c1/journees/stlo"), { ...jr, clubId: "stlo" })));
+await test("un club ne remplit pas celle d'un autre", () => assertFails(setDoc(doc(qui("c@x.fr"), "concours/c1/journees/stlo"), { ...jr, clubId: "stlo" })));
+await test("le club hôte lit la journée des clubs (feuille de table)", () => assertSucceeds(getDoc(doc(qui("a@x.fr"), "concours/c1/journees/stlo"))));
+await test("le club hôte ne l'écrit pas à leur place", () => assertFails(setDoc(doc(qui("a@x.fr"), "concours/c1/journees/stlo"), { ...jr, clubId: "stlo" })));
+await test("un autre club ne la lit pas", () => assertFails(getDoc(doc(qui("c@x.fr"), "concours/c1/journees/stlo"))));
 await test("non connecté : rien", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"))));
 
 await env.cleanup();

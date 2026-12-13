@@ -47,13 +47,15 @@ départemental.
 | Concours → Mes équipes | responsables d'un club | équipes et paires du club : épreuve, nom, cavaliers (année de naissance), poneys ; règlement vérifié à chaque frappe ; montant des engagements ; modifiable tant que les engagements sont ouverts |
 | Concours → Organisation | club qui accueille, coordinateurs | réglages (pistes, **lignes**, participations max., manches max. par poney, horaires, pause, échauffement, repos, installation), épreuves ouvertes (durée, tours, groupe), trajets (estimés, corrigeables), engagements reçus et leurs alertes, clore/rouvrir, **générer**, retoucher une manche (heure, piste, contrôle aussitôt), enregistrer, **publier**, imprimer |
 | Concours → Horaires | tous, une fois publiés | ordre de passage, bilan par club, encadré « Votre club » (arrivée conseillée, manches, juge et placeur à fournir), impression |
+| Concours → Ma journée | responsables d'un club, une fois publiés | qui fait quoi à quelle heure, calculé depuis les passages publiés : préparation (30 min, réglable), échauffement, passage ; juge et placeur à nommer pour chaque session (règlement p. 4 : 2 points par jeu perdus sinon), responsable d'échauffement, coach, facteur par passage ; personne attendue à deux endroits signalée ; récapitulatif par personne ; impression. Les noms suivent l'équipe et le tour (`clePassage`, `cleSession`), pas la manche : un nouveau calcul les garde (`src/moteur/journee.ts`, testé par `tests/unit/championnat-journee.test.ts`) |
+| Concours → Feuille de table | club qui accueille, coordinateurs | pour chaque session, juge et placeur de chaque club qui y court, « à nommer » en rouge, cases de présence, impression |
 
-Écrans : `src/app/`, `src/components/` (`MesEquipes`, `Organisation`, `TableauHoraires`) ; données :
+Écrans : `src/app/`, `src/components/` (`MesEquipes`, `Organisation`, `TableauHoraires`, `MaJournee`, `FeuilleTable`) ; données :
 `src/lib/donnees.ts` ; session : `src/lib/session.tsx`.
 
 **Confidentialité** (`firestore.rules`) : les cavaliers d'un club ne sont lus que par ce club, le
 club qui accueille et les coordinateurs ; les horaires publiés ne portent que les noms d'équipes.
-Vérifié sur l'émulateur : `npm run test:regles` (27 cas, passent le 13/12/2026, il faut
+Vérifié sur l'émulateur : `npm run test:regles` (32 cas, passent le 13/12/2026, il faut
 `firebase-tools` et Java). Parcours complet essayé dans un navigateur sur émulateurs (création,
 clubs, concours, saisie d'une équipe, calcul, publication, téléphone).
 
@@ -67,7 +69,9 @@ d'arrivée du calcul ; la position d'une commune vient de la Base Adresse Nation
    Authentication → Méthode « Adresse e-mail/Lien de connexion » activée ; Firestore créé
    (région `eur3` ou `europe-west9`) ; application Web ajoutée → noter `apiKey`, `authDomain`,
    `projectId`, `appId`.
-2. **Règles** : `npx firebase-tools deploy --only firestore --project <id>` depuis ce dossier.
+2. **Règles** : `npx firebase-tools deploy --only firestore --project <id>` depuis ce dossier, ou
+   copier `firestore.rules` dans la console (Firestore → Règles → Publier), comme Nicolas le
+   13/12/2026. **À refaire à chaque modification du fichier.**
 3. **Vercel** : nouveau projet sur le même dépôt, *Root Directory* = `championnat-manche`.
    Les 4 valeurs Firebase (publiques) sont déjà dans `.env.production` : projet
    `championnat-manche-pg`, créé le 13/12/2026, Firestore à Paris, règles collées à la main.

@@ -22,7 +22,7 @@ export function TableauHoraires({ h, clubs, monClubId }: { h: HorairesRanges; cl
           {fiche.bilan && (
             <p className="mt-1 text-sm text-slate-700">
               Arrivée conseillée <b>{fiche.bilan.arrivee}</b> · première manche {fiche.bilan.premiere} · dernière {fiche.bilan.derniere}
-              {fiche.bilan.retour && fiche.bilan.retour !== fiche.bilan.derniere ? ` · retour vers ${fiche.bilan.retour}` : ""} · {fiche.bilan.manches} session(s) : un juge et un placeur à fournir.
+              {fiche.bilan.retour && fiche.bilan.retour !== fiche.bilan.derniere ? ` · retour vers ${fiche.bilan.retour}` : ""} · {fiche.bilan.manches} session(s) : un juge et un placeur à fournir (à nommer dans « Ma journée »).
             </p>
           )}
           <ul className="mt-2 grid gap-1 text-sm">

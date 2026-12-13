@@ -5,6 +5,7 @@ rules_version = '2';
 //   clubs/{clubId}                         nom, commune, position, responsables (adresses)
 //   concours/{id}                          réglages du concours, club qui accueille, statut
 //   concours/{id}/engagements/{clubId}     équipes d'un club (cavaliers, années de naissance, poneys)
+//   concours/{id}/journees/{clubId}       « Ma journée » d'un club : qui fait quoi (juge, placeur, échauffement…)
 //   concours/{id}/horaires/actuel          horaires calculés ; visibles de tous une fois publiés
 //
 // Les noms et années de naissance des cavaliers d'un club ne sont lus que par ce
@@ -55,6 +56,14 @@ service cloud.firestore {
         allow write: if admin() || hote(id)
           || (membre(clubId) && concours(id).statut == "inscriptions"
               && (request.resource == null || request.resource.data.clubId == clubId));
+      }
+
+      // « Ma journée » d'un club (juge, placeur, échauffement, coach…) : le club la
+      // remplit ; le club qui accueille la lit pour sa feuille de table.
+      match /journees/{clubId} {
+        allow read: if admin() || hote(id) || membre(clubId);
+        allow write: if admin()
+          || (membre(clubId) && (request.resource == null || request.resource.data.clubId == clubId));
       }
 
       match /horaires/{doc} {
