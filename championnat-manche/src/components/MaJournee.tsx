@@ -58,16 +58,16 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
           <input type="number" min={0} max={120} value={j.prepaMin} onChange={(e) => maj({ ...j, prepaMin: Math.min(120, Math.max(0, parseInt(e.target.value, 10) || 0)) })} className={`${champ} w-24`} />
         </label>
         <span className="text-sm text-slate-500">Échauffement : {concours.echauffementMin} min avant chaque passage.</span>
-        <button type="button" onClick={() => window.print()} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">🖨️ Imprimer</button>
+        <button type="button" onClick={() => window.print()} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
       </div>
       <h2 className="imprime-seul text-lg font-semibold">{club.nom} — ma journée</h2>
 
       {sessions.map((s) => {
         const r = j.sessions[s.cle] || {};
         return (
-          <section key={s.mancheId} className="break-inside-avoid rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section key={s.mancheId} className="break-inside-avoid carte p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="font-semibold text-marine">{s.debut}–{s.fin} · {s.epreuveIds.map(nomEpreuve).join(" + ")}{s.tour > 1 ? ` · tour ${s.tour}` : ""}</h3>
+              <h3 className="text-xl font-bold text-marine">{s.debut}–{s.fin} · {s.epreuveIds.map(nomEpreuve).join(" + ")}{s.tour > 1 ? ` · tour ${s.tour}` : ""}</h3>
               {concours.pistes > 1 && <span className="text-sm text-slate-500">piste {s.piste}</span>}
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-sable/60 p-2">
@@ -99,12 +99,12 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
       })}
 
       <section>
-        <h3 className="mb-2 font-semibold text-marine">Vérification</h3>
+        <h3 className="mb-2 text-xl font-bold text-marine">Vérification</h3>
         <Alertes alertes={alertes} />
       </section>
 
       <section className="break-inside-avoid">
-        <h3 className="mb-2 font-semibold text-marine">Qui fait quoi, à quelle heure</h3>
+        <h3 className="mb-2 text-xl font-bold text-marine">Qui fait quoi, à quelle heure</h3>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <tbody>

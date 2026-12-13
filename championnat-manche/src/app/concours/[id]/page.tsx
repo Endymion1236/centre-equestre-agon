@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/session";
 import { ecouterUnConcours, lireHoraires, type HorairesRanges } from "@/lib/donnees";
 import type { Concours } from "@/moteur/preparation";
-import { dateLongue, STATUTS } from "@/components/ui";
+import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
 import MesEquipes from "@/components/MesEquipes";
 import Organisation from "@/components/Organisation";
 import { TableauHoraires } from "@/components/TableauHoraires";
@@ -40,28 +40,29 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
   const club = mesClubs.find((c) => c.id === clubId) || mesClubs[0];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="apparait flex flex-col gap-5">
       <div className="pas-imprime">
-        <Link href="/" className="text-sm">← Tous les concours</Link>
-        <h1 className="mt-1 text-2xl font-semibold text-marine">{concours.nom}</h1>
-        <p className="text-sm text-slate-600">
-          {dateLongue(concours.date)} · chez {clubs.find((c) => c.id === concours.clubHoteId)?.nom || "?"} ·{" "}
-          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUTS[concours.statut].classe}`}>{STATUTS[concours.statut].libelle}</span>
-        </p>
+        <Link href="/" className="text-sm font-medium no-underline">← Tous les concours</Link>
+        <div className="mt-2">
+          <Bandeau titre={concours.nom} sousTitre={`${dateLongue(concours.date)} · chez ${clubs.find((c) => c.id === concours.clubHoteId)?.nom || "?"}`}
+            droite={<span className={`rounded-full px-3 py-1 text-sm font-semibold ${STATUTS[concours.statut].classe}`}>{STATUTS[concours.statut].libelle}</span>} />
+        </div>
       </div>
       <h1 className="imprime-seul text-xl font-semibold">{concours.nom} — {dateLongue(concours.date)}</h1>
 
-      <nav className="pas-imprime -mx-4 flex gap-1 overflow-x-auto border-b border-slate-200 px-4">
-        {onglets.map((o) => (
-          <button key={o.id} type="button" onClick={() => setOnglet(o.id)}
-            className={`-mb-px shrink-0 whitespace-nowrap rounded-t-lg border-b-2 px-3 py-2 text-sm font-semibold ${actif === o.id ? "border-marine text-marine" : "border-transparent text-slate-500"}`}>
-            {o.libelle}
-          </button>
-        ))}
+      <nav className="pas-imprime defile -mx-4 overflow-x-auto px-4">
+        <div className="inline-flex gap-1 rounded-2xl border border-sable-fonce bg-white p-1 shadow-sm">
+          {onglets.map((o) => (
+            <button key={o.id} type="button" onClick={() => setOnglet(o.id)} aria-pressed={actif === o.id}
+              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${actif === o.id ? "bg-marine text-white shadow" : "text-slate-500 hover:bg-sable hover:text-marine"}`}>
+              {o.libelle}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {(actif === "equipes" || actif === "journee") && club && mesClubs.length > 1 && (
-        <select value={club.id} onChange={(e) => setClubId(e.target.value)} className="pas-imprime self-start rounded-lg border border-slate-300 bg-white px-3 py-2">
+        <select value={club.id} onChange={(e) => setClubId(e.target.value)} className="pas-imprime self-start rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
           {mesClubs.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
         </select>
       )}
@@ -72,7 +73,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
       {actif === "horaires" && (
         h?.publie ? (
           <>
-            <button type="button" onClick={() => window.print()} className="pas-imprime self-start rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">🖨️ Imprimer</button>
+            <button type="button" onClick={() => window.print()} className="pas-imprime self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
             <TableauHoraires h={h} clubs={clubs} monClubId={club?.id} />
           </>
         ) : <p className="text-slate-500">Les horaires ne sont pas encore publiés par le club qui accueille.</p>

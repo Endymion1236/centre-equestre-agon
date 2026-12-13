@@ -174,7 +174,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
       </section>
 
       <section>
-        <h3 className="mb-3 text-lg font-semibold text-marine">Réglages du concours</h3>
+        <h3 className="mb-3 text-2xl font-bold text-marine">Réglages du concours</h3>
         <Reglages c={c} onChange={changer} />
         <h4 className="mb-2 mt-5 font-semibold text-marine">Temps de trajet jusqu&apos;au concours</h4>
         <Trajets c={c} clubs={clubs} onChange={changer} />
@@ -183,7 +183,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
 
       <section>
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-marine">Engagements reçus</h3>
+          <h3 className="text-2xl font-bold text-marine">Engagements reçus</h3>
           <button type="button" onClick={recharger} className={boutonClair}>Actualiser</button>
         </div>
         {engagements === null ? <p className="text-slate-500">Chargement…</p> : !engages.length ? <p className="text-slate-500">Aucun engagement pour l&apos;instant.</p> : (
@@ -192,7 +192,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
               const m = montantsClub(e);
               const al = verifierClub(c, e);
               return (
-                <details key={e.clubId} className="rounded-xl bg-white p-3 shadow-sm">
+                <details key={e.clubId} className="carte p-3">
                   <summary className="cursor-pointer text-sm">
                     <b>{nomClub(e.clubId)}</b> · {m.equipes} équipe(s), {m.paires} paire(s) · {m.total} €
                     {al.some((a) => a.niveau === "bloquant") ? <span className="ml-2 text-red-700">⛔ à corriger</span> : al.length ? <span className="ml-2 text-amber-700">⚠️</span> : null}
@@ -209,7 +209,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
       </section>
 
       <section>
-        <h3 className="mb-2 text-lg font-semibold text-marine">Horaires</h3>
+        <h3 className="mb-2 text-2xl font-bold text-marine">Horaires</h3>
         {sale && <p className="mb-2 text-sm text-amber-800">Enregistrez d&apos;abord les réglages modifiés.</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={calcul || !engages.length} onClick={generer} className={bouton}>{calcul ? "Calcul en cours…" : h ? "Recalculer les horaires" : "Générer les horaires"}</button>
@@ -221,7 +221,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
           <div className="mt-4 flex flex-col gap-4">
             <p className="text-sm text-slate-600">{h.publie ? `Publiés le ${new Date(h.publieLe || "").toLocaleString("fr-FR")}.` : "Pas encore publiés : seuls le club qui accueille et les coordinateurs les voient."}</p>
             <div><h4 className="mb-1 font-semibold text-marine">Contrôle</h4><Alertes alertes={[...h.resultat.alertes.filter((a) => !controle.some((b) => b.message === a.message)), ...controle]} /></div>
-            <details className="pas-imprime rounded-xl bg-white p-3 shadow-sm">
+            <details className="pas-imprime carte p-3">
               <summary className="cursor-pointer text-sm font-semibold">Retoucher une manche (heure, piste)</summary>
               <div className="mt-2 grid gap-1">
                 {[...h.resultat.manches].sort((a, b) => a.debut.localeCompare(b.debut)).map((m) => (

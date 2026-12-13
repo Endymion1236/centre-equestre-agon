@@ -72,12 +72,12 @@ export default function Coordination() {
   return (
     <div className="flex flex-col gap-8">
       <section>
-        <h1 className="text-xl font-semibold text-marine">Clubs du championnat</h1>
+        <h1 className="text-3xl font-bold text-marine">Clubs du championnat</h1>
         <div className="mt-3 grid gap-2">
           {clubs.map((c) => edition !== "nouveau" && edition?.id === c.id
             ? <FicheClub key={c.id} club={c} onFini={() => setEdition(null)} />
             : (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-sm">
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 carte p-3">
                 <div>
                   <div className="font-semibold">{c.nom}</div>
                   <div className="text-xs text-slate-500">
@@ -96,10 +96,10 @@ export default function Coordination() {
       </section>
 
       <section>
-        <h2 className="text-xl font-semibold text-marine">Calendrier</h2>
+        <h2 className="text-3xl font-bold text-marine">Calendrier</h2>
         <div className="mt-3 grid gap-2">
           {concours.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 shadow-sm">
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 carte p-3">
               <Link href={`/concours/${c.id}`} className="no-underline">
                 <div className="font-semibold text-marine">{c.nom}</div>
                 <div className="text-xs text-slate-500">{dateLongue(c.date)} · chez {clubs.find((x) => x.id === c.clubHoteId)?.nom || "?"}</div>
@@ -120,7 +120,7 @@ export default function Coordination() {
       </section>
 
       <section>
-        <h2 className="text-xl font-semibold text-marine">Coordinateurs</h2>
+        <h2 className="text-3xl font-bold text-marine">Coordinateurs</h2>
         <p className="mt-1 text-sm text-slate-600">Ils gèrent les clubs, le calendrier, et peuvent intervenir sur tous les concours.</p>
         <textarea value={admins} onChange={(e) => setAdmins(e.target.value)} rows={3} className={`${champ} mt-2 w-full`} />
         <button type="button" onClick={() => void enregistrerAdmins()} className={`${boutonClair} mt-2`}>Enregistrer les coordinateurs</button>

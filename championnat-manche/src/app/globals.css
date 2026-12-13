@@ -4,19 +4,58 @@
   --color-marine: #10243f;
   --color-marine-clair: #1f3d66;
   --color-sable: #f6f1e7;
+  --color-sable-fonce: #e9e0cd;
   --color-ocre: #d18a1c;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-ocre-clair: #f3c879;
+  --font-sans: var(--font-texte), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-titre: var(--font-affiche), var(--font-texte), ui-sans-serif, system-ui, sans-serif;
 }
 
-html { background: var(--color-sable); color: #1d2733; }
-body { min-height: 100vh; }
-input, select, textarea { font-size: 16px; } /* pas de zoom automatique sur iPhone */
-@media (min-width: 640px) { input, select, textarea { font-size: 14px; } }
+@layer base {
+  html {
+    background: var(--color-sable);
+    background-image: radial-gradient(1200px 420px at 50% -120px, #ffffff 0%, transparent 70%);
+    background-repeat: no-repeat;
+    color: #1d2733;
+  }
+  body { min-height: 100vh; }
+  h1, h2, h3, .titre { font-family: var(--font-titre); letter-spacing: -0.01em; line-height: 1.08; }
+  input, select, textarea { font-size: 16px; } /* pas de zoom automatique sur iPhone */
+  @media (min-width: 640px) { input, select, textarea { font-size: 15px; } }
+  input[type="checkbox"] { accent-color: var(--color-marine); }
+  a { color: var(--color-marine-clair); text-underline-offset: 3px; }
+}
+
+@layer components {
+  /* Cartes : surface blanche, bord sable, ombre douce. */
+  .carte {
+    background: #fff;
+    border: 1px solid var(--color-sable-fonce);
+    border-radius: 1rem;
+    box-shadow: 0 1px 2px rgb(16 36 63 / 0.04), 0 6px 20px -12px rgb(16 36 63 / 0.18);
+  }
+  a.carte, .carte-lien { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+  a.carte:hover, .carte-lien:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--color-ocre) 45%, transparent); box-shadow: 0 2px 4px rgb(16 36 63 / 0.05), 0 14px 30px -14px rgb(16 36 63 / 0.28); }
+}
+
+/* Apparition douce du contenu de chaque page. */
+@keyframes apparait { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.apparait > * { animation: apparait .35s ease both; }
+.apparait > *:nth-child(2) { animation-delay: .04s; }
+.apparait > *:nth-child(3) { animation-delay: .08s; }
+.apparait > *:nth-child(n+4) { animation-delay: .12s; }
+@media (prefers-reduced-motion: reduce) { .apparait > * { animation: none; } a.carte:hover, .carte-lien:hover { transform: none; } }
+
+/* Barre d'onglets qui défile sur téléphone sans barre visible. */
+.defile { scrollbar-width: none; }
+.defile::-webkit-scrollbar { display: none; }
 
 @media print {
   .pas-imprime { display: none !important; }
   html, body { background: #fff; }
   .imprime-seul { display: block !important; }
+  .carte { box-shadow: none; border-color: #ddd; }
+  .apparait > * { animation: none; }
   @page { size: A4; margin: 12mm; }
 }
 .imprime-seul { display: none; }

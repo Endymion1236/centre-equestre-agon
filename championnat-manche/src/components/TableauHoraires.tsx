@@ -18,7 +18,7 @@ export function TableauHoraires({ h, clubs, monClubId }: { h: HorairesRanges; cl
     <div className="flex flex-col gap-6">
       {fiche && fiche.manches.length > 0 && (
         <section className="rounded-xl border-2 border-ocre/40 bg-white p-4">
-          <h3 className="font-semibold text-marine">Votre club — {nomClub(monClubId!)}</h3>
+          <h3 className="text-xl font-bold text-marine">Votre club — {nomClub(monClubId!)}</h3>
           {fiche.bilan && (
             <p className="mt-1 text-sm text-slate-700">
               Arrivée conseillée <b>{fiche.bilan.arrivee}</b> · première manche {fiche.bilan.premiere} · dernière {fiche.bilan.derniere}
@@ -34,7 +34,7 @@ export function TableauHoraires({ h, clubs, monClubId }: { h: HorairesRanges; cl
       )}
 
       <section>
-        <h3 className="mb-2 font-semibold text-marine">Ordre de passage {r.fin ? `· fin vers ${r.fin}` : ""}</h3>
+        <h3 className="mb-2 text-xl font-bold text-marine">Ordre de passage {r.fin ? `· fin vers ${r.fin}` : ""}</h3>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -65,7 +65,7 @@ export function TableauHoraires({ h, clubs, monClubId }: { h: HorairesRanges; cl
       </section>
 
       <section>
-        <h3 className="mb-2 font-semibold text-marine">Par club</h3>
+        <h3 className="mb-2 text-xl font-bold text-marine">Par club</h3>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead><tr className="bg-slate-100 text-left"><th className="p-2">Club</th><th className="p-2">Trajet</th><th className="p-2">Arrivée</th><th className="p-2">1re manche</th><th className="p-2">Dernière</th><th className="p-2">Juge + placeur</th></tr></thead>

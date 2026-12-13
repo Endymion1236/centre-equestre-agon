@@ -7,7 +7,7 @@ import { db } from "@/lib/firebase";
 import { ecouterConcours } from "@/lib/donnees";
 import { useSession } from "@/lib/session";
 import type { Concours } from "@/moteur/preparation";
-import { dateLongue, STATUTS } from "@/components/ui";
+import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
 
 function MiseEnRoute() {
   const { email } = useSession();
@@ -18,8 +18,8 @@ function MiseEnRoute() {
     catch (e: any) { setErreur(e?.message || String(e)); }
   };
   return (
-    <div className="rounded-2xl bg-white p-6 shadow-sm">
-      <h1 className="text-xl font-semibold text-marine">Mise en route</h1>
+    <div className="carte p-6">
+      <h1 className="text-3xl font-bold text-marine">Mise en route</h1>
       <p className="mt-2 text-sm text-slate-600">
         Le championnat n&apos;existe pas encore dans cette base. En le créant, vous (<b>{email}</b>) en devenez coordinateur :
         vous ajouterez les clubs, leurs responsables et les concours.
@@ -28,6 +28,34 @@ function MiseEnRoute() {
       <button type="button" onClick={() => void creer()} className="mt-3 rounded-lg bg-marine px-4 py-2 font-semibold text-white">Créer le championnat</button>
       {erreur && <p className="mt-3 text-sm text-red-700">{erreur}</p>}
     </div>
+  );
+}
+
+const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/** Un concours, en carte de calendrier : le jour en grand à gauche. */
+function Carte({ c, hote, accueille }: { c: Concours; hote: string; accueille: boolean }) {
+  const d = new Date(`${c.date}T12:00:00`);
+  const jour = d.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "");
+  return (
+    <Link href={`/concours/${c.id}`} className="carte group flex items-stretch overflow-hidden text-inherit no-underline">
+      <div className="flex w-20 shrink-0 flex-col items-center justify-center bg-marine py-3 text-white sm:w-24">
+        <span className="text-xs uppercase tracking-wide text-white/60">{jour}</span>
+        <span className="titre text-4xl font-bold leading-none">{d.getDate()}</span>
+        <span className="text-sm text-ocre-clair">{MOIS[d.getMonth()]}</span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <div className="titre text-2xl font-bold text-marine">{c.nom}</div>
+          <div className="text-sm text-slate-600">chez {hote} · {dateLongue(c.date).split(" ").slice(-1)[0]}</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {accueille && <span className="rounded-full bg-ocre/15 px-2.5 py-1 text-xs font-semibold text-ocre">Vous accueillez</span>}
+            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUTS[c.statut].classe}`}>{STATUTS[c.statut].libelle}</span>
+          </div>
+        </div>
+        <span aria-hidden="true" className="hidden text-2xl text-slate-300 sm:inline transition group-hover:translate-x-1 group-hover:text-ocre">→</span>
+      </div>
+    </Link>
   );
 }
 
@@ -43,39 +71,26 @@ export default function Accueil() {
   const nomClub = (id: string) => clubs.find((c) => c.id === id)?.nom || id;
   const mesIds = new Set(mesClubs.map((c) => c.id));
 
-  const Carte = ({ c }: { c: Concours }) => (
-    <Link href={`/concours/${c.id}`} className="block rounded-xl border border-slate-200 bg-white p-4 no-underline shadow-sm transition hover:border-marine-clair">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="font-semibold text-marine">{c.nom}</div>
-          <div className="text-sm text-slate-600">{dateLongue(c.date)} · chez {nomClub(c.clubHoteId)}</div>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {mesIds.has(c.clubHoteId) && <span className="rounded-full bg-ocre/15 px-2.5 py-1 text-xs font-semibold text-ocre">Vous accueillez</span>}
-          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUTS[c.statut].classe}`}>{STATUTS[c.statut].libelle}</span>
-        </div>
-      </div>
-    </Link>
-  );
-
   return (
-    <div className="flex flex-col gap-6">
+    <div className="apparait flex flex-col gap-7">
+      <Bandeau titre="Les concours de la saison" sousTitre="Engagez vos équipes, suivez les horaires et organisez votre journée.">
+        {mesClubs.length > 0 && <p className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">Vous gérez : <b>{mesClubs.map((c) => c.nom).join(", ")}</b></p>}
+      </Bandeau>
       {!admin && mesClubs.length === 0 && (
         <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           Votre adresse n&apos;est rattachée à aucun club. Demandez au coordinateur du championnat de l&apos;ajouter aux responsables de votre club.
         </p>
       )}
-      {mesClubs.length > 0 && <p className="text-sm text-slate-600">Vous gérez : <b>{mesClubs.map((c) => c.nom).join(", ")}</b></p>}
       <section>
-        <h1 className="mb-3 text-xl font-semibold text-marine">Concours à venir</h1>
+        <h2 className="mb-3 text-2xl font-bold text-marine">À venir</h2>
         {concours === null ? <p className="text-slate-500">Chargement…</p>
-          : avenir.length ? <div className="grid gap-3">{avenir.map((c) => <Carte key={c.id} c={c} />)}</div>
+          : avenir.length ? <div className="grid gap-3">{avenir.map((c) => <Carte key={c.id} c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} />)}</div>
           : <p className="text-slate-500">Aucun concours à venir.{admin ? " Ajoutez-les dans Coordination." : ""}</p>}
       </section>
       {passes.length > 0 && (
         <section>
-          <h2 className="mb-3 text-lg font-semibold text-marine">Concours passés</h2>
-          <div className="grid gap-3">{passes.map((c) => <Carte key={c.id} c={c} />)}</div>
+          <h2 className="mb-3 text-2xl font-bold text-slate-500">Passés</h2>
+          <div className="grid gap-3">{passes.map((c) => <Carte key={c.id} c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} />)}</div>
         </section>
       )}
     </div>

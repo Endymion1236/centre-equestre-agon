@@ -37,7 +37,7 @@ function CarteEquipe({ q, ouvertes, modifiable, onChange, onRetirer, listeId }: 
   const e = EPREUVES_2026_2027.find((x) => x.id === q.epreuveId);
   const titulaires = e?.cavaliers.titulaires ?? 4;
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="carte p-4">
       <div className="flex flex-col gap-2 sm:flex-row">
         <select disabled={!modifiable} value={q.epreuveId} onChange={(ev) => onChange(changerEpreuve(q, ev.target.value))} className={champ}>
           {EPREUVES_2026_2027.filter((x) => ouvertes.includes(x.id) || x.id === q.epreuveId).map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
@@ -100,7 +100,7 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
         <button type="button" onClick={() => changer([...eng.equipes, equipeVide(eng.equipes.at(-1)?.epreuveId || ouvertes[0])])} className={`${boutonClair} self-start`}>+ Ajouter une équipe ou une paire</button>
       )}
       <div>
-        <h3 className="mb-2 font-semibold text-marine">Règlement</h3>
+        <h3 className="mb-2 text-xl font-bold text-marine">Règlement</h3>
         <Alertes alertes={alertes} />
       </div>
       {montants && (montants.equipes + montants.paires > 0) && (

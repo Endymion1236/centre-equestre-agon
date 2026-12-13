@@ -7,20 +7,47 @@ import { SessionProvider, useSession } from "@/lib/session";
 import { firebaseConfigure } from "@/lib/firebase";
 import { Connexion } from "./Connexion";
 
+/** Insigne du championnat : une rosette de concours. */
+function Insigne() {
+  return (
+    <svg viewBox="0 0 40 40" aria-hidden="true" className="h-9 w-9 shrink-0">
+      <path d="M13 24 9 38l6-3 4 5 3-14Z M27 24l4 14-6-3-4 5-3-14Z" fill="#f3c879" />
+      <circle cx="20" cy="16" r="13" fill="#d18a1c" />
+      <circle cx="20" cy="16" r="9.5" fill="none" stroke="#10243f" strokeOpacity=".35" strokeDasharray="2 2" />
+      <text x="20" y="20.5" textAnchor="middle" fontSize="11" fontWeight="700" fill="#10243f" fontFamily="var(--font-affiche), sans-serif">PG</text>
+    </svg>
+  );
+}
+
+function LienNav({ href, children }: { href: string; children: ReactNode }) {
+  const chemin = usePathname();
+  const actif = href === "/" ? chemin === "/" || chemin.startsWith("/concours") : chemin.startsWith(href);
+  return (
+    <Link href={href} className={`rounded-full px-3 py-1.5 font-medium no-underline transition ${actif ? "bg-white text-marine" : "text-white/80 hover:bg-white/10 hover:text-white"}`}>
+      {children}
+    </Link>
+  );
+}
+
 function Entete() {
   const { email, admin, deconnecter, championnat } = useSession();
   return (
-    <header className="pas-imprime bg-marine text-white">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <Link href="/" className="font-semibold text-white no-underline">
-          🏇 {championnat?.nom || "Championnat de la Manche"} <span className="font-normal text-white/60">· Pony Games</span>
+    <header className="pas-imprime sticky top-0 z-20 border-b border-white/10 bg-marine text-white shadow-lg shadow-marine/10">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5 text-white no-underline">
+          <Insigne />
+          <span className="min-w-0 leading-tight">
+            <span className="titre block truncate text-xl font-bold">{championnat?.nom || "Championnat de la Manche"}</span>
+            <span className="block text-xs text-white/60">Pony Games · espace des clubs</span>
+          </span>
         </Link>
         {email && (
-          <nav className="flex items-center gap-3 text-sm">
-            <Link href="/" className="text-white/90 hover:text-white">Concours</Link>
-            {admin && <Link href="/admin" className="text-white/90 hover:text-white">Coordination</Link>}
-            <span className="hidden text-white/50 sm:inline">{email}</span>
-            <button type="button" onClick={() => void deconnecter()} className="rounded-md bg-white/10 px-2.5 py-1 text-white hover:bg-white/20">Se déconnecter</button>
+          <nav className="flex items-center gap-1 text-sm">
+            <LienNav href="/">Concours</LienNav>
+            {admin && <LienNav href="/admin">Coordination</LienNav>}
+            <span className="ml-2 hidden text-white/50 md:inline">{email}</span>
+            <button type="button" onClick={() => void deconnecter()} title="Se déconnecter"
+              className="ml-1 rounded-full border border-white/20 px-3 py-1.5 text-white/90 transition hover:bg-white/10">Sortir</button>
           </nav>
         )}
       </div>
@@ -42,7 +69,7 @@ export function Cadre({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
       <Entete />
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
         <Garde>{children}</Garde>
       </main>
     </SessionProvider>

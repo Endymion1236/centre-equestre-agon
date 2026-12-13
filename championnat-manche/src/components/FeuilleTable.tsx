@@ -21,8 +21,8 @@ export default function FeuilleTable({ concoursId, h, clubs, pistes }: { concour
   return (
     <div className="flex flex-col gap-3">
       <div className="pas-imprime flex flex-wrap items-center gap-2">
-        <button type="button" onClick={charger} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">Actualiser</button>
-        <button type="button" onClick={() => window.print()} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">🖨️ Imprimer</button>
+        <button type="button" onClick={charger} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">Actualiser</button>
+        <button type="button" onClick={() => window.print()} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
         <span className={`text-sm ${manquants ? "text-amber-800" : "text-green-800"}`}>
           {manquants ? `Juge ou placeur pas encore nommé : ${manquants} fois (club et session).` : "✓ Tous les clubs ont nommé leurs juges et placeurs."}
         </span>

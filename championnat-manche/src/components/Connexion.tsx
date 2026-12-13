@@ -28,8 +28,8 @@ export function Connexion() {
   };
 
   return (
-    <div className="mx-auto mt-8 max-w-md rounded-2xl bg-white p-6 shadow-sm">
-      <h1 className="text-xl font-semibold text-marine">Espace des clubs</h1>
+    <div className="mx-auto mt-8 max-w-md carte p-6">
+      <h1 className="text-4xl font-bold text-marine">Espace des clubs</h1>
       <p className="mt-2 text-sm text-slate-600">
         Engagements et horaires des concours du championnat de la Manche de Pony Games. Indiquez l&apos;adresse email
         donnée au coordinateur : vous recevez un lien de connexion, sans mot de passe.
@@ -42,8 +42,8 @@ export function Connexion() {
         ) : (
           <form className="mt-5 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void envoyer(); }}>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="responsable@club.fr" autoComplete="email"
-              className="rounded-lg border border-slate-300 px-3 py-2" />
-            <button type="submit" disabled={etat === "envoi"} className="rounded-lg bg-marine px-4 py-2 font-semibold text-white disabled:opacity-50">
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm outline-none transition focus:border-ocre focus:ring-4 focus:ring-ocre/20" />
+            <button type="submit" disabled={etat === "envoi"} className="rounded-xl bg-marine px-4 py-3 font-semibold text-white shadow-md shadow-marine/20 transition hover:bg-marine-clair active:scale-[.98] disabled:opacity-50">
               {etat === "envoi" ? "Envoi…" : "Recevoir mon lien de connexion"}
             </button>
           </form>

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Barlow, Barlow_Condensed } from "next/font/google";
 import "./globals.css";
 import { Cadre } from "@/components/Cadre";
 
@@ -9,9 +10,12 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#10243f" };
 
+const texte = Barlow({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-texte", display: "swap" });
+const affiche = Barlow_Condensed({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-affiche", display: "swap" });
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="fr" className={`${texte.variable} ${affiche.variable}`}>
       <body className="antialiased">
         <Cadre>{children}</Cadre>
       </body>
