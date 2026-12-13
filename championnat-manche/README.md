@@ -68,9 +68,9 @@ d'arrivée du calcul ; la position d'une commune vient de la Base Adresse Nation
    (région `eur3` ou `europe-west9`) ; application Web ajoutée → noter `apiKey`, `authDomain`,
    `projectId`, `appId`.
 2. **Règles** : `npx firebase-tools deploy --only firestore --project <id>` depuis ce dossier.
-3. **Vercel** : nouveau projet sur le même dépôt, *Root Directory* = `championnat-manche`,
-   variables `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID`
-   (cf. `.env.example`).
+3. **Vercel** : nouveau projet sur le même dépôt, *Root Directory* = `championnat-manche`.
+   Les 4 valeurs Firebase (publiques) sont déjà dans `.env.production` : projet
+   `championnat-manche-pg`, créé le 13/12/2026, Firestore à Paris, règles collées à la main.
 4. Firebase → Authentication → Paramètres → **Domaines autorisés** : ajouter l'adresse Vercel.
 5. Ouvrir le site, se connecter, « Créer le championnat » : la première personne devient
    coordinatrice. Puis ajouter les clubs et leurs responsables, et les concours.
