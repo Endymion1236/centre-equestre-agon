@@ -59,6 +59,11 @@ export interface CategorieConcours {
    * la catégorie court seule.
    */
   groupe?: string;
+  /**
+   * Âge et niveau de l'épreuve, de 0 (les plus jeunes) à 1 (les grands) : les
+   * plus jeunes vont de préférence sur les plus petites pistes.
+   */
+  maturite?: number;
 }
 
 export interface EquipeEngagee {
@@ -87,6 +92,17 @@ export interface ReglesConcours {
   departAuPlusTot: string;
   /** Temps d'arrivée à la première manche : décharger, préparer, s'échauffer. */
   installationMin: number;
+  /**
+   * Lignes (couloirs) de chaque piste, si elles diffèrent : une manche ne va que
+   * sur une piste qui a au moins autant de lignes que d'équipes. Absent = toutes
+   * les pistes conviennent.
+   */
+  lignesParPiste?: number[];
+  /**
+   * Taille de chaque piste (surface en m², ou toute mesure comparable) : les
+   * grands vont de préférence sur les plus grandes. Absent = pistes égales.
+   */
+  taillesPistes?: number[];
   /** Pas des horaires (5 min). */
   pasMin?: number;
   /** Poids des préférences (valeurs par défaut sinon). */
@@ -100,9 +116,14 @@ export interface PoidsScore {
   libererLoin: number;
   /** Par minute de fin du concours. */
   finConcours: number;
+  /**
+   * Minutes d'attente acceptées pour éviter la pire piste (les plus jeunes sur la
+   * plus grande, ou l'inverse) : au-delà, la manche part quand même sur l'autre.
+   */
+  terrain: number;
 }
 
-const POIDS_DEFAUT: PoidsScore = { regrouper: 1, libererLoin: 0.6, finConcours: 0.5 };
+const POIDS_DEFAUT: PoidsScore = { regrouper: 1, libererLoin: 0.6, finConcours: 0.5, terrain: 45 };
 
 // ── Résultat ──────────────────────────────────────────────────────────────
 
@@ -170,6 +191,8 @@ interface MancheAPlacer {
   numero: number;
   duree: number;
   equipes: EquipeEngagee[];
+  /** Moyenne de l'âge des épreuves de ses équipes (0 jeunes → 1 grands), si connu. */
+  maturite?: number;
 }
 
 /** n équipes en manches de ≤ c couloirs, de tailles équilibrées (7 en 4 couloirs → 4 + 3). */
@@ -181,12 +204,31 @@ export function taillesManches(n: number, c: number): number[] {
 }
 
 /**
+ * n équipes découpées au rythme des pistes (5 lignes puis 3 lignes puis 5…), pour
+ * que chaque piste reçoive des manches à sa taille ; la dernière manche ne reste
+ * pas seule (au moins 2 équipes quand c'est possible).
+ */
+export function taillesSelonMotif(n: number, motif: number[]): number[] {
+  const m = motif.filter((x) => x > 0);
+  if (n <= 0) return [];
+  if (!m.length) return [n];
+  const res: number[] = [];
+  let reste = n, i = 0;
+  while (reste > 0) { const t = Math.min(reste, m[i % m.length]); res.push(t); reste -= t; i++; }
+  if (res.length > 1 && res[res.length - 1] < 2) {
+    const k = res.indexOf(Math.max(...res.slice(0, -1)));
+    if (res[k] > 2) { res[k]--; res[res.length - 1]++; }
+  }
+  return res;
+}
+
+/**
  * Manches de chaque catégorie et de chaque tour. Les équipes sont rangées par
  * éloignement de leur club (les plus proches d'abord), puis découpées : une
  * manche réunit des clubs d'éloignement voisin, qui peuvent courir à la même
  * heure. D'un tour à l'autre, l'ordre est décalé pour varier les adversaires.
  */
-export function composerManches(categories: CategorieConcours[], equipes: EquipeEngagee[], clubs: ClubConcours[], alea?: () => number): MancheAPlacer[] {
+export function composerManches(categories: CategorieConcours[], equipes: EquipeEngagee[], clubs: ClubConcours[], alea?: () => number, motif?: number[]): MancheAPlacer[] {
   const trajet = new Map(clubs.map((c) => [c.id, c.trajetMin]));
   const res: MancheAPlacer[] = [];
   // Sessions : les catégories d'un même groupe courent ensemble, les autres seules.
@@ -207,7 +249,8 @@ export function composerManches(categories: CategorieConcours[], equipes: Equipe
     const duree = Math.max(...cats.map((c) => c.dureeMin));
     const passages = Math.max(...cats.map((c) => Math.max(1, c.passagesParEquipe)));
     const base = cats.length === 1 ? cats[0].id : cle.slice(2);
-    const tailles = taillesManches(liste.length, couloirs);
+    const decoupe = (n: number) => (motif && motif.length > 1 ? taillesSelonMotif(n, motif.map((x) => Math.min(x, couloirs))) : taillesManches(n, couloirs));
+    const tailles = decoupe(liste.length);
     for (let tour = 1; tour <= passages; tour++) {
       // Décalage d'une demi-manche par tour : les voisins changent, l'éloignement reste proche.
       // Avec `alea` (recherche), le décalage des tours suivants est tiré au sort.
@@ -217,12 +260,14 @@ export function composerManches(categories: CategorieConcours[], equipes: Equipe
       // Une équipe qui court moins de tours que la session s'arrête à ses tours.
       const ordre = [...liste.slice(decal), ...liste.slice(0, decal)]
         .filter((e) => tour <= Math.max(1, cats.find((c) => c.id === e.categorieId)!.passagesParEquipe));
-      const taillesTour = tour === 1 ? tailles : taillesManches(ordre.length, couloirs);
+      const taillesTour = tour === 1 ? tailles : decoupe(ordre.length);
       let i = 0;
       taillesTour.forEach((t, k) => {
         const membres = ordre.slice(i, i + t);
         const catIds = [...new Set(membres.map((e) => e.categorieId))];
-        res.push({ id: `${base}-t${tour}-m${k + 1}`, categorieId: catIds[0], categorieIds: catIds, tour, numero: k + 1, duree, equipes: membres });
+        const ages = membres.map((e) => cats.find((c) => c.id === e.categorieId)?.maturite).filter((x): x is number => x != null);
+        const maturite = ages.length ? ages.reduce((a, b) => a + b, 0) / ages.length : undefined;
+        res.push({ id: `${base}-t${tour}-m${k + 1}`, categorieId: catIds[0], categorieIds: catIds, tour, numero: k + 1, duree, equipes: membres, maturite });
         i += t;
       });
     }
@@ -247,9 +292,23 @@ function hasard(graine: number) {
 interface Occupation { debut: number; fin: number }
 const chevauche = (a: Occupation, b: Occupation) => a.debut < b.fin && b.debut < a.fin;
 
-interface Essai { places: { m: MancheAPlacer; piste: number; debut: number }[]; nonPlacees: MancheAPlacer[] }
+interface Essai { places: { m: MancheAPlacer; piste: number; debut: number }[]; nonPlacees: MancheAPlacer[]; ecartTerrain: number }
 
-function placer(ordre: MancheAPlacer[], regles: ReglesConcours, arriveeClub: Map<string, number>): Essai {
+/**
+ * Rang de chaque piste de 0 (la plus petite) à 1 (la plus grande) ; null si
+ * toutes les pistes sont de même taille (pas de préférence).
+ */
+export function rangsPistes(tailles: number[] | undefined, pistes: number): number[] | null {
+  if (!tailles) return null;
+  const t = Array.from({ length: Math.max(1, pistes) }, (_, i) => tailles[i] ?? 0);
+  const distinctes = [...new Set(t)].sort((a, b) => a - b);
+  if (distinctes.length < 2) return null;
+  return t.map((x) => distinctes.indexOf(x) / (distinctes.length - 1));
+}
+
+function placer(ordre: MancheAPlacer[], regles: ReglesConcours, arriveeClub: Map<string, number>, poids: PoidsScore = POIDS_DEFAUT): Essai {
+  const rangs = rangsPistes(regles.taillesPistes, regles.pistes);
+  let ecartTerrain = 0;
   const pas = regles.pasMin || 5;
   const debut0 = enMinutes(regles.debut) ?? 8 * 60;
   const pause = regles.pause ? { debut: enMinutes(regles.pause.debut) ?? 0, fin: enMinutes(regles.pause.fin) ?? 0 } : null;
@@ -270,8 +329,9 @@ function placer(ordre: MancheAPlacer[], regles: ReglesConcours, arriveeClub: Map
       if (prec !== undefined) auPlusTot = Math.max(auPlusTot, prec + regles.reposPoneyMin + regles.echauffementMin);
     }
     auPlusTot = Math.ceil(auPlusTot / pas) * pas;
-    let meilleur: { piste: number; debut: number } | null = null;
+    let meilleur: { piste: number; debut: number; cout: number; ecart: number } | null = null;
     for (let p = 0; p < finPiste.length; p++) {
+      if (m.equipes.length > (regles.lignesParPiste?.[p] ?? Infinity)) continue; // piste trop étroite
       let t = Math.max(auPlusTot, Math.ceil(finPiste[p] / pas) * pas);
       while (t + m.duree <= LIMITE) {
         const fen = { debut: t, fin: t + m.duree };
@@ -285,10 +345,14 @@ function placer(ordre: MancheAPlacer[], regles: ReglesConcours, arriveeClub: Map
         t += pas;
       }
       if (t + m.duree > LIMITE) continue;
-      if (!meilleur || t < meilleur.debut) meilleur = { piste: p, debut: t };
+      // Les grands sur les grandes pistes : écart d'âge et de taille converti en minutes d'attente.
+      const ecart = rangs && m.maturite != null ? Math.abs(m.maturite - rangs[p]) * poids.terrain : 0;
+      const cout = t + ecart;
+      if (!meilleur || cout < meilleur.cout || (cout === meilleur.cout && t < meilleur.debut)) meilleur = { piste: p, debut: t, cout, ecart };
     }
     if (!meilleur) { nonPlacees.push(m); continue; }
     const { piste, debut } = meilleur;
+    ecartTerrain += meilleur.ecart;
     finPiste[piste] = debut + m.duree;
     for (const e of m.equipes) {
       for (const c of e.cavaliers) (cav.get(c) || cav.set(c, []).get(c)!).push({ debut: debut - regles.echauffementMin, fin: debut + m.duree });
@@ -297,7 +361,7 @@ function placer(ordre: MancheAPlacer[], regles: ReglesConcours, arriveeClub: Map
     }
     places.push({ m, piste, debut });
   }
-  return { places, nonPlacees };
+  return { places, nonPlacees, ecartTerrain };
 }
 
 function scoreEssai(e: Essai, clubs: ClubConcours[], poids: PoidsScore): number {
@@ -311,7 +375,7 @@ function scoreEssai(e: Essai, clubs: ClubConcours[], poids: PoidsScore): number 
     score += poids.regrouper * (fin - debut) + poids.libererLoin * fin * (c.trajetMin / 60);
     finMax = Math.max(finMax, fin);
   }
-  return score + poids.finConcours * finMax;
+  return score + poids.finConcours * finMax + e.ecartTerrain;
 }
 
 /**
@@ -357,22 +421,29 @@ export function genererHoraires(entree: {
   const naturel = [...manches].sort((a, b) => a.tour - b.tour || eloignement(a) - eloignement(b) || a.id.localeCompare(b.id));
 
   const alea = hasard(entree.graine ?? 1976);
-  let meilleur = placer(naturel, regles, arrivee);
+  const lignesPistes = (regles.lignesParPiste || []).slice(0, Math.max(1, regles.pistes)).filter((n) => n > 0);
+  const largeurs = [...new Set(lignesPistes)].sort((a, b) => a - b);
+  let meilleur = placer(naturel, regles, arrivee, poids);
   let meilleurScore = scoreEssai(meilleur, clubs, poids);
   const essais = Math.max(1, entree.essais ?? 300);
   for (let k = 1; k < essais; k++) {
-    // Un essai sur deux recompose aussi les manches des tours suivants.
-    const jeu = k % 2 ? composerManches(categories, valides, clubs, alea) : manches;
+    // Un essai sur deux recompose aussi les manches des tours suivants ; quand les
+    // pistes n'ont pas toutes autant de lignes, il essaie aussi des manches à la
+    // taille d'une piste plus étroite, pour qu'elle serve.
+    const capacite = largeurs.length > 1 && k % 4 === 3 ? largeurs[Math.floor(alea() * largeurs.length)] : Infinity;
+    const cats = capacite === Infinity ? categories : categories.map((c) => ({ ...c, couloirs: Math.min(c.couloirs, capacite) }));
+    const motif = largeurs.length > 1 && k % 4 === 1 ? lignesPistes : undefined;
+    const jeu = k % 2 ? composerManches(cats, valides, clubs, alea, motif) : manches;
     // Ordre bruité : tour d'abord (les tours se suivent), puis éloignement et hasard.
     const ordre = [...jeu].map((m) => ({ m, cle: m.tour * 10000 + eloignement(m) * (0.5 + alea()) + alea() * 120 }))
       .sort((a, b) => a.cle - b.cle).map((x) => x.m);
-    const essai = placer(ordre, regles, arrivee);
+    const essai = placer(ordre, regles, arrivee, poids);
     const s = scoreEssai(essai, clubs, poids);
     if (s < meilleurScore) { meilleur = essai; meilleurScore = s; }
   }
 
   for (const m of meilleur.nonPlacees)
-    alertes.push({ niveau: "bloquant", message: `Manche ${m.numero} (${m.categorieIds.map((id) => categories.find((c) => c.id === id)?.nom).join(" + ")}, tour ${m.tour}) impossible à placer avant 23 h : un cavalier ou un poney est pris ailleurs, ou il manque une piste.` });
+    alertes.push({ niveau: "bloquant", message: `Manche ${m.numero} (${m.categorieIds.map((id) => categories.find((c) => c.id === id)?.nom).join(" + ")}, tour ${m.tour}) impossible à placer avant 23 h : un cavalier ou un poney est pris ailleurs, ou aucune piste n'a assez de lignes (${m.equipes.length} équipes).` });
 
   const resultat: MancheHoraire[] = meilleur.places
     .sort((a, b) => a.debut - b.debut || a.piste - b.piste)
@@ -405,6 +476,11 @@ export function verifierHoraires(h: Pick<Horaires, "manches">, equipes: EquipeEn
   for (let i = 0; i < fen.length; i++) {
     const a = fen[i];
     if (pause && chevauche(a, pause)) alertes.push({ niveau: "attention", message: `Manche de ${a.m.debut} (piste ${a.m.piste}) pendant la pause.` });
+    const lignes = regles.lignesParPiste?.[a.m.piste - 1];
+    if (lignes != null && a.m.equipeIds.length > lignes)
+      alertes.push({ niveau: "bloquant", message: `Piste ${a.m.piste} : manche de ${a.m.debut} à ${a.m.equipeIds.length} équipes pour ${lignes} lignes.` });
+    if (a.m.piste > Math.max(1, regles.pistes))
+      alertes.push({ niveau: "bloquant", message: `Manche de ${a.m.debut} sur la piste ${a.m.piste}, qui n'existe pas (${regles.pistes} piste(s)).` });
     for (const id of a.m.equipeIds) {
       const e = eq.get(id); if (!e) continue;
       const c = clubs.find((x) => x.id === e.clubId);

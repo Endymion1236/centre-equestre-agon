@@ -5,14 +5,14 @@
  */
 import assert from "node:assert/strict";
 import {
-  composerManches, enMinutes, genererHoraires, taillesManches, verifierHoraires,
+  composerManches, enMinutes, genererHoraires, rangsPistes, taillesManches, taillesSelonMotif, verifierHoraires,
   type CategorieConcours, type ClubConcours, type EquipeEngagee, type ReglesConcours,
 } from "../../championnat-manche/src/moteur/horaires";
 import {
   EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, pointsChampionnat, trancheAdmise, trancheDeNaissance, verifierEngagements,
 } from "../../championnat-manche/src/moteur/reglement";
 import {
-  calculerHoraires, concoursParDefaut, entreeMoteur, ficheClub, identite, lundiPrecedent, montantsClub, nomsDuClub, trajetEstime, trajetsDuConcours, verifierClub,
+  calculerHoraires, concoursParDefaut, entreeMoteur, lignesDesPistes, taillesDesPistes, ficheClub, identite, lundiPrecedent, montantsClub, nomsDuClub, trajetEstime, trajetsDuConcours, verifierClub,
   type Club, type Engagement,
 } from "../../championnat-manche/src/moteur/preparation";
 
@@ -251,6 +251,62 @@ test("règlement d'un club, montants, noms déjà saisis, date limite", () => {
   assert.equal(noms.cavaliers.filter((c) => /^l[ée]a$/i.test(c.nom)).length, 1);
   assert.equal(lundiPrecedent("2026-11-22"), "2026-11-16", "concours le dimanche 22 → lundi 16");
   assert.equal(lundiPrecedent("2026-11-23"), "2026-11-16", "concours un lundi → le lundi d'avant");
+});
+
+// ── Pistes de tailles différentes (demande du 13/12/2026) ─────────────────
+const seul: ClubConcours[] = [{ id: "x", nom: "X", trajetMin: 0 }];
+const equipesDe = (cat: string, n: number): EquipeEngagee[] =>
+  Array.from({ length: n }, (_, i) => eq(`${cat}-${i}`, "x", cat, [`${cat}c${i}a`, `${cat}c${i}b`], [`${cat}p${i}a`, `${cat}p${i}b`]));
+const regles2: ReglesConcours = { debut: "09:00", pistes: 2, pause: null, echauffementMin: 30, reposPoneyMin: 30, maxPassagesPoney: 3, departAuPlusTot: "06:00", installationMin: 60 };
+
+test("découpage au rythme des pistes : 5 puis 3 lignes", () => {
+  assert.deepEqual(taillesSelonMotif(13, [5, 3]), [5, 3, 5]);
+  assert.deepEqual(taillesSelonMotif(9, [5, 3]), [4, 3, 2], "la dernière manche ne reste pas seule");
+  assert.deepEqual(taillesSelonMotif(4, [5, 3]), [4]);
+});
+
+test("lignes par piste : une manche ne va que sur une piste assez large", () => {
+  const cats: CategorieConcours[] = [{ id: "b", nom: "Benjamins", couloirs: 5, dureeMin: 45, passagesParEquipe: 1 }];
+  const eqs = equipesDe("b", 13);
+  const h = genererHoraires({ clubs: seul, categories: cats, equipes: eqs, regles: { ...regles2, lignesParPiste: [5, 3] }, essais: 60 });
+  assert.equal(h.alertes.filter((a) => a.niveau === "bloquant").length, 0);
+  for (const m of h.manches) if (m.piste === 2) assert.ok(m.equipeIds.length <= 3, `piste 2 : ${m.equipeIds.length} équipes`);
+  assert.ok(h.manches.some((m) => m.piste === 2), "la petite piste sert (manches de 3)");
+  assert.equal(h.manches.reduce((n, m) => n + m.equipeIds.length, 0), 13);
+  // Retouche : une manche de 4 posée sur la piste à 3 lignes est refusée.
+  const grosse = h.manches.find((m) => m.equipeIds.length > 3)!;
+  const al = verifierHoraires({ manches: h.manches.map((m) => (m === grosse ? { ...m, piste: 2, debut: "20:00", fin: "20:45" } : m)) }, eqs, seul, { ...regles2, lignesParPiste: [5, 3] });
+  assert.ok(al.some((a) => /Piste 2 : manche de 20:00 à \d équipes pour 3 lignes/.test(a.message)));
+});
+
+test("tailles des pistes : les plus jeunes sur la petite, les grands sur la grande", () => {
+  assert.deepEqual(rangsPistes([2400, 1200], 2), [1, 0]);
+  assert.equal(rangsPistes([1000, 1000], 2), null, "pistes égales : pas de préférence");
+  const cats: CategorieConcours[] = [
+    { id: "poussins", nom: "Poussins", couloirs: 4, dureeMin: 45, passagesParEquipe: 1, maturite: 0.15 },
+    { id: "juniors", nom: "Juniors", couloirs: 4, dureeMin: 45, passagesParEquipe: 1, maturite: 0.8 },
+  ];
+  const eqs = [...equipesDe("poussins", 8), ...equipesDe("juniors", 8)];
+  const h = genererHoraires({ clubs: seul, categories: cats, equipes: eqs, regles: { ...regles2, taillesPistes: [2400, 1200] }, essais: 60 });
+  const piste = (cat: string) => h.manches.filter((m) => m.categorieId === cat).map((m) => m.piste);
+  assert.deepEqual(piste("poussins"), [2, 2], "poussins sur la petite piste (2)");
+  assert.deepEqual(piste("juniors"), [1, 1], "juniors sur la grande piste (1)");
+  // Sans tailles : la journée est la même, sans préférence de piste.
+  const sans = genererHoraires({ clubs: seul, categories: cats, equipes: eqs, regles: regles2, essais: 60 });
+  assert.equal(sans.fin, h.fin, "la préférence n'allonge pas la journée ici");
+});
+
+test("pistes du concours : lignes et tailles (surface, sinon lignes)", () => {
+  const c = { pistes: 2, lignes: 5, lignesParPiste: [5, 3] };
+  assert.deepEqual(lignesDesPistes(c), [5, 3]);
+  assert.deepEqual(lignesDesPistes({ pistes: 3, lignes: 4 }), [4, 4, 4]);
+  assert.deepEqual(taillesDesPistes(c), [5, 3], "sans dimensions : les lignes");
+  assert.deepEqual(taillesDesPistes({ ...c, dimensionsPistes: [{ longueur: 60, largeur: 40 }, { longueur: 40, largeur: 30 }] }), [2400, 1200]);
+  assert.deepEqual(taillesDesPistes({ ...c, dimensionsPistes: [{ longueur: 60, largeur: 40 }, {}] }), [5, 3], "dimensions incomplètes : les lignes");
+  const e = entreeMoteur({ ...concoursParDefaut({ id: "x", nom: "X", date: "2027-01-17", clubHoteId: "agon" }), pistes: 2, lignesParPiste: [5, 3] }, [], []);
+  assert.deepEqual(e.regles.lignesParPiste, [5, 3]);
+  assert.equal(e.categories.find((k) => k.id === "poussins")!.couloirs, 5, "manches à la taille de la plus large");
+  assert.ok(e.categories.find((k) => k.id === "poussins")!.maturite! < e.categories.find((k) => k.id === "juniors")!.maturite!);
 });
 
 console.log(`✅ ${n} tests passés`);

@@ -1,6 +1,6 @@
 "use client";
 /** Petits éléments communs. */
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Apparition, LigneAnimee, ListeAnimee, Rosette } from "./Animations";
 import type { Concours } from "@/moteur/preparation";
 
@@ -48,5 +48,28 @@ export function Bandeau({ titre, sousTitre, droite, children }: { titre: ReactNo
         {droite && <Apparition delai={0.2}>{droite}</Apparition>}
       </div>
     </section>
+  );
+}
+
+/**
+ * Case à chiffres : elle peut rester vide le temps de taper (avant, effacer « 1 »
+ * puis taper « 2 » donnait « 12 », ramené au maximum). La valeur part dès qu'elle
+ * est dans les bornes ; à la sortie de la case, elle y est ramenée (ou vidée si
+ * `vide` est permis).
+ */
+export function ChampNombre({ valeur, onChange, min = 0, max = 999, vide = false, className = "", placeholder }: {
+  valeur: number | null | undefined; onChange: (n: number | null) => void; min?: number; max?: number; vide?: boolean; className?: string; placeholder?: string;
+}) {
+  const [texte, setTexte] = useState(valeur == null ? "" : String(valeur));
+  useEffect(() => { setTexte((t) => (t !== "" && parseInt(t, 10) === valeur ? t : valeur == null ? "" : String(valeur))); }, [valeur]);
+  return (
+    <input inputMode="numeric" value={texte} placeholder={placeholder} className={`${champ} ${className}`}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 4); setTexte(t); const n = parseInt(t, 10); if (Number.isFinite(n) && n >= min && n <= max) onChange(n); }}
+      onBlur={() => {
+        const n = parseInt(texte, 10);
+        if (!Number.isFinite(n)) { if (vide) { setTexte(""); if (valeur != null) onChange(null); } else setTexte(valeur == null ? "" : String(valeur)); return; }
+        const v = Math.min(max, Math.max(min, n)); setTexte(String(v)); if (v !== valeur) onChange(v);
+      }} />
   );
 }

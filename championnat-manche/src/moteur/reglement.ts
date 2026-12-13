@@ -91,6 +91,16 @@ export const EPREUVES_2026_2027: EpreuveReglement[] = [
   { id: "paire-elite", nom: "Paire élite (tous âges)", format: "paire", indice: "elite", tranches: [], jeux: 8, cavaliers: PAIRE, dureeMin: 35, classement: true },
 ];
 
+/**
+ * Âge et niveau de chaque épreuve, de 0 (les plus jeunes) à 1 (les grands) :
+ * les plus jeunes vont de préférence sur les plus petites pistes (demande de
+ * Nicolas du 13/12/2026). Une épreuve absente compte au milieu.
+ */
+export const MATURITE_EPREUVES: Record<string, number> = {
+  serie5: 0, poussins: 0.15, "paire-p2": 0.15, serie4: 0.3, benjamins: 0.35, "paire-bm2": 0.45, minimes: 0.5,
+  cadets: 0.7, "paire-cjc2": 0.75, juniors: 0.8, club: 0.85, indice1: 0.9, "paire-i1": 0.9, "paire-elite": 1,
+};
+
 /** Lignes (couloirs) de la remorque du COREN : 5. */
 export const LIGNES_PAR_DEFAUT = 5;
 

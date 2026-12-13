@@ -10,7 +10,7 @@
  * Aucun import d'application : testé par tests/unit/championnat-horaires.test.ts.
  */
 import { genererHoraires, type CategorieConcours, type ClubConcours, type EquipeEngagee, type Horaires, type ReglesConcours } from "./horaires";
-import { EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, MAX_PARTICIPATIONS_PAR_DEFAUT, TARIFS_2026_2027, verifierEngagements, type AlerteEngagement, type EpreuveReglement } from "./reglement";
+import { EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, MATURITE_EPREUVES, MAX_PARTICIPATIONS_PAR_DEFAUT, TARIFS_2026_2027, verifierEngagements, type AlerteEngagement, type EpreuveReglement } from "./reglement";
 
 // ── Ce qui est rangé dans la base ────────────────────────────────────────
 
@@ -41,7 +41,12 @@ export interface Concours {
   clubHoteId: string;
   debut: string;
   pistes: number;
+  /** Lignes par défaut (et des pistes non précisées). */
   lignes: number;
+  /** Lignes de chaque piste quand elles diffèrent (piste 1, piste 2…). */
+  lignesParPiste?: number[];
+  /** Dimensions de chaque piste en mètres (les grands vont sur les plus grandes). */
+  dimensionsPistes?: { longueur?: number | null; largeur?: number | null }[];
   pause?: { debut: string; fin: string } | null;
   echauffementMin: number;
   reposPoneyMin: number;
@@ -120,10 +125,28 @@ const cle = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCas
 /** Identifiant d'un cavalier ou d'un poney dans le moteur : club + nom sans accents ni majuscules. */
 export const identite = (clubId: string, nom: string) => `${clubId}:${cle(nom)}`;
 
+/** Lignes de chaque piste du concours (la valeur commune pour une piste non précisée). */
+export function lignesDesPistes(concours: Pick<Concours, "pistes" | "lignes" | "lignesParPiste">): number[] {
+  return Array.from({ length: Math.max(1, concours.pistes) }, (_, i) => Math.max(1, concours.lignesParPiste?.[i] ?? concours.lignes));
+}
+
+/**
+ * Taille comparée des pistes : la surface quand longueur et largeur sont
+ * connues pour toutes, sinon le nombre de lignes (une piste à 5 lignes est plus
+ * large qu'une à 3).
+ */
+export function taillesDesPistes(concours: Pick<Concours, "pistes" | "lignes" | "lignesParPiste" | "dimensionsPistes">): number[] {
+  const n = Math.max(1, concours.pistes);
+  const dims = Array.from({ length: n }, (_, i) => concours.dimensionsPistes?.[i]);
+  if (dims.every((d) => d?.longueur && d?.largeur)) return dims.map((d) => d!.longueur! * d!.largeur!);
+  return lignesDesPistes(concours);
+}
+
 export function epreuvesDuConcours(concours: Concours, reglement: EpreuveReglement[] = EPREUVES_2026_2027): CategorieConcours[] {
+  const lignesMax = Math.max(...lignesDesPistes(concours));
   return concours.epreuves.map((o) => {
     const r = reglement.find((e) => e.id === o.id);
-    return { id: o.id, nom: r?.nom || o.id, couloirs: Math.max(1, concours.lignes), dureeMin: o.dureeMin, passagesParEquipe: Math.max(1, o.passagesParEquipe), groupe: o.groupe?.trim() || undefined };
+    return { id: o.id, nom: r?.nom || o.id, maturite: MATURITE_EPREUVES[o.id] ?? 0.5, couloirs: lignesMax, dureeMin: o.dureeMin, passagesParEquipe: Math.max(1, o.passagesParEquipe), groupe: o.groupe?.trim() || undefined };
   });
 }
 
@@ -141,7 +164,7 @@ export function entreeMoteur(concours: Concours, clubs: Club[], engagements: Eng
     poneys: q.poneys.filter((p) => p.trim()).map((p) => identite(g.clubId, p)),
   })));
   const regles: ReglesConcours = {
-    debut: concours.debut, pistes: concours.pistes, pause: concours.pause || null,
+    debut: concours.debut, pistes: concours.pistes, lignesParPiste: lignesDesPistes(concours), taillesPistes: taillesDesPistes(concours), pause: concours.pause || null,
     echauffementMin: concours.echauffementMin, reposPoneyMin: concours.reposPoneyMin, maxPassagesPoney: concours.maxPassagesPoney,
     departAuPlusTot: concours.departAuPlusTot, installationMin: concours.installationMin,
   };

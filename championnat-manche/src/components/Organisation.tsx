@@ -5,20 +5,85 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { enregistrerHoraires, lireEngagements, lireHoraires, majConcours, type HorairesRanges } from "@/lib/donnees";
-import { calculerHoraires, entreeMoteur, montantsClub, nomsLisibles, trajetsDuConcours, verifierClub, type Club, type Concours, type Engagement, type EpreuveOuverte } from "@/moteur/preparation";
+import { calculerHoraires, entreeMoteur, lignesDesPistes, montantsClub, taillesDesPistes, nomsLisibles, trajetsDuConcours, verifierClub, type Club, type Concours, type Engagement, type EpreuveOuverte } from "@/moteur/preparation";
 import { enHeure, enMinutes, verifierHoraires } from "@/moteur/horaires";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
-import { Alertes, bouton, boutonClair, champ } from "@/components/ui";
+import { Alertes, bouton, boutonClair, champ, ChampNombre } from "@/components/ui";
 import { TableauHoraires } from "@/components/TableauHoraires";
 
 function Nombre({ label, valeur, onChange, min = 0, max = 999 }: { label: string; valeur: number; onChange: (n: number) => void; min?: number; max?: number }) {
   return (
     <label className="flex flex-col gap-1 text-sm">
       <span className="text-slate-600">{label}</span>
-      <input type="number" min={min} max={max} value={valeur} onChange={(e) => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n))); }} className={champ} />
+      <ChampNombre valeur={valeur} min={min} max={max} onChange={(n) => { if (n != null) onChange(n); }} />
     </label>
   );
 }
+
+/** Petit nombre réglé au doigt : − valeur +. */
+function Compteur({ label, valeur, onChange, min = 1, max = 10, unite }: { label: string; valeur: number; onChange: (n: number) => void; min?: number; max?: number; unite?: (n: number) => string }) {
+  const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-xl font-semibold text-marine shadow-sm transition hover:border-marine/30 active:scale-95 disabled:opacity-30";
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="text-slate-600">{label}</span>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label={`${label} : moins`} disabled={valeur <= min} onClick={() => onChange(Math.max(min, valeur - 1))} className={btn}>−</button>
+        <span className="min-w-[4.5rem] text-center text-lg font-semibold tabular-nums">{valeur}{unite ? <span className="ml-1 text-sm font-normal text-slate-500">{unite(valeur)}</span> : null}</span>
+        <button type="button" aria-label={`${label} : plus`} disabled={valeur >= max} onClick={() => onChange(Math.min(max, valeur + 1))} className={btn}>+</button>
+      </div>
+    </div>
+  );
+}
+
+/** Pistes du concours et lignes de chacune (elles peuvent différer selon la place). */
+function PistesEtLignes({ c, onChange }: { c: Concours; onChange: (p: Partial<Concours>) => void }) {
+  const lignes = lignesDesPistes(c);
+  const dims = Array.from({ length: c.pistes }, (_, i) => c.dimensionsPistes?.[i] || {});
+  const poser = (pistes: number, liste: number[]) => {
+    const l = Array.from({ length: pistes }, (_, i) => liste[i] ?? liste[liste.length - 1] ?? c.lignes);
+    const d = Array.from({ length: pistes }, (_, i) => c.dimensionsPistes?.[i] || { longueur: null, largeur: null });
+    onChange({ pistes, lignesParPiste: l, lignes: Math.max(...l), dimensionsPistes: d });
+  };
+  const poserDim = (i: number, cote: "longueur" | "largeur", v: number | null) =>
+    onChange({ dimensionsPistes: dims.map((d, k) => ({ longueur: d.longueur ?? null, largeur: d.largeur ?? null, ...(k === i ? { [cote]: v } : {}) })) });
+  const tailles = taillesDesPistes(c);
+  const distinctes = [...new Set(tailles)].sort((a, b) => a - b);
+  const rangs = c.pistes > 1 && distinctes.length > 1 ? tailles.map((t) => distinctes.indexOf(t)) : null;
+  return (
+    <div className="carte col-span-2 flex flex-col gap-3 p-4 sm:col-span-4">
+      <Compteur label="Nombre de pistes" valeur={c.pistes} min={1} max={6} onChange={(n) => poser(n, lignes)} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {lignes.map((n, i) => (
+          <div key={i} className="flex flex-col gap-2 rounded-xl bg-sable/60 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="titre text-xl font-bold text-marine">Piste {i + 1}</span>
+              {rangs && <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">{rangs[i] === distinctes.length - 1 ? "la plus grande · les grands" : rangs[i] === 0 ? "la plus petite · les jeunes" : "moyenne"}</span>}
+            </div>
+            <Compteur label="Lignes" valeur={n} min={1} max={10} unite={(v) => (v > 1 ? "lignes" : "ligne")}
+              onChange={(v) => poser(c.pistes, lignes.map((x, k) => (k === i ? v : x)))} />
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="text-slate-600">Dimensions (mètres)</span>
+              <div className="flex items-center gap-2">
+                <ChampNombre valeur={dims[i].longueur ?? null} vide min={5} max={300} placeholder="long." className="w-20 text-center" onChange={(v) => poserDim(i, "longueur", v)} />
+                <span className="text-slate-400">×</span>
+                <ChampNombre valeur={dims[i].largeur ?? null} vide min={5} max={300} placeholder="larg." className="w-20 text-center" onChange={(v) => poserDim(i, "largeur", v)} />
+                {dims[i].longueur && dims[i].largeur ? <span className="text-xs text-slate-500">{dims[i].longueur! * dims[i].largeur!} m²</span> : null}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {c.pistes > 1 && (
+        <p className="text-xs text-slate-500">
+          Une manche ne va que sur une piste qui a assez de lignes pour toutes ses équipes. Les plus jeunes (Série 5, poussins…) vont de préférence sur la plus petite piste et
+          les grands (juniors, club, indice 1, élite) sur la plus grande, sans trop allonger la journée. La taille se lit sur les dimensions quand elles sont remplies pour
+          toutes les pistes, sinon sur le nombre de lignes.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Heure({ label, valeur, onChange }: { label: string; valeur: string; onChange: (h: string) => void }) {
   return (
     <label className="flex flex-col gap-1 text-sm">
@@ -43,10 +108,9 @@ function Reglages({ c, onChange }: { c: Concours; onChange: (p: Partial<Concours
         <label className="col-span-2 flex flex-col gap-1 text-sm"><span className="text-slate-600">Nom</span><input value={c.nom} onChange={(e) => onChange({ nom: e.target.value })} className={champ} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-slate-600">Date</span><input type="date" value={c.date} onChange={(e) => onChange({ date: e.target.value })} className={champ} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-slate-600">Limite d&apos;engagement</span><input type="date" value={c.dateLimite || ""} onChange={(e) => onChange({ dateLimite: e.target.value })} className={champ} /></label>
-        <Nombre label="Pistes" valeur={c.pistes} min={1} max={6} onChange={(n) => onChange({ pistes: n })} />
-        <Nombre label="Lignes par piste" valeur={c.lignes} min={1} max={10} onChange={(n) => onChange({ lignes: n })} />
-        <Nombre label="Participations max. par cavalier" valeur={c.maxParticipations ?? 3} min={1} max={6} onChange={(n) => onChange({ maxParticipations: n })} />
-        <Nombre label="Manches max. par poney" valeur={c.maxPassagesPoney} min={1} max={6} onChange={(n) => onChange({ maxPassagesPoney: n })} />
+        <PistesEtLignes c={c} onChange={onChange} />
+        <Compteur label="Participations max. par cavalier" valeur={c.maxParticipations ?? 3} min={1} max={6} onChange={(n) => onChange({ maxParticipations: n })} />
+        <Compteur label="Manches max. par poney" valeur={c.maxPassagesPoney} min={1} max={6} onChange={(n) => onChange({ maxPassagesPoney: n })} />
         <Heure label="Première manche" valeur={c.debut} onChange={(h) => onChange({ debut: h })} />
         <Heure label="Pause : début" valeur={c.pause?.debut || ""} onChange={(h) => onChange({ pause: h ? { debut: h, fin: c.pause?.fin || h } : null })} />
         <Heure label="Pause : fin" valeur={c.pause?.fin || ""} onChange={(h) => onChange({ pause: c.pause ? { ...c.pause, fin: h } : null })} />
@@ -65,8 +129,8 @@ function Reglages({ c, onChange }: { c: Concours; onChange: (p: Partial<Concours
               <div key={r.id} className={`grid grid-cols-[1fr_auto] items-center gap-2 rounded-lg p-2 sm:grid-cols-[1fr_6.5rem_6rem_6.5rem] ${o ? "bg-white shadow-sm" : "bg-slate-100 text-slate-500"}`}>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!o} onChange={() => basculer(r.id)} className="h-5 w-5" />{r.nom}</label>
                 {o ? <>
-                  <label className="flex items-center gap-1 text-xs">durée<input type="number" min={10} max={120} value={o.dureeMin} onChange={(e) => majEpreuve(r.id, { dureeMin: Math.max(10, parseInt(e.target.value, 10) || r.dureeMin) })} className={`${champ} w-16 px-2 py-1`} /></label>
-                  <label className="flex items-center gap-1 text-xs">tours<input type="number" min={1} max={4} value={o.passagesParEquipe} onChange={(e) => majEpreuve(r.id, { passagesParEquipe: Math.min(4, Math.max(1, parseInt(e.target.value, 10) || 1)) })} className={`${champ} w-14 px-2 py-1`} /></label>
+                  <label className="flex items-center gap-1 text-xs">durée<ChampNombre valeur={o.dureeMin} min={10} max={120} onChange={(v) => { if (v != null) majEpreuve(r.id, { dureeMin: v }); }} className="w-16 px-2 py-1" /></label>
+                  <label className="flex items-center gap-1 text-xs">tours<ChampNombre valeur={o.passagesParEquipe} min={1} max={4} onChange={(v) => { if (v != null) majEpreuve(r.id, { passagesParEquipe: v }); }} className="w-14 px-2 py-1" /></label>
                   <label className="flex items-center gap-1 text-xs">groupe<input value={o.groupe || ""} maxLength={3} onChange={(e) => majEpreuve(r.id, { groupe: e.target.value.toUpperCase() })} className={`${champ} w-12 px-2 py-1`} /></label>
                 </> : <span />}
               </div>
@@ -87,9 +151,8 @@ function Trajets({ c, clubs, onChange }: { c: Concours; clubs: Club[]; onChange:
         return (
           <div key={k.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-48 font-semibold">{k.nom}</span>
-            <input type="number" min={0} max={300} value={manuel ?? calcules[k.id]}
-              onChange={(e) => { const n = parseInt(e.target.value, 10); const t = { ...(c.trajetsManuels || {}) }; if (Number.isFinite(n)) t[k.id] = n; else delete t[k.id]; onChange({ trajetsManuels: t }); }}
-              className={`${champ} w-20 px-2 py-1`} /> min
+            <ChampNombre valeur={manuel ?? calcules[k.id]} min={0} max={300} className="w-20 px-2 py-1"
+              onChange={(n) => { const t = { ...(c.trajetsManuels || {}) }; if (n != null) t[k.id] = n; else delete t[k.id]; onChange({ trajetsManuels: t }); }} /> min
             <span className="text-xs text-slate-500">{manuel != null ? "corrigé à la main" : k.lat == null && k.id !== c.clubHoteId ? "commune inconnue : 60 min par défaut" : "estimé"}</span>
           </div>
         );
@@ -227,7 +290,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
                 {[...h.resultat.manches].sort((a, b) => a.debut.localeCompare(b.debut)).map((m) => (
                   <div key={m.id} className="flex flex-wrap items-center gap-2 text-sm">
                     <input type="time" step={300} value={m.debut} onChange={(e) => retoucher(m.id, { debut: e.target.value })} className={`${champ} px-2 py-1`} />
-                    {c.pistes > 1 && <select value={m.piste} onChange={(e) => retoucher(m.id, { piste: Number(e.target.value) })} className={`${champ} px-2 py-1`}>{Array.from({ length: c.pistes }, (_, i) => <option key={i} value={i + 1}>piste {i + 1}</option>)}</select>}
+                    {c.pistes > 1 && <select value={m.piste} onChange={(e) => retoucher(m.id, { piste: Number(e.target.value) })} className={`${champ} px-2 py-1`}>{Array.from({ length: c.pistes }, (_, i) => <option key={i} value={i + 1}>piste {i + 1} ({lignesDesPistes(c)[i]} lignes)</option>)}</select>}
                     <span>{m.categorieIds.map((id) => EPREUVES_2026_2027.find((x) => x.id === id)?.nom || id).join(" + ")} · manche {m.numero}{m.tour > 1 ? ` · tour ${m.tour}` : ""}</span>
                   </div>
                 ))}

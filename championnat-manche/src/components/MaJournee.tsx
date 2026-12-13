@@ -10,7 +10,7 @@ import { enregistrerJournee, lireEngagement, lireJournee, type HorairesRanges } 
 import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import { lignesJournee, occupations, parPersonne, verifierJournee, type Journee } from "@/moteur/journee";
-import { Alertes, bouton, champ } from "@/components/ui";
+import { Alertes, bouton, champ, ChampNombre } from "@/components/ui";
 import { Cascade, CascadeElement } from "@/components/Animations";
 
 const nomEpreuve = (id: string) => EPREUVES_2026_2027.find((e) => e.id === id)?.nom || id;
@@ -56,7 +56,7 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
       <div className="pas-imprime flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm text-slate-600">
           Préparation avant l&apos;échauffement (min)
-          <input type="number" min={0} max={120} value={j.prepaMin} onChange={(e) => maj({ ...j, prepaMin: Math.min(120, Math.max(0, parseInt(e.target.value, 10) || 0)) })} className={`${champ} w-24`} />
+          <ChampNombre valeur={j.prepaMin} min={0} max={120} onChange={(v) => { if (v != null) maj({ ...j, prepaMin: v }); }} className="w-24" />
         </label>
         <span className="text-sm text-slate-500">Échauffement : {concours.echauffementMin} min avant chaque passage.</span>
         <button type="button" onClick={() => window.print()} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
