@@ -57,6 +57,12 @@ await test("un club ne remplit pas celle d'un autre", () => assertFails(setDoc(d
 await test("le club hôte lit la journée des clubs (feuille de table)", () => assertSucceeds(getDoc(doc(qui("a@x.fr"), "concours/c1/journees/stlo"))));
 await test("le club hôte ne l'écrit pas à leur place", () => assertFails(setDoc(doc(qui("a@x.fr"), "concours/c1/journees/stlo"), { ...jr, clubId: "stlo" })));
 await test("un autre club ne la lit pas", () => assertFails(getDoc(doc(qui("c@x.fr"), "concours/c1/journees/stlo"))));
+const ef = { clubId: "stlo", cavaliers: [{ nom: "Léa", naissance: 2015 }], poneys: ["Caramel"], equipes: [] };
+await test("un club garde sa mémoire", () => assertSucceeds(setDoc(doc(qui("s@x.fr"), "effectifs/stlo"), ef)));
+await test("un club relit sa mémoire", () => assertSucceeds(getDoc(doc(qui("s@x.fr"), "effectifs/stlo"))));
+await test("un autre club ne lit pas la mémoire", () => assertFails(getDoc(doc(qui("c@x.fr"), "effectifs/stlo"))));
+await test("même le club qui accueille ne la lit pas", () => assertFails(getDoc(doc(qui("a@x.fr"), "effectifs/stlo"))));
+await test("un club n'écrit pas la mémoire d'un autre", () => assertFails(setDoc(doc(qui("c@x.fr"), "effectifs/stlo"), ef)));
 await test("non connecté : rien", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"))));
 
 await env.cleanup();

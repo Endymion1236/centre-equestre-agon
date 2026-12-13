@@ -5,6 +5,7 @@ import { db } from "./firebase";
 import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import type { Horaires } from "@/moteur/horaires";
 import { journeeVide, type Journee } from "@/moteur/journee";
+import { effectifVide, type Effectif } from "@/moteur/effectif";
 
 /** Horaires rangés : le résultat, les équipes (noms seulement) et l'état de publication. */
 export interface HorairesRanges {
@@ -71,3 +72,10 @@ export async function lireJournees(concoursId: string): Promise<Journee[]> {
 }
 export const enregistrerJournee = (concoursId: string, j: Journee, email: string | null) =>
   setDoc(doc(db, "concours", concoursId, "journees", j.clubId), { ...j, majLe: serverTimestamp(), majPar: email || "" });
+
+/** Mémoire du club (cavaliers, années de naissance, poneys, équipes) d'un concours à l'autre. */
+export async function lireEffectif(clubId: string): Promise<Effectif> {
+  const d = await getDoc(doc(db, "effectifs", clubId));
+  return d.exists() ? { ...effectifVide(clubId), ...(d.data() as Partial<Effectif>), clubId } : effectifVide(clubId);
+}
+export const enregistrerEffectif = (e: Effectif) => setDoc(doc(db, "effectifs", e.clubId), { ...e, majLe: serverTimestamp() });

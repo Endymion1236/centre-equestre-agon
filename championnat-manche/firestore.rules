@@ -3,6 +3,7 @@ rules_version = '2';
 //
 //   championnat/config                     nom du championnat, adresses des coordinateurs (admins)
 //   clubs/{clubId}                         nom, commune, position, responsables (adresses)
+//   effectifs/{clubId}                     mémoire du club : cavaliers, années de naissance, poneys, équipes
 //   concours/{id}                          réglages du concours, club qui accueille, statut
 //   concours/{id}/engagements/{clubId}     équipes d'un club (cavaliers, années de naissance, poneys)
 //   concours/{id}/journees/{clubId}       « Ma journée » d'un club : qui fait quoi (juge, placeur, échauffement…)
@@ -41,6 +42,13 @@ service cloud.firestore {
     match /clubs/{clubId} {
       allow read: if connecte();
       allow write: if admin();
+    }
+
+    // Mémoire d'un club d'un concours à l'autre (cavaliers, années, poneys, équipes) :
+    // le club seul (et la coordination).
+    match /effectifs/{clubId} {
+      allow read: if admin() || membre(clubId);
+      allow write: if admin() || (membre(clubId) && (request.resource == null || request.resource.data.clubId == clubId));
     }
 
     match /concours/{id} {

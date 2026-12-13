@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/lib/session";
-import { enregistrerEngagement, lireEngagement } from "@/lib/donnees";
+import { enregistrerEffectif, enregistrerEngagement, lireEffectif, lireEngagement } from "@/lib/donnees";
+import { equipesAReprendre, fusionnerEffectif, naissanceConnue, reprendreEquipe, type Effectif } from "@/moteur/effectif";
 import { montantsClub, nomsDuClub, verifierClub, type Club, type Concours, type Engagement, type EquipeSaisie } from "@/moteur/preparation";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import { Alertes, bouton, boutonClair, champ } from "@/components/ui";
@@ -30,8 +31,8 @@ function changerEpreuve(q: EquipeSaisie, epreuveId: string): EquipeSaisie {
   };
 }
 
-function CarteEquipe({ q, ouvertes, modifiable, onChange, onRetirer, listeId }: {
-  q: EquipeSaisie; ouvertes: string[]; modifiable: boolean; listeId: string;
+function CarteEquipe({ q, ouvertes, modifiable, onChange, onRetirer, listeId, effectif }: {
+  q: EquipeSaisie; ouvertes: string[]; modifiable: boolean; listeId: string; effectif: Effectif | null;
   onChange: (q: EquipeSaisie) => void; onRetirer: () => void;
 }) {
   const e = EPREUVES_2026_2027.find((x) => x.id === q.epreuveId);
@@ -51,7 +52,7 @@ function CarteEquipe({ q, ouvertes, modifiable, onChange, onRetirer, listeId }: 
         {q.cavaliers.map((c, i) => (
           <div key={i} className="grid grid-cols-[1fr_5.5rem_1fr] gap-1.5">
             <input disabled={!modifiable} list={`${listeId}-cav`} value={c.nom} placeholder={i < titulaires ? `Cavalier ${i + 1}` : "Remplaçant"}
-              onChange={(ev) => { const cav = [...q.cavaliers]; cav[i] = { ...c, nom: ev.target.value }; onChange({ ...q, cavaliers: cav }); }} className={`${champ} min-w-0`} />
+              onChange={(ev) => { const cav = [...q.cavaliers]; const nom = ev.target.value; cav[i] = { ...c, nom, naissance: c.naissance ?? naissanceConnue(effectif, nom) }; onChange({ ...q, cavaliers: cav }); }} className={`${champ} min-w-0`} />
             <input disabled={!modifiable} inputMode="numeric" value={c.naissance ?? ""} placeholder="2014"
               onChange={(ev) => { const v = parseInt(ev.target.value, 10); const cav = [...q.cavaliers]; cav[i] = { ...c, naissance: Number.isFinite(v) ? v : null }; onChange({ ...q, cavaliers: cav }); }} className={`${champ} min-w-0`} />
             <input disabled={!modifiable} list={`${listeId}-pon`} value={q.poneys[i] ?? ""} placeholder={i < titulaires ? `Poney ${i + 1}` : "Poney remplaçant"}
@@ -69,12 +70,20 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
   const [eng, setEng] = useState<Engagement | null>(null);
   const [modifie, setModifie] = useState(false);
   const [message, setMessage] = useState("");
+  const [effectif, setEffectif] = useState<Effectif | null>(null);
   useEffect(() => { setEng(null); lireEngagement(concours.id, club.id).then(setEng).catch((e) => setMessage(String(e?.message || e))); }, [concours.id, club.id]);
+  useEffect(() => { setEffectif(null); lireEffectif(club.id).then(setEffectif).catch(() => setEffectif(null)); }, [club.id]);
   const ouvertes = concours.epreuves.map((e) => e.id);
   const modifiable = concours.statut === "inscriptions";
   const alertes = useMemo(() => (eng ? verifierClub(concours, eng) : []), [concours, eng]);
   const montants = eng ? montantsClub(eng) : null;
-  const noms = nomsDuClub(eng || undefined);
+  const nomsConcours = nomsDuClub(eng || undefined);
+  // Suggestions : ce concours, puis la mémoire du club (concours précédents).
+  const noms = {
+    cavaliers: [...new Map([...(effectif?.cavaliers || []), ...nomsConcours.cavaliers].map((c) => [c.nom.toLowerCase(), c])).values()],
+    poneys: [...new Set([...nomsConcours.poneys, ...(effectif?.poneys || [])])],
+  };
+  const aReprendre = eng ? equipesAReprendre(effectif, concours.epreuves.map((e) => e.id), eng.equipes) : [];
   if (!eng) return <p className="text-slate-500">Chargement…</p>;
 
   const changer = (equipes: EquipeSaisie[]) => { setEng({ ...eng, equipes }); setModifie(true); setMessage(""); };
@@ -82,7 +91,10 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
     // Noms d'équipe manquants : numérotés par épreuve.
     const equipes = eng.equipes.map((q, i) => ({ ...q, nom: q.nom.trim() || `${club.nom} ${i + 1}`, cavaliers: q.cavaliers.map((c) => ({ nom: c.nom.trim(), naissance: c.naissance ?? null })), poneys: q.poneys.map((p) => p.trim()) }));
     try { await enregistrerEngagement(concours.id, { ...eng, equipes }, email); setEng({ ...eng, equipes }); setModifie(false); setMessage("Engagements enregistrés."); }
-    catch (e: any) { setMessage(`Enregistrement refusé : ${e?.message || e}`); }
+    catch (e: any) { setMessage(`Enregistrement refusé : ${e?.message || e}`); return; }
+    // Mémoire du club pour les concours suivants (un échec ici ne touche pas aux engagements).
+    try { const m = fusionnerEffectif(effectif || { clubId: club.id, cavaliers: [], poneys: [], equipes: [] }, { ...eng, equipes }, concours.date); await enregistrerEffectif(m); setEffectif(m); }
+    catch { /* règles pas encore à jour : la mémoire attendra */ }
   };
 
   return (
@@ -92,12 +104,27 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
       {!modifiable && <p className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">Les engagements sont clos : demandez au club qui accueille pour toute modification.</p>}
       {concours.dateLimite && modifiable && <p className="text-sm text-slate-600">Date limite d&apos;engagement : <b>{new Date(`${concours.dateLimite}T12:00:00`).toLocaleDateString("fr-FR")}</b>.</p>}
       {eng.equipes.map((q, i) => (
-        <CarteEquipe key={q.id} q={q} ouvertes={ouvertes} modifiable={modifiable} listeId={club.id}
+        <CarteEquipe key={q.id} q={q} ouvertes={ouvertes} modifiable={modifiable} listeId={club.id} effectif={effectif}
           onChange={(n) => changer(eng.equipes.map((x, j) => (j === i ? n : x)))}
           onRetirer={() => { if (confirm("Retirer cette équipe ?")) changer(eng.equipes.filter((_, j) => j !== i)); }} />
       ))}
       {modifiable && ouvertes.length > 0 && (
-        <button type="button" onClick={() => changer([...eng.equipes, equipeVide(eng.equipes.at(-1)?.epreuveId || ouvertes[0])])} className={`${boutonClair} self-start`}>+ Ajouter une équipe ou une paire</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => changer([...eng.equipes, equipeVide(eng.equipes.at(-1)?.epreuveId || ouvertes[0])])} className={boutonClair}>+ Nouvelle équipe ou paire</button>
+          {aReprendre.length > 0 && effectif && (
+            <select value="" onChange={(ev) => { const q = aReprendre[Number(ev.target.value)]; if (q) changer([...eng.equipes, reprendreEquipe(q, nouvelId(), effectif)]); }}
+              className={`${champ} max-w-full text-sm`} aria-label="Reprendre une équipe d'un concours précédent">
+              <option value="">↺ Reprendre une équipe d&apos;un concours précédent…</option>
+              {aReprendre.map((q, i) => <option key={`${q.epreuveId}|${q.nom}`} value={i}>{q.nom} — {EPREUVES_2026_2027.find((x) => x.id === q.epreuveId)?.nom}</option>)}
+            </select>
+          )}
+          {aReprendre.length > 1 && effectif && (
+            <button type="button" onClick={() => changer([...eng.equipes, ...aReprendre.map((q) => reprendreEquipe(q, nouvelId(), effectif))])} className={boutonClair}>Tout reprendre ({aReprendre.length})</button>
+          )}
+        </div>
+      )}
+      {modifiable && (effectif?.cavaliers.length || 0) > 0 && (
+        <p className="text-xs text-slate-500">Mémoire du club : {effectif!.cavaliers.length} cavaliers et {effectif!.poneys.length} poneys proposés pendant la saisie ; l&apos;année de naissance se remplit seule.</p>
       )}
       <div>
         <h3 className="mb-2 text-xl font-bold text-marine">Règlement</h3>
