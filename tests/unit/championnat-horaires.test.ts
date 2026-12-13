@@ -8,6 +8,9 @@ import {
   composerManches, enMinutes, genererHoraires, taillesManches, verifierHoraires,
   type CategorieConcours, type ClubConcours, type EquipeEngagee, type ReglesConcours,
 } from "../../championnat-manche/src/moteur/horaires";
+import {
+  EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, pointsChampionnat, trancheAdmise, trancheDeNaissance, verifierEngagements,
+} from "../../championnat-manche/src/moteur/reglement";
 
 let n = 0;
 const test = (nom: string, fn: () => void) => { try { fn(); n++; } catch (e) { console.error(`❌ ${nom}`); throw e; } };
@@ -113,6 +116,67 @@ function enMinutesTexte(m: number) { return `${Math.floor(m / 60)}h${String(m % 
 test("vérification d'une retouche : deux manches sur la même piste à la même heure", () => {
   const retouche = { manches: [...h.manches.slice(0, 2).map((m) => ({ ...m, piste: 1, debut: "10:00", fin: "10:30" }))] };
   assert.ok(verifierHoraires(retouche, equipes, clubs, regles).some((a) => /se chevauchent/.test(a.message)));
+});
+
+test("session partagée (règlement) : deux catégories dans les mêmes manches, chacune garde la sienne", () => {
+  const cats: CategorieConcours[] = [
+    { id: "benjamins", nom: "Benjamins", couloirs: 5, dureeMin: 45, passagesParEquipe: 1, groupe: "BM" },
+    { id: "minimes", nom: "Minimes", couloirs: 5, dureeMin: 45, passagesParEquipe: 1, groupe: "BM" },
+  ];
+  const eqs = [
+    eq("b1", "agon", "benjamins", ["x1"], ["y1"]), eq("b2", "stlo", "benjamins", ["x2"], ["y2"]), eq("b3", "cherbourg", "benjamins", ["x3"], ["y3"]),
+    eq("m1", "agon", "minimes", ["x4"], ["y4"]), eq("m2", "cherbourg", "minimes", ["x5"], ["y5"]),
+  ];
+  const m = composerManches(cats, eqs, clubs);
+  assert.equal(m.length, 1, "5 équipes, 5 lignes : une seule session");
+  assert.deepEqual(m[0].categorieIds.sort(), ["benjamins", "minimes"]);
+  const r = genererHoraires({ clubs, categories: cats, equipes: eqs, regles: { ...regles, pistes: 1 }, essais: 20 });
+  assert.equal(r.manches.length, 1);
+  assert.equal(r.clubs.find((c) => c.clubId === "agon")!.manches, 1, "Agon : un seul juge et un seul placeur à fournir");
+});
+
+test("règlement 2026-2027 : tranches d'âge (âge compté en 2027) et surclassement de 2 catégories", () => {
+  assert.equal(trancheDeNaissance(2017), "poussins");
+  assert.equal(trancheDeNaissance(2015), "benjamins");
+  assert.equal(trancheDeNaissance(2010), "juniors");
+  assert.equal(trancheDeNaissance(1990), "club");
+  assert.equal(trancheDeNaissance(2021), "s5");
+  assert.equal(trancheDeNaissance(2019), "u9");
+  const ep = (id: string) => EPREUVES_2026_2027.find((e) => e.id === id)!;
+  assert.ok(trancheAdmise("poussins", ep("minimes")), "poussin surclassé de 2");
+  assert.ok(!trancheAdmise("poussins", ep("cadets")), "3 catégories : non");
+  assert.ok(!trancheAdmise("minimes", ep("benjamins")), "jamais vers le bas");
+  assert.ok(!trancheAdmise("poussins", ep("serie5")), "Série 5 réservée aux 4-7 ans");
+  assert.ok(trancheAdmise("juniors", ep("indice1")), "indice 1 tous âges");
+  assert.ok(trancheAdmise("cadets", ep("club")), "club dès 15 ans");
+  assert.equal(LIGNES_PAR_DEFAUT, 5);
+});
+
+test("règlement : 2 participations au plus, pas deux fois la même épreuve, indices consécutifs, effectif", () => {
+  const naiss = { Léa: 2016, Tom: 2016, Inès: 2015, Noé: 2016, Lou: 2015, Hugo: 2013 };
+  const a = verifierEngagements([
+    { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },
+    { id: "2", nom: "Agon paire élite", categorieId: "paire-elite", cavaliers: ["Léa", "Lou"] },
+    { id: "3", nom: "Agon paire BM2", categorieId: "paire-bm2", cavaliers: ["Léa", "Hugo"] },
+    { id: "4", nom: "Agon minimes", categorieId: "minimes", cavaliers: ["Hugo", "Tom"] },
+  ], EPREUVES_2026_2027, naiss);
+  const textes = a.filter((x) => x.niveau === "bloquant").map((x) => x.message).join(" | ");
+  assert.match(textes, /Léa est engagé 3 fois/);
+  assert.match(textes, /Agon minimes.*2 cavalier/);
+  const b = verifierEngagements([
+    { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },
+    { id: "2", nom: "Agon paire élite", categorieId: "paire-elite", cavaliers: ["Léa", "Lou"] },
+  ], EPREUVES_2026_2027, naiss);
+  assert.ok(b.some((x) => /indices non consécutifs/.test(x.message)), "indice 2 + élite : non consécutifs");
+  const c = verifierEngagements([
+    { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },
+    { id: "2", nom: "Agon indice 1", categorieId: "indice1", cavaliers: ["Léa", "Lou", "Hugo", "Tom"] },
+  ], EPREUVES_2026_2027, naiss);
+  assert.deepEqual(c.filter((x) => x.niveau === "bloquant"), [], "indice 2 + indice 1 : permis");
+});
+
+test("points du championnat : 10, 8, 7, 6, 5, 4…", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 9, 10, 11].map(pointsChampionnat), [10, 8, 7, 6, 5, 4, 1, 0, 0]);
 });
 
 console.log(`✅ ${n} tests passés`);

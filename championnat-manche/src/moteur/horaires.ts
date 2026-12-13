@@ -52,6 +52,13 @@ export interface CategorieConcours {
   dureeMin: number;
   /** Manches courues par chaque équipe dans la journée. */
   passagesParEquipe: number;
+  /**
+   * Session partagée : les catégories qui portent le même `groupe` courent dans
+   * les mêmes manches (règlement : « si plusieurs catégories jouent lors d'une
+   * même session », chaque équipe reste classée dans sa catégorie). Absent =
+   * la catégorie court seule.
+   */
+  groupe?: string;
 }
 
 export interface EquipeEngagee {
@@ -101,7 +108,10 @@ const POIDS_DEFAUT: PoidsScore = { regrouper: 1, libererLoin: 0.6, finConcours: 
 
 export interface MancheHoraire {
   id: string;
+  /** Première catégorie de la manche (la seule, sauf session partagée). */
   categorieId: string;
+  /** Toutes les catégories courues dans la manche (session partagée). */
+  categorieIds: string[];
   tour: number;
   /** 1, 2… dans la catégorie et le tour. */
   numero: number;
@@ -119,6 +129,7 @@ export interface BilanClub {
   derniere: string | null;
   /** Fin de la dernière manche + trajet : retour approximatif. */
   retour: string | null;
+  /** Sessions (manches) où le club court : il y fournit un juge et un placeur (règlement). */
   manches: number;
 }
 
@@ -154,6 +165,7 @@ export function enHeure(min: number): string {
 interface MancheAPlacer {
   id: string;
   categorieId: string;
+  categorieIds: string[];
   tour: number;
   numero: number;
   duree: number;
@@ -177,21 +189,40 @@ export function taillesManches(n: number, c: number): number[] {
 export function composerManches(categories: CategorieConcours[], equipes: EquipeEngagee[], clubs: ClubConcours[], alea?: () => number): MancheAPlacer[] {
   const trajet = new Map(clubs.map((c) => [c.id, c.trajetMin]));
   const res: MancheAPlacer[] = [];
+  // Sessions : les catégories d'un même groupe courent ensemble, les autres seules.
+  const sessions = new Map<string, CategorieConcours[]>();
   for (const cat of categories) {
-    const liste = equipes.filter((e) => e.categorieId === cat.id)
-      .sort((a, b) => (trajet.get(a.clubId) ?? 0) - (trajet.get(b.clubId) ?? 0) || a.clubId.localeCompare(b.clubId) || a.id.localeCompare(b.id));
+    const cle = cat.groupe ? `g:${cat.groupe}` : `c:${cat.id}`;
+    (sessions.get(cle) || sessions.set(cle, []).get(cle)!).push(cat);
+  }
+  for (const [cle, cats] of sessions) {
+    const ids = new Set(cats.map((c) => c.id));
+    const rangCat = new Map(cats.map((c, i) => [c.id, i]));
+    const liste = equipes.filter((e) => ids.has(e.categorieId))
+      .sort((a, b) => (trajet.get(a.clubId) ?? 0) - (trajet.get(b.clubId) ?? 0) || a.clubId.localeCompare(b.clubId)
+        || (rangCat.get(a.categorieId)! - rangCat.get(b.categorieId)!) || a.id.localeCompare(b.id));
     if (!liste.length) continue;
-    const tailles = taillesManches(liste.length, cat.couloirs);
-    for (let tour = 1; tour <= Math.max(1, cat.passagesParEquipe); tour++) {
+    // Une session partagée prend les couloirs du plus petit et la durée du plus long.
+    const couloirs = Math.min(...cats.map((c) => c.couloirs));
+    const duree = Math.max(...cats.map((c) => c.dureeMin));
+    const passages = Math.max(...cats.map((c) => Math.max(1, c.passagesParEquipe)));
+    const base = cats.length === 1 ? cats[0].id : cle.slice(2);
+    const tailles = taillesManches(liste.length, couloirs);
+    for (let tour = 1; tour <= passages; tour++) {
       // Décalage d'une demi-manche par tour : les voisins changent, l'éloignement reste proche.
       // Avec `alea` (recherche), le décalage des tours suivants est tiré au sort.
       const decal = tour === 1 || tailles.length < 2 ? 0
         : alea ? Math.floor(alea() * liste.length)
         : Math.floor(((tour - 1) * tailles[0]) / 2) % liste.length;
-      const ordre = [...liste.slice(decal), ...liste.slice(0, decal)];
+      // Une équipe qui court moins de tours que la session s'arrête à ses tours.
+      const ordre = [...liste.slice(decal), ...liste.slice(0, decal)]
+        .filter((e) => tour <= Math.max(1, cats.find((c) => c.id === e.categorieId)!.passagesParEquipe));
+      const taillesTour = tour === 1 ? tailles : taillesManches(ordre.length, couloirs);
       let i = 0;
-      tailles.forEach((t, k) => {
-        res.push({ id: `${cat.id}-t${tour}-m${k + 1}`, categorieId: cat.id, tour, numero: k + 1, duree: cat.dureeMin, equipes: ordre.slice(i, i + t) });
+      taillesTour.forEach((t, k) => {
+        const membres = ordre.slice(i, i + t);
+        const catIds = [...new Set(membres.map((e) => e.categorieId))];
+        res.push({ id: `${base}-t${tour}-m${k + 1}`, categorieId: catIds[0], categorieIds: catIds, tour, numero: k + 1, duree, equipes: membres });
         i += t;
       });
     }
@@ -341,11 +372,11 @@ export function genererHoraires(entree: {
   }
 
   for (const m of meilleur.nonPlacees)
-    alertes.push({ niveau: "bloquant", message: `Manche ${m.numero} (${categories.find((c) => c.id === m.categorieId)?.nom}, tour ${m.tour}) impossible à placer avant 23 h : un cavalier ou un poney est pris ailleurs, ou il manque une piste.` });
+    alertes.push({ niveau: "bloquant", message: `Manche ${m.numero} (${m.categorieIds.map((id) => categories.find((c) => c.id === id)?.nom).join(" + ")}, tour ${m.tour}) impossible à placer avant 23 h : un cavalier ou un poney est pris ailleurs, ou il manque une piste.` });
 
   const resultat: MancheHoraire[] = meilleur.places
     .sort((a, b) => a.debut - b.debut || a.piste - b.piste)
-    .map(({ m, piste, debut }) => ({ id: m.id, categorieId: m.categorieId, tour: m.tour, numero: m.numero, piste: piste + 1, debut: enHeure(debut), fin: enHeure(debut + m.duree), equipeIds: m.equipes.map((e) => e.id) }));
+    .map(({ m, piste, debut }) => ({ id: m.id, categorieId: m.categorieId, categorieIds: m.categorieIds, tour: m.tour, numero: m.numero, piste: piste + 1, debut: enHeure(debut), fin: enHeure(debut + m.duree), equipeIds: m.equipes.map((e) => e.id) }));
 
   const bilan: BilanClub[] = clubs.map((c) => {
     const miennes = meilleur.places.filter((p) => p.m.equipes.some((q) => q.clubId === c.id));

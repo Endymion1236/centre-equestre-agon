@@ -21,10 +21,25 @@ départemental.
   - recherche : plusieurs ordres et compositions de manches essayés (tirage reproductible),
     le meilleur score gagne ; `verifierHoraires` contrôle une retouche à la main.
 
+- **Règlement 2026-2027** (`src/moteur/reglement.ts`, transmis le 13/12/2026) : les 14 épreuves
+  (Série 5 et Série 4 en découverte indice 3 avec remplaçant ; équipes Poussins à Juniors,
+  Club dès 15 ans et Indice 1 tous âges ; paires Poussins 2, BM2, CJC2, indice 1 et élite),
+  années de naissance (âge compté en 2027), surclassement de 2 catégories au plus et jamais
+  vers le bas, 2 participations au plus par cavalier et par jour, jamais deux fois la même
+  épreuve, indices consécutifs, effectif de chaque équipe (`verifierEngagements`) ; 5 lignes
+  (remorque du COREN) ; jeux minimum (6 en indices 3 et 2, 8 en indice 1 et élite, 5 en
+  Série 5) ; tarifs d'engagement (55 € l'équipe, 30 € la paire) et reversement à la finale
+  (5 € / 3 €) ; points du championnat (10, 8, 7, 6, 5, 4…).
+- **Sessions partagées** : des épreuves d'un même `groupe` courent dans les mêmes manches, chaque
+  équipe restant classée dans son épreuve ; chaque club voit le nombre de sessions où il court
+  (il y fournit un juge et un placeur, règlement p. 4).
+- **À confirmer** : durée d'une manche par épreuve (30 min en paire, 45 min en équipe, 50 min en
+  indice 1, 35 min en paire indice 1 et élite, réglables par concours) ; points au-delà de la
+  9ᵉ place ; les passages « à revoir » du règlement.
+
 ## À venir
 
-1. **Catégories du championnat** d'après le règlement (couloirs, durée d'une manche,
-   passages par équipe, cavaliers et poneys par équipe, âges).
+1. **Durées des manches** à confirmer avec les organisateurs.
 2. **Application** (Next.js + Firebase, dans ce dossier) :
    - *Comptes* : un compte par personne, rattaché à un club ; le comité (ou Nicolas) crée les
      clubs et invite leurs responsables par email.
