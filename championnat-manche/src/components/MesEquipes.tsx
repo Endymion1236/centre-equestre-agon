@@ -47,11 +47,11 @@ function CarteEquipe({ q, ouvertes, modifiable, onChange, onRetirer, listeId, ef
       </div>
       <div className="mt-3 grid gap-1.5">
         <div className="grid grid-cols-[1fr_5.5rem_1fr] gap-1.5 text-xs font-semibold text-slate-500">
-          <span>Cavalier</span><span>Né(e) en</span><span>Poney</span>
+          <span>Cavalier (prénom nom)</span><span>Né(e) en</span><span>Poney</span>
         </div>
         {q.cavaliers.map((c, i) => (
           <div key={i} className="grid grid-cols-[1fr_5.5rem_1fr] gap-1.5">
-            <input disabled={!modifiable} list={`${listeId}-cav`} value={c.nom} placeholder={i < titulaires ? `Cavalier ${i + 1}` : "Remplaçant"}
+            <input disabled={!modifiable} list={`${listeId}-cav`} value={c.nom} placeholder={i < titulaires ? "Prénom Nom" : "Remplaçant : Prénom Nom"}
               onChange={(ev) => { const cav = [...q.cavaliers]; const nom = ev.target.value; cav[i] = { ...c, nom, naissance: c.naissance ?? naissanceConnue(effectif, nom) }; onChange({ ...q, cavaliers: cav }); }} className={`${champ} min-w-0`} />
             <input disabled={!modifiable} inputMode="numeric" value={c.naissance ?? ""} placeholder="2014"
               onChange={(ev) => { const v = parseInt(ev.target.value, 10); const cav = [...q.cavaliers]; cav[i] = { ...c, naissance: Number.isFinite(v) ? v : null }; onChange({ ...q, cavaliers: cav }); }} className={`${champ} min-w-0`} />

@@ -208,7 +208,33 @@ export function verifierClub(concours: Concours, engagement: Engagement): Alerte
     for (const p of q.poneys.map(cle).filter(Boolean)) vus.set(p, (vus.get(p) || 0) + 1);
     for (const [p, n] of vus) if (n > 1) alertes.push({ niveau: "bloquant", message: `« ${q.nom} » : le poney ${p} est noté ${n} fois dans la même équipe.` });
   }
+  alertes.push(...alertesHomonymes(engagement));
   return alertes;
+}
+
+/**
+ * Homonymes (demande de Nicolas du 13/12/2026) : un même nom = une même personne
+ * pour le calcul. Deux années de naissance pour un même nom trahissent deux
+ * cavaliers distincts ; un prénom seul expose à la confusion.
+ */
+export function alertesHomonymes(engagement: Engagement): AlerteEngagement[] {
+  const annees = new Map<string, { nom: string; ans: Set<number> }>();
+  const prenomsSeuls = new Map<string, string>();
+  for (const q of engagement.equipes) for (const c of q.cavaliers) {
+    const nom = c.nom.trim(); if (!nom) continue;
+    const k = cle(nom);
+    const v = annees.get(k) || annees.set(k, { nom, ans: new Set() }).get(k)!;
+    if (c.naissance) v.ans.add(c.naissance);
+    if (!/\s/.test(nom) && !prenomsSeuls.has(k)) prenomsSeuls.set(k, nom);
+  }
+  const res: AlerteEngagement[] = [];
+  for (const { nom, ans } of annees.values()) if (ans.size > 1)
+    res.push({ niveau: "bloquant", message: `« ${nom} » est noté(e) né(e) en ${[...ans].sort().join(" et en ")} : s'il s'agit de deux cavaliers, écrivez leur nom de famille (ex. « ${nom} Martin ») ; sinon corrigez l'année.` });
+  if (prenomsSeuls.size) {
+    const liste = [...prenomsSeuls.values()].sort((a, b) => a.localeCompare(b, "fr"));
+    res.push({ niveau: "attention", message: `Prénom seul pour ${liste.length > 4 ? `${liste.slice(0, 4).join(", ")}…` : liste.join(", ")} : écrivez « Prénom Nom » pour éviter qu'un homonyme soit pris pour la même personne (deux endroits à la fois).` });
+  }
+  return res;
 }
 
 /** Montants d'engagement d'un club (55 € l'équipe, 30 € la paire) et reversement à la finale. */

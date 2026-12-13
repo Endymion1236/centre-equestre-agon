@@ -12,7 +12,7 @@ import {
   EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, pointsChampionnat, trancheAdmise, trancheDeNaissance, verifierEngagements,
 } from "../../championnat-manche/src/moteur/reglement";
 import {
-  calculerHoraires, concoursParDefaut, entreeMoteur, lignesDesPistes, taillesDesPistes, ficheClub, identite, lundiPrecedent, montantsClub, nomsDuClub, trajetEstime, trajetsDuConcours, verifierClub,
+  alertesHomonymes, calculerHoraires, concoursParDefaut, entreeMoteur, lignesDesPistes, taillesDesPistes, ficheClub, identite, lundiPrecedent, montantsClub, nomsDuClub, trajetEstime, trajetsDuConcours, verifierClub,
   type Club, type Engagement,
 } from "../../championnat-manche/src/moteur/preparation";
 
@@ -307,6 +307,17 @@ test("pistes du concours : lignes et tailles (surface, sinon lignes)", () => {
   assert.deepEqual(e.regles.lignesParPiste, [5, 3]);
   assert.equal(e.categories.find((k) => k.id === "poussins")!.couloirs, 5, "manches à la taille de la plus large");
   assert.ok(e.categories.find((k) => k.id === "poussins")!.maturite! < e.categories.find((k) => k.id === "juniors")!.maturite!);
+});
+
+test("homonymes : même prénom avec deux années, prénoms seuls", () => {
+  const eng = (cav: { nom: string; naissance?: number | null }[][]): Engagement => ({ clubId: "agon", equipes: cav.map((c, i) => ({ id: `q${i}`, epreuveId: "benjamins", nom: `E${i}`, cavaliers: c, poneys: [] })) });
+  const deux = alertesHomonymes(eng([[{ nom: "Léa", naissance: 2014 }], [{ nom: "lea", naissance: 2016 }]]));
+  assert.ok(deux.some((a) => a.niveau === "bloquant" && /né\(e\) en 2014 et en 2016/.test(a.message)));
+  assert.ok(deux.some((a) => a.niveau === "attention" && /Prénom seul pour Léa/.test(a.message)));
+  assert.deepEqual(alertesHomonymes(eng([[{ nom: "Léa Martin", naissance: 2014 }], [{ nom: "Léa Durand", naissance: 2016 }]])), [], "noms complets : rien à dire");
+  assert.deepEqual(alertesHomonymes(eng([[{ nom: "Léa Martin", naissance: 2014 }], [{ nom: "Léa Martin", naissance: null }]])), [], "même personne, année manquante une fois : rien");
+  const beaucoup = alertesHomonymes(eng([[{ nom: "A" }, { nom: "B" }, { nom: "C" }, { nom: "D" }, { nom: "E" }]]));
+  assert.ok(/A, B, C, D…/.test(beaucoup[0].message));
 });
 
 console.log(`✅ ${n} tests passés`);
