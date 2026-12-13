@@ -96,6 +96,7 @@ export default function Accueil() {
   return (
     <div className="flex flex-col gap-7">
       <Bandeau titre="Les concours de la saison" sousTitre="Engagez vos équipes, suivez les horaires et organisez votre journée.">
+        <Link href="/classement" className="mr-2 mt-4 inline-block rounded-full bg-ocre px-3 py-1 text-sm font-semibold text-marine no-underline">🏆 Classement du championnat</Link>
         {mesClubs.length > 0 && <p className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">Vous gérez : <b>{mesClubs.map((c) => c.nom).join(", ")}</b></p>}
       </Bandeau>
       <ProposerMotDePasse />

@@ -46,6 +46,7 @@ function Entete() {
           <nav className="flex items-center gap-1 text-sm">
             <LienNav href="/">Concours</LienNav>
             {admin && <LienNav href="/admin">Coordination</LienNav>}
+            <span className="hidden sm:inline"><LienNav href="/classement">Classement</LienNav></span>
             <LienNav href="/compte">Compte</LienNav>
             <span className="ml-2 hidden text-white/50 md:inline">{email}</span>
             <button type="button" onClick={() => void deconnecter()} title="Se déconnecter"
@@ -63,7 +64,7 @@ function Garde({ children }: { children: ReactNode }) {
   if (!firebaseConfigure && process.env.NEXT_PUBLIC_EMULATEURS !== "1")
     return <p className="mx-auto max-w-xl p-6 text-red-800">Projet Firebase non configuré : renseigner les variables NEXT_PUBLIC_FIREBASE_* (voir README).</p>;
   // Pages des familles : sans connexion.
-  if (chemin.startsWith("/public/")) return <>{children}</>;
+  if (chemin.startsWith("/public/") || chemin === "/classement") return <>{children}</>;
   if (!pret) return <p className="p-6 text-center text-slate-500">Chargement…</p>;
   if (!utilisateur || chemin === "/connexion") return <Connexion />;
   return <>{children}</>;

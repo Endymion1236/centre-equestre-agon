@@ -4,6 +4,7 @@ rules_version = '2';
 //   championnat/config                     nom du championnat, adresses des coordinateurs (admins)
 //   clubs/{clubId}                         nom, commune, position, responsables (adresses)
 //   effectifs/{clubId}                     mémoire du club : cavaliers, années de naissance, poneys, équipes
+//   resultats/{concoursId}                 places et points d'un concours ; publics une fois publiés
 //   concours/{id}                          réglages du concours, club qui accueille, statut
 //   concours/{id}/engagements/{clubId}     équipes d'un club (cavaliers, années de naissance, poneys)
 //   concours/{id}/journees/{clubId}       « Ma journée » d'un club : qui fait quoi (juge, placeur, échauffement…)
@@ -49,6 +50,13 @@ service cloud.firestore {
     match /effectifs/{clubId} {
       allow read: if admin() || membre(clubId);
       allow write: if admin() || (membre(clubId) && (request.resource == null || request.resource.data.clubId == clubId));
+    }
+
+    // Résultats d'un concours (places, points) : publiés = lisibles par tous, sans
+    // connexion (classement du championnat) ; écrits par le club qui accueille.
+    match /resultats/{concoursId} {
+      allow read: if resource.data.publie == true || admin() || hote(concoursId);
+      allow write: if (admin() || hote(concoursId)) && (request.resource == null || request.resource.data.concoursId == concoursId);
     }
 
     match /concours/{id} {

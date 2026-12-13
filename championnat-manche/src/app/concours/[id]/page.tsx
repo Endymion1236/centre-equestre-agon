@@ -3,7 +3,9 @@
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "@/lib/session";
-import { ecouterHoraires, ecouterUnConcours, type HorairesRanges } from "@/lib/donnees";
+import { ecouterHoraires, ecouterResultats, ecouterUnConcours, type HorairesRanges } from "@/lib/donnees";
+import Resultats from "@/components/Resultats";
+import type { ResultatsConcours } from "@/moteur/classement";
 import JourJ from "@/components/JourJ";
 import { ListeJeux } from "@/components/ListeJeux";
 import type { Concours } from "@/moteur/preparation";
@@ -15,7 +17,7 @@ import MaJournee from "@/components/MaJournee";
 import { Changement, Onglets } from "@/components/Animations";
 import FeuilleTable from "@/components/FeuilleTable";
 
-type Onglet = "equipes" | "organisation" | "horaires" | "journee" | "table";
+type Onglet = "equipes" | "organisation" | "horaires" | "journee" | "table" | "resultats";
 
 export default function PageConcours({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -24,7 +26,9 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
   const [onglet, setOnglet] = useState<Onglet | null>(null);
   const [clubId, setClubId] = useState("");
   const [h, setH] = useState<HorairesRanges | null>(null);
+  const [r, setR] = useState<ResultatsConcours | null>(null);
   useEffect(() => ecouterUnConcours(id, setConcours), [id]);
+  useEffect(() => ecouterResultats(id, setR), [id]);
   useEffect(() => { if (!clubId && mesClubs[0]) setClubId(mesClubs[0].id); }, [mesClubs, clubId]);
   // Horaires en direct (retards du jour J) dès qu'ils sont publiés.
   useEffect(() => (concours?.statut === "publie" ? ecouterHoraires(id, setH) : undefined), [id, concours?.statut]);
@@ -39,6 +43,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
     { id: "horaires", libelle: "Horaires" },
     ...(h?.publie && mesClubs.length ? [{ id: "journee" as const, libelle: "Ma journée" }] : []),
     ...(h?.publie && hote ? [{ id: "table" as const, libelle: "Feuille de table" }] : []),
+    ...((h?.publie && hote) || r?.publie ? [{ id: "resultats" as const, libelle: "Résultats" }] : []),
   ];
   const actif = onglet ?? (concours.statut === "publie" ? "horaires" : onglets[0].id);
   const club = mesClubs.find((c) => c.id === clubId) || mesClubs[0];
@@ -69,6 +74,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
       {actif === "journee" && club && h?.publie && <MaJournee concours={concours} club={club} h={h} />}
       {actif === "table" && hote && h?.publie && <FeuilleTable concoursId={concours.id} h={h} clubs={clubs} pistes={concours.pistes} />}
       {actif === "organisation" && hote && <Organisation concours={concours} clubs={clubs} />}
+      {actif === "resultats" && <Resultats concours={concours} clubs={clubs} h={h} r={r} hote={hote} />}
       {actif === "horaires" && (
         h?.publie ? (
           <>

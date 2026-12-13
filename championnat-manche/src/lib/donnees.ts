@@ -1,6 +1,6 @@
 "use client";
 /** Lectures et écritures Firestore du championnat (les règles de sécurité sont dans firestore.rules). */
-import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "./firebase";
 import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import type { Horaires } from "@/moteur/horaires";
@@ -8,6 +8,7 @@ import type { Retard } from "@/moteur/direct";
 import { journeeVide, type Journee } from "@/moteur/journee";
 import { effectifVide, type Effectif } from "@/moteur/effectif";
 import type { Paiements } from "@/moteur/suivi";
+import type { ResultatsConcours } from "@/moteur/classement";
 
 /** Horaires rangés : le résultat, les équipes (noms seulement) et l'état de publication. */
 export interface HorairesRanges {
@@ -98,3 +99,14 @@ export async function lirePaiements(concoursId: string): Promise<Paiements> {
 }
 export const enregistrerPaiements = (concoursId: string, p: Paiements) =>
   setDoc(doc(db, "concours", concoursId, "suivi", "paiements"), { ...p, majLe: serverTimestamp() });
+
+/** Résultats d'un concours (places saisies par le club qui accueille), en direct. */
+export function ecouterResultats(concoursId: string, rappel: (r: ResultatsConcours | null) => void) {
+  return onSnapshot(doc(db, "resultats", concoursId), (d) => rappel(d.exists() ? (d.data() as ResultatsConcours) : null), () => rappel(null));
+}
+export const enregistrerResultats = (r: ResultatsConcours) => setDoc(doc(db, "resultats", r.concoursId), { ...r, majLe: serverTimestamp() });
+/** Tous les résultats publiés (classement de la saison, lisible sans connexion). */
+export async function lireResultatsPublies(): Promise<ResultatsConcours[]> {
+  const s = await getDocs(query(collection(db, "resultats"), where("publie", "==", true)));
+  return s.docs.map((d) => d.data() as ResultatsConcours).sort((a, b) => a.date.localeCompare(b.date));
+}

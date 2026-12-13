@@ -55,6 +55,7 @@ export default function PagePublique({ params }: { params: Promise<{ id: string 
       </Bandeau>
       <TableauHoraires h={h} clubs={clubs} />
       {concours && <ListeJeux concours={concours} />}
+      <a href="/classement" className="self-start rounded-full bg-ocre px-4 py-2 font-semibold text-marine no-underline">🏆 Classement du championnat</a>
     </div>
   );
 }

@@ -70,6 +70,16 @@ await test("sans connexion : pas de modification du concours", () => assertFails
 await test("l'hôte coche les règlements", () => assertSucceeds(setDoc(doc(qui("a@x.fr"), "concours/c1/suivi/paiements"), { clubs: { stlo: { paye: true } } })));
 await test("un autre club ne voit pas les règlements", () => assertFails(getDoc(doc(qui("s@x.fr"), "concours/c1/suivi/paiements"))));
 await test("un autre club ne coche rien", () => assertFails(setDoc(doc(qui("s@x.fr"), "concours/c1/suivi/paiements"), { clubs: {} })));
+const res = { concoursId: "c1", nom: "C1", date: "2027-01-17", publie: false, lignes: [] };
+await test("l'hôte saisit les résultats", () => assertSucceeds(setDoc(doc(qui("a@x.fr"), "resultats/c1"), res)));
+await test("un autre club ne saisit pas les résultats", () => assertFails(setDoc(doc(qui("s@x.fr"), "resultats/c1"), res)));
+await test("résultats non publiés : invisibles des autres", () => assertFails(getDoc(doc(qui("s@x.fr"), "resultats/c1"))));
+await test("l'hôte publie les résultats", () => assertSucceeds(setDoc(doc(qui("a@x.fr"), "resultats/c1"), { ...res, publie: true })));
+await test("résultats publiés : lisibles sans connexion", () => assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "resultats/c1"))));
+await test("classement : requête des résultats publiés sans connexion", async () => {
+  const { collection, query, where, getDocs } = await import("firebase/firestore");
+  await assertSucceeds(getDocs(query(collection(env.unauthenticatedContext().firestore(), "resultats"), where("publie", "==", true))));
+});
 await test("non connecté : pas de club", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "clubs/agon"))));
 
 await env.cleanup();
