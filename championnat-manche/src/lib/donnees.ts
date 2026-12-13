@@ -7,6 +7,7 @@ import type { Horaires } from "@/moteur/horaires";
 import type { Retard } from "@/moteur/direct";
 import { journeeVide, type Journee } from "@/moteur/journee";
 import { effectifVide, type Effectif } from "@/moteur/effectif";
+import type { Paiements } from "@/moteur/suivi";
 
 /** Horaires rangés : le résultat, les équipes (noms seulement) et l'état de publication. */
 export interface HorairesRanges {
@@ -89,3 +90,11 @@ export async function lireEffectif(clubId: string): Promise<Effectif> {
   return d.exists() ? { ...effectifVide(clubId), ...(d.data() as Partial<Effectif>), clubId } : effectifVide(clubId);
 }
 export const enregistrerEffectif = (e: Effectif) => setDoc(doc(db, "effectifs", e.clubId), { ...e, majLe: serverTimestamp() });
+
+/** Règlements des engagements, cochés par le club qui accueille (ou la coordination). */
+export async function lirePaiements(concoursId: string): Promise<Paiements> {
+  const d = await getDoc(doc(db, "concours", concoursId, "suivi", "paiements"));
+  return d.exists() ? { clubs: (d.data() as Paiements).clubs || {} } : { clubs: {} };
+}
+export const enregistrerPaiements = (concoursId: string, p: Paiements) =>
+  setDoc(doc(db, "concours", concoursId, "suivi", "paiements"), { ...p, majLe: serverTimestamp() });

@@ -52,7 +52,8 @@ service cloud.firestore {
     }
 
     match /concours/{id} {
-      allow read: if connecte();
+      // Calendrier, réglages et jeux : publics (page des familles) ; aucune donnée personnelle.
+      allow read: if true;
       allow create, delete: if admin();
       // Le club qui accueille règle son concours, sans pouvoir le confier à un autre club.
       allow update: if admin() || (hote(id) && request.resource.data.clubHoteId == resource.data.clubHoteId);
@@ -72,6 +73,11 @@ service cloud.firestore {
         allow read: if admin() || hote(id) || membre(clubId);
         allow write: if admin()
           || (membre(clubId) && (request.resource == null || request.resource.data.clubId == clubId));
+      }
+
+      // Règlements des engagements : club qui accueille et coordination.
+      match /suivi/{doc} {
+        allow read, write: if admin() || hote(id);
       }
 
       match /horaires/{doc} {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/session";
 import { ecouterHoraires, ecouterUnConcours, type HorairesRanges } from "@/lib/donnees";
 import JourJ from "@/components/JourJ";
+import { ListeJeux } from "@/components/ListeJeux";
 import type { Concours } from "@/moteur/preparation";
 import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
 import MesEquipes from "@/components/MesEquipes";
@@ -63,6 +64,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
           {mesClubs.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
         </select>
       )}
+      {actif === "equipes" && <ListeJeux concours={concours} replie />}
       {actif === "equipes" && club && <MesEquipes concours={concours} club={club} />}
       {actif === "journee" && club && h?.publie && <MaJournee concours={concours} club={club} h={h} />}
       {actif === "table" && hote && h?.publie && <FeuilleTable concoursId={concours.id} h={h} clubs={clubs} pistes={concours.pistes} />}
@@ -73,8 +75,9 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
             {hote && <JourJ concoursId={concours.id} h={h} />}
             <button type="button" onClick={() => window.print()} className="pas-imprime self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
             <TableauHoraires h={h} clubs={clubs} monClubId={club?.id} />
+            <ListeJeux concours={concours} />
           </>
-        ) : <p className="text-slate-500">Les horaires ne sont pas encore publiés par le club qui accueille.</p>
+        ) : <><p className="text-slate-500">Les horaires ne sont pas encore publiés par le club qui accueille.</p><ListeJeux concours={concours} /></>
       )}
       </Changement>
     </div>

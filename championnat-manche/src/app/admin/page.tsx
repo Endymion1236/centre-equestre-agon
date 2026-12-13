@@ -8,7 +8,8 @@ import Link from "next/link";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useSession } from "@/lib/session";
-import { ecouterConcours, enregistrerClub, enregistrerConcours, idSur, positionCommune, supprimerClub, supprimerConcours } from "@/lib/donnees";
+import { ecouterConcours, enregistrerClub, enregistrerConcours, idSur, lireEngagements, positionCommune, supprimerClub, supprimerConcours } from "@/lib/donnees";
+import { suiviEngagements } from "@/moteur/suivi";
 import { concoursParDefaut, lundiPrecedent, type Club, type Concours } from "@/moteur/preparation";
 import { bouton, boutonClair, champ, dateLongue } from "@/components/ui";
 
@@ -44,6 +45,18 @@ function FicheClub({ club, onFini }: { club: Club | null; onFini: () => void }) 
       {message && <p className="text-sm text-amber-800">{message}</p>}
     </div>
   );
+}
+
+/** Où en sont les engagements d'un concours (clubs engagés, montant). */
+function ResumeEngagements({ concoursId, clubs }: { concoursId: string; clubs: Club[] }) {
+  const [texte, setTexte] = useState("");
+  useEffect(() => {
+    lireEngagements(concoursId).then((e) => {
+      const s = suiviEngagements(clubs, e, null);
+      setTexte(`${s.lignes.length}/${clubs.length} clubs engagés · ${s.totaux.equipes} équipes, ${s.totaux.paires} paires · ${s.totaux.du} €${s.sansEngagement.length ? ` · manquent : ${s.sansEngagement.join(", ")}` : ""}`);
+    }).catch(() => setTexte(""));
+  }, [concoursId, clubs]);
+  return texte ? <div className="mt-1 text-xs text-slate-600">{texte}</div> : null;
 }
 
 export default function Coordination() {
@@ -103,6 +116,7 @@ export default function Coordination() {
               <Link href={`/concours/${c.id}`} className="no-underline">
                 <div className="font-semibold text-marine">{c.nom}</div>
                 <div className="text-xs text-slate-500">{dateLongue(c.date)} · chez {clubs.find((x) => x.id === c.clubHoteId)?.nom || "?"}</div>
+                <ResumeEngagements concoursId={c.id} clubs={clubs} />
               </Link>
               <button type="button" onClick={() => { if (confirm(`Supprimer « ${c.nom} » ? Les engagements saisis seront perdus.`)) void supprimerConcours(c.id); }} className={boutonClair}>Supprimer</button>
             </div>

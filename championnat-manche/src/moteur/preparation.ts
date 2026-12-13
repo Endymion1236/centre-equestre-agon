@@ -56,6 +56,8 @@ export interface Concours {
   /** Participations d'un cavalier dans la journée (3 par défaut). */
   maxParticipations?: number;
   epreuves: EpreuveOuverte[];
+  /** Jeux de chaque épreuve, un par ligne (règlement : communiqués le mercredi qui précède). */
+  jeux?: Record<string, string>;
   /** Temps de trajet corrigés à la main (minutes), par club. */
   trajetsManuels?: Record<string, number>;
   statut: "inscriptions" | "clos" | "publie";

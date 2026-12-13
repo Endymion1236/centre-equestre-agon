@@ -4,10 +4,11 @@
  * ouvertes, trajets, engagements reçus, calcul, retouches et publication.
  */
 import { useEffect, useMemo, useState } from "react";
-import { enregistrerHoraires, lireEngagements, lireHoraires, majConcours, type HorairesRanges } from "@/lib/donnees";
+import { enregistrerHoraires, enregistrerPaiements, lireEngagements, lireHoraires, lirePaiements, majConcours, type HorairesRanges } from "@/lib/donnees";
 import { calculerHoraires, entreeMoteur, lignesDesPistes, montantsClub, taillesDesPistes, nomsLisibles, trajetsDuConcours, verifierClub, type Club, type Concours, type Engagement, type EpreuveOuverte } from "@/moteur/preparation";
 import { enHeure, enMinutes, verifierHoraires } from "@/moteur/horaires";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
+import { suiviEngagements, type Paiements } from "@/moteur/suivi";
 import { Alertes, bouton, boutonClair, champ, ChampNombre } from "@/components/ui";
 import { TableauHoraires } from "@/components/TableauHoraires";
 
@@ -138,6 +139,49 @@ function Reglages({ c, onChange }: { c: Concours; onChange: (p: Partial<Concours
           })}
         </div>
       </div>
+      <details className="carte p-4">
+        <summary className="cursor-pointer font-semibold text-marine">🎯 Jeux du concours (règlement : à communiquer le mercredi qui précède)</summary>
+        <p className="mt-2 text-xs text-slate-500">Un jeu par ligne. Dès l&apos;enregistrement des réglages, chaque club et la page des familles les voient.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {c.epreuves.map((e) => (
+            <label key={e.id} className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">{EPREUVES_2026_2027.find((x) => x.id === e.id)?.nom || e.id}</span>
+              <textarea rows={4} value={c.jeux?.[e.id] || ""} placeholder={"Slalom\nDrapeaux\nBouteilles…"}
+                onChange={(ev) => onChange({ jeux: { ...(c.jeux || {}), [e.id]: ev.target.value } })} className={champ} />
+            </label>
+          ))}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** Suivi des engagements : montants, règlements, clubs qui n'ont rien engagé. */
+function SuiviEngagements({ concoursId, clubs, engagements }: { concoursId: string; clubs: Club[]; engagements: Engagement[] }) {
+  const [paiements, setPaiements] = useState<Paiements | null>(null);
+  useEffect(() => { lirePaiements(concoursId).then(setPaiements).catch(() => setPaiements({ clubs: {} })); }, [concoursId]);
+  const s = suiviEngagements(clubs, engagements, paiements);
+  const cocher = async (clubId: string, paye: boolean) => {
+    const p: Paiements = { clubs: { ...(paiements?.clubs || {}), [clubId]: { paye, le: paye ? new Date().toISOString() : null } } };
+    setPaiements(p);
+    await enregistrerPaiements(concoursId, p).catch(() => {});
+  };
+  return (
+    <div className="carte overflow-x-auto p-4">
+      <table className="w-full min-w-[30rem] border-collapse text-sm">
+        <thead><tr className="text-left text-slate-500"><th className="p-2">Club</th><th className="p-2">Équipes</th><th className="p-2">Paires</th><th className="p-2">Montant</th><th className="p-2">Réglé</th></tr></thead>
+        <tbody>
+          {s.lignes.map((l) => (
+            <tr key={l.clubId} className="border-t border-sable-fonce">
+              <td className="p-2 font-semibold">{l.nom}</td><td className="p-2">{l.equipes}</td><td className="p-2">{l.paires}</td><td className="p-2 tabular-nums">{l.total} €</td>
+              <td className="p-2"><label className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={l.paye} onChange={(e) => void cocher(l.clubId, e.target.checked)} />{l.paye ? "oui" : "non"}</label></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr className="border-t-2 border-marine/30 font-semibold"><td className="p-2">Total</td><td className="p-2">{s.totaux.equipes}</td><td className="p-2">{s.totaux.paires}</td><td className="p-2 tabular-nums">{s.totaux.du} €</td><td className="p-2 tabular-nums">{s.totaux.regle} € réglés</td></tr></tfoot>
+      </table>
+      <p className="mt-2 text-sm text-slate-600">Reste à encaisser : <b>{s.totaux.du - s.totaux.regle} €</b> · à reverser pour la finale : <b>{s.totaux.reversement} €</b>.</p>
+      {s.sansEngagement.length > 0 && <p className="mt-1 text-sm text-amber-800">Pas encore engagés : {s.sansEngagement.join(", ")}.</p>}
     </div>
   );
 }
@@ -253,6 +297,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
           <h3 className="text-2xl font-bold text-marine">Engagements reçus</h3>
           <button type="button" onClick={recharger} className={boutonClair}>Actualiser</button>
         </div>
+        {engagements !== null && <div className="mb-3"><SuiviEngagements concoursId={concours.id} clubs={clubs} engagements={engagements} /></div>}
         {engagements === null ? <p className="text-slate-500">Chargement…</p> : !engages.length ? <p className="text-slate-500">Aucun engagement pour l&apos;instant.</p> : (
           <div className="grid gap-2">
             {engages.map((e) => {

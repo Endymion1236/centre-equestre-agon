@@ -6,17 +6,20 @@
  */
 import { use, useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { ecouterHoraires, type HorairesRanges } from "@/lib/donnees";
+import { ecouterHoraires, ecouterUnConcours, type HorairesRanges } from "@/lib/donnees";
+import { ListeJeux } from "@/components/ListeJeux";
 import { TableauHoraires } from "@/components/TableauHoraires";
 import { Bandeau, dateLongue } from "@/components/ui";
-import type { Club } from "@/moteur/preparation";
+import type { Club, Concours } from "@/moteur/preparation";
 
 export default function PagePublique({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [h, setH] = useState<HorairesRanges | null | undefined>(undefined);
   const [affiche, setAffiche] = useState(false);
   const [qr, setQr] = useState("");
+  const [concours, setConcours] = useState<Concours | null>(null);
   useEffect(() => ecouterHoraires(id, setH), [id]);
+  useEffect(() => ecouterUnConcours(id, setConcours), [id]);
   useEffect(() => {
     const a = new URLSearchParams(window.location.search).has("affiche");
     setAffiche(a);
@@ -24,7 +27,13 @@ export default function PagePublique({ params }: { params: Promise<{ id: string 
   }, [id]);
 
   if (h === undefined) return <p className="text-slate-500">Chargement…</p>;
-  if (!h || !h.publie) return <p className="carte p-6 text-slate-600">Les horaires de ce concours ne sont pas encore publiés. Revenez un peu plus tard.</p>;
+  if (!h || !h.publie) return (
+    <div className="flex flex-col gap-6">
+      {concours && <Bandeau titre={concours.nom} sousTitre={dateLongue(concours.date)} />}
+      <p className="carte p-6 text-slate-600">Les horaires de ce concours ne sont pas encore publiés. Revenez un peu plus tard : cette page se mettra à jour toute seule.</p>
+      {concours && <ListeJeux concours={concours} />}
+    </div>
+  );
   const clubs: Club[] = Object.entries(h.nomsClubs || {}).map(([cid, nom]) => ({ id: cid, nom, responsables: [] }));
   const titre = h.concours?.nom || "Horaires du concours";
   const sous = h.concours ? `${dateLongue(h.concours.date)} · ${h.concours.lieu}` : "";
@@ -45,6 +54,7 @@ export default function PagePublique({ params }: { params: Promise<{ id: string 
         <p className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">🔴 En direct : les heures se mettent à jour toutes seules</p>
       </Bandeau>
       <TableauHoraires h={h} clubs={clubs} />
+      {concours && <ListeJeux concours={concours} />}
     </div>
   );
 }

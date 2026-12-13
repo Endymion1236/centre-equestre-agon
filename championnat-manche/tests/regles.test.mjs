@@ -65,7 +65,12 @@ await test("même le club qui accueille ne la lit pas", () => assertFails(getDoc
 await test("un club n'écrit pas la mémoire d'un autre", () => assertFails(setDoc(doc(qui("c@x.fr"), "effectifs/stlo"), ef)));
 await test("horaires publiés : lisibles sans connexion (familles)", () => assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1/horaires/actuel"))));
 await test("sans connexion : pas d'écriture des horaires", () => assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1/horaires/actuel"), { publie: true })));
-await test("non connecté : rien", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"))));
+await test("concours (calendrier, jeux) : lisible sans connexion", () => assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"))));
+await test("sans connexion : pas de modification du concours", () => assertFails(updateDoc(doc(env.unauthenticatedContext().firestore(), "concours/c1"), { lignes: 1 })));
+await test("l'hôte coche les règlements", () => assertSucceeds(setDoc(doc(qui("a@x.fr"), "concours/c1/suivi/paiements"), { clubs: { stlo: { paye: true } } })));
+await test("un autre club ne voit pas les règlements", () => assertFails(getDoc(doc(qui("s@x.fr"), "concours/c1/suivi/paiements"))));
+await test("un autre club ne coche rien", () => assertFails(setDoc(doc(qui("s@x.fr"), "concours/c1/suivi/paiements"), { clubs: {} })));
+await test("non connecté : pas de club", () => assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "clubs/agon"))));
 
 await env.cleanup();
 if (ko) { console.error(`${ko} échec(s), ${ok} réussi(s)`); process.exit(1); }
