@@ -79,6 +79,17 @@ d'arrivée du calcul ; la position d'une commune vient de la Base Adresse Nation
 5. Ouvrir le site, se connecter, « Créer le championnat » : la première personne devient
    coordinatrice. Puis ajouter les clubs et leurs responsables, et les concours.
 
+## Emails (facultatif)
+
+Publication des horaires, engagement reçu, relance des clubs sans engagement. À activer
+dans le projet Vercel du championnat (Settings → Environment Variables), puis redéployer :
+
+- `RESEND_API_KEY` : la clé d'envoi Resend (celle du site du club convient) ;
+- `EMAIL_EXPEDITEUR` : par ex. `Championnat de la Manche <championnat@domaine-verifie-chez-resend>`
+  (un domaine déjà vérifié dans Resend, comme celui du club).
+
+Sans elles, le site marche et affiche « les emails ne sont pas encore activés ».
+
 ## Développement
 
 ```bash

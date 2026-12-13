@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/lib/session";
+import { notifier } from "@/lib/notifier";
 import { enregistrerEffectif, enregistrerEngagement, lireEffectif, lireEngagement } from "@/lib/donnees";
 import { equipesAReprendre, fusionnerEffectif, naissanceConnue, reprendreEquipe, type Effectif } from "@/moteur/effectif";
 import { montantsClub, nomsDuClub, verifierClub, type Club, type Concours, type Engagement, type EquipeSaisie } from "@/moteur/preparation";
@@ -95,6 +96,8 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
     // Mémoire du club pour les concours suivants (un échec ici ne touche pas aux engagements).
     try { const m = fusionnerEffectif(effectif || { clubId: club.id, cavaliers: [], poneys: [], equipes: [] }, { ...eng, equipes }, concours.date); await enregistrerEffectif(m); setEffectif(m); }
     catch { /* règles pas encore à jour : la mémoire attendra */ }
+    // Le club qui accueille est prévenu par email (sans bloquer la saisie).
+    void notifier("engagement", concours.id, club.id);
   };
 
   return (

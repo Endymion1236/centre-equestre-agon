@@ -11,6 +11,7 @@ import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import { suiviEngagements, type Paiements } from "@/moteur/suivi";
 import { Alertes, bouton, boutonClair, champ, ChampNombre } from "@/components/ui";
 import { TableauHoraires } from "@/components/TableauHoraires";
+import { notifier } from "@/lib/notifier";
 
 function Nombre({ label, valeur, onChange, min = 0, max = 999 }: { label: string; valeur: number; onChange: (n: number) => void; min?: number; max?: number }) {
   return (
@@ -159,6 +160,7 @@ function Reglages({ c, onChange }: { c: Concours; onChange: (p: Partial<Concours
 /** Suivi des engagements : montants, règlements, clubs qui n'ont rien engagé. */
 function SuiviEngagements({ concoursId, clubs, engagements }: { concoursId: string; clubs: Club[]; engagements: Engagement[] }) {
   const [paiements, setPaiements] = useState<Paiements | null>(null);
+  const [relance, setRelance] = useState("");
   useEffect(() => { lirePaiements(concoursId).then(setPaiements).catch(() => setPaiements({ clubs: {} })); }, [concoursId]);
   const s = suiviEngagements(clubs, engagements, paiements);
   const cocher = async (clubId: string, paye: boolean) => {
@@ -181,7 +183,13 @@ function SuiviEngagements({ concoursId, clubs, engagements }: { concoursId: stri
         <tfoot><tr className="border-t-2 border-marine/30 font-semibold"><td className="p-2">Total</td><td className="p-2">{s.totaux.equipes}</td><td className="p-2">{s.totaux.paires}</td><td className="p-2 tabular-nums">{s.totaux.du} €</td><td className="p-2 tabular-nums">{s.totaux.regle} € réglés</td></tr></tfoot>
       </table>
       <p className="mt-2 text-sm text-slate-600">Reste à encaisser : <b>{s.totaux.du - s.totaux.regle} €</b> · à reverser pour la finale : <b>{s.totaux.reversement} €</b>.</p>
-      {s.sansEngagement.length > 0 && <p className="mt-1 text-sm text-amber-800">Pas encore engagés : {s.sansEngagement.join(", ")}.</p>}
+      {s.sansEngagement.length > 0 && (
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-amber-800">
+          <span>Pas encore engagés : {s.sansEngagement.join(", ")}.</span>
+          <button type="button" onClick={() => void notifier("relance", concoursId).then((n) => setRelance(n.message))} className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-900">📧 Les relancer par email</button>
+          {relance && <span className="text-slate-700">{relance}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -273,6 +281,7 @@ export default function Organisation({ concours, clubs }: { concours: Concours; 
       await enregistrerHoraires(c.id, r); setH(r);
       if (publier) await statut("publie");
       setMessage(publier ? "Horaires publiés : chaque club les voit sur son écran." : "Horaires enregistrés (non publiés).");
+      if (publier) { const n = await notifier("publication", c.id); setMessage(`Horaires publiés : chaque club les voit sur son écran. ${n.ok ? `${n.envoyes} club(s) prévenu(s) par email.` : n.message}`); }
     } catch (e: any) { setMessage(`Refusé : ${e?.message || e}`); }
   };
 
