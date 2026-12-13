@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "@/lib/session";
 import { notifier } from "@/lib/notifier";
+import { importerEquipesClub } from "@/moteur/pont";
 import { enregistrerEffectif, enregistrerEngagement, lireEffectif, lireEngagement } from "@/lib/donnees";
 import { equipesAReprendre, fusionnerEffectif, naissanceConnue, reprendreEquipe, type Effectif } from "@/moteur/effectif";
 import { montantsClub, nomsDuClub, verifierClub, type Club, type Concours, type Engagement, type EquipeSaisie } from "@/moteur/preparation";
@@ -72,6 +73,7 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
   const [modifie, setModifie] = useState(false);
   const [message, setMessage] = useState("");
   const [effectif, setEffectif] = useState<Effectif | null>(null);
+  const [collage, setCollage] = useState<string | null>(null);
   useEffect(() => { setEng(null); lireEngagement(concours.id, club.id).then(setEng).catch((e) => setMessage(String(e?.message || e))); }, [concours.id, club.id]);
   useEffect(() => { setEffectif(null); lireEffectif(club.id).then(setEffectif).catch(() => setEffectif(null)); }, [club.id]);
   const ouvertes = concours.epreuves.map((e) => e.id);
@@ -126,6 +128,24 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
           )}
         </div>
       )}
+      {modifiable && ouvertes.length > 0 && (collage === null
+        ? <button type="button" onClick={() => setCollage("")} className="self-start text-sm text-marine-clair underline underline-offset-4">📋 Coller des équipes depuis le logiciel du club</button>
+        : (
+          <div className="carte flex flex-col gap-2 p-4">
+            <p className="text-sm text-slate-600">Dans le logiciel du club, touchez « Copier pour le championnat », puis collez ici.</p>
+            <textarea rows={3} value={collage} onChange={(e) => setCollage(e.target.value)} className={champ} placeholder="Coller ici" />
+            <div className="flex gap-2">
+              <button type="button" className={boutonClair} onClick={() => {
+                const r = importerEquipesClub(collage, ouvertes, nouvelId);
+                if (r.erreur) { setMessage(r.erreur); return; }
+                const avecAnnees = effectif ? r.equipes.map((q) => ({ ...q, cavaliers: q.cavaliers.map((c) => ({ ...c, naissance: naissanceConnue(effectif, c.nom) })) })) : r.equipes;
+                changer([...eng.equipes, ...avecAnnees]); setCollage(null);
+                setMessage(`${r.equipes.length} équipe(s) reprise(s) : vérifiez les années de naissance et les poneys, puis enregistrez.${r.ignorees.length ? ` Non reprises : ${r.ignorees.join(" ; ")}.` : ""}`);
+              }}>Reprendre ces équipes</button>
+              <button type="button" className={boutonClair} onClick={() => setCollage(null)}>Annuler</button>
+            </div>
+          </div>
+        ))}
       {modifiable && (effectif?.cavaliers.length || 0) > 0 && (
         <p className="text-xs text-slate-500">Mémoire du club : {effectif!.cavaliers.length} cavaliers et {effectif!.poneys.length} poneys proposés pendant la saisie ; l&apos;année de naissance se remplit seule.</p>
       )}

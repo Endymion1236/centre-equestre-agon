@@ -14,6 +14,7 @@ import {
   avecHoraires, besoinRemplacant, deplacer, desengager, dureeEpreuve, dureePassage, engagerEquipes, estPaire,
   heureLisible, majConcours, minutes, poserDuree, poserHeure, poserPoney, poserRemplacant, verifierOrganisation, versHeure,
 } from "@/lib/concours/saison-organisation";
+import { appliquerHorairesChampionnat, exporterPourChampionnat } from "@/lib/concours/pont-championnat";
 import type { Maj } from "./onglets";
 import { TableauConcours } from "./tableau-concours";
 import { FacturationConcours } from "./facturation-concours";
@@ -170,6 +171,45 @@ function FicheConcours({
 
 type Changer = (f: (r: ResultatConcours) => ResultatConcours) => void;
 
+/** Copier-coller avec l'application du championnat de la Manche (équipes vers lui, horaires depuis lui). */
+function PontChampionnat({ saison, concours, changer }: { saison: SaisonPonyGames; concours: ResultatConcours; changer: Changer }) {
+  const [collage, setCollage] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const copier = () => {
+    navigator.clipboard?.writeText(exporterPourChampionnat(saison, concours))
+      .then(() => setMessage("Équipes copiées : dans le championnat, « Mes équipes » → « Coller des équipes depuis le logiciel du club »."))
+      .catch(() => setMessage("Copie impossible sur cet appareil."));
+  };
+  const coller = () => {
+    const r = appliquerHorairesChampionnat(saison, concours, collage ?? "");
+    if (r.erreur) { setMessage(r.erreur); return; }
+    changer(() => r.concours);
+    setCollage(null);
+    setMessage([
+      r.posees.length ? `Horaires posés : ${r.posees.join(", ")}.` : "Aucun horaire posé.",
+      r.inconnues.length ? `Équipes du championnat introuvables ici (nom différent) : ${r.inconnues.join(", ")}.` : "",
+      r.autresTours.length ? `Tours suivants non repris (un horaire par équipe ici) : ${r.autresTours.join(", ")}.` : "",
+    ].filter(Boolean).join(" "));
+  };
+  return (
+    <div className="rounded-xl border border-amber-300/50 bg-amber-50/40 p-4 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-body text-sm font-semibold text-gray-700 mr-1">Championnat de la Manche :</span>
+        <button type="button" onClick={copier} className={btnSecondaire}>📋 Copier pour le championnat</button>
+        <button type="button" onClick={() => setCollage(collage === null ? "" : null)} className={btnSecondaire}>📥 Coller les horaires du championnat</button>
+      </div>
+      {collage !== null && (
+        <div className="space-y-2">
+          <p className="text-xs text-gray-600">Dans le championnat, « Ma journée » → « Copier pour le logiciel du club », puis collez ici.</p>
+          <textarea rows={3} className={inp} value={collage} onChange={(e) => setCollage(e.target.value)} placeholder="Coller ici" />
+          <button type="button" onClick={coller} disabled={!collage.trim()} className={btnPrimaire}>Poser les horaires</button>
+        </div>
+      )}
+      {message && <p className="font-body text-sm text-gray-700">{message}</p>}
+    </div>
+  );
+}
+
 function OrganisationConcours({ saison, concours, changer }: { saison: SaisonPonyGames; concours: ResultatConcours; changer: Changer }) {
   const [poneys, setPoneys] = useState<string[]>([]);
   const [aEngager, setAEngager] = useState("");
@@ -204,6 +244,7 @@ function OrganisationConcours({ saison, concours, changer }: { saison: SaisonPon
   return (
     <div className="space-y-4">
       <datalist id="pg-poneys">{poneys.map((p) => <option key={p} value={p} />)}</datalist>
+      <PontChampionnat saison={saison} concours={concours} changer={changer} />
 
       <div className="rounded-xl border border-blue-500/15 bg-white p-4 flex flex-wrap items-end gap-3">
         <div>

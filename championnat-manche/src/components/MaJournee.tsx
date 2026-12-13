@@ -11,6 +11,7 @@ import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import { lignesJournee, occupations, parPersonne, verifierJournee, type Journee } from "@/moteur/journee";
 import { Alertes, bouton, champ, ChampNombre } from "@/components/ui";
+import { exporterHorairesClub } from "@/moteur/pont";
 import { Cascade, CascadeElement } from "@/components/Animations";
 
 const nomEpreuve = (id: string) => EPREUVES_2026_2027.find((e) => e.id === id)?.nom || id;
@@ -60,6 +61,9 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
         </label>
         <span className="text-sm text-slate-500">Échauffement : {concours.echauffementMin} min avant chaque passage.</span>
         <button type="button" onClick={() => window.print()} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">🖨️ Imprimer</button>
+        <button type="button" title="À coller dans « Coller les horaires du championnat » du logiciel du club"
+          onClick={() => { navigator.clipboard?.writeText(exporterHorairesClub(sessions, concours)).then(() => setMessage("Horaires copiés : collez-les dans le logiciel du club (organisation du concours).")).catch(() => setMessage("Copie impossible sur cet appareil.")); }}
+          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium shadow-sm transition hover:border-marine/30">📋 Copier pour le logiciel du club</button>
       </div>
       <h2 className="imprime-seul text-lg font-semibold">{club.nom} — ma journée</h2>
 
