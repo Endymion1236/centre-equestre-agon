@@ -33,13 +33,12 @@ départemental.
 - **Sessions partagées** : des épreuves d'un même `groupe` courent dans les mêmes manches, chaque
   équipe restant classée dans son épreuve ; chaque club voit le nombre de sessions où il court
   (il y fournit un juge et un placeur, règlement p. 4).
-- **À confirmer** : durée d'une manche par épreuve (30 min en paire, 45 min en équipe, 50 min en
-  indice 1, 35 min en paire indice 1 et élite, réglables par concours) ; points au-delà de la
-  9ᵉ place ; les passages « à revoir » du règlement.
+- **Durées validées par Nicolas (13/12/2026)** : 30 min la paire, 45 min l'équipe (indice 1
+  compris), 35 min la paire élite ; réglables par concours.
+- **À confirmer** : points au-delà de la 9ᵉ place ; les passages « à revoir » du règlement.
 
 ## À venir
 
-1. **Durées des manches** à confirmer avec les organisateurs.
 2. **Application** (Next.js + Firebase, dans ce dossier) :
    - *Comptes* : un compte par personne, rattaché à un club ; le comité (ou Nicolas) crée les
      clubs et invite leurs responsables par email.

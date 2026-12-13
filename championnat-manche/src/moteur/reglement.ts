@@ -25,7 +25,7 @@ export interface EpreuveReglement {
   jeux: number;
   /** Cavaliers par équipe : titulaires, et remplaçant autorisé. */
   cavaliers: { titulaires: number; remplacants: number };
-  /** Durée d'une manche en minutes : À CONFIRMER, réglable par concours. */
+  /** Durée d'une manche en minutes (validées par Nicolas le 13/12/2026), réglable par concours. */
   dureeMin: number;
   /** Classement à la vitesse (la Série 5 classe premiers tous ceux qui ont rempli leurs contrats). */
   classement: boolean;
@@ -69,7 +69,7 @@ const EQUIPE = { titulaires: 4, remplacants: 1 };
 const PAIRE = { titulaires: 2, remplacants: 0 };
 const PAIRE_DECOUVERTE = { titulaires: 2, remplacants: 1 };
 
-/** Épreuves du championnat 2026-2027 (règlement, p. 1). Durées à confirmer. */
+/** Épreuves du championnat 2026-2027 (règlement, p. 1). Durées validées par Nicolas le 13/12/2026 : paire 30 min, équipe 45 min, paire élite 35 min. */
 export const EPREUVES_2026_2027: EpreuveReglement[] = [
   // Découverte (indice 3) : un remplaçant possible, donc 3 cavaliers ; deux coachs autorisés.
   { id: "serie5", nom: "Série 5 (4-7 ans, tenus en main)", format: "paire", indice: 3, tranches: ["s5"], jeux: 5, cavaliers: PAIRE_DECOUVERTE, dureeMin: 30, classement: false, sansSurclassement: true },
@@ -82,12 +82,12 @@ export const EPREUVES_2026_2027: EpreuveReglement[] = [
   { id: "juniors", nom: "Juniors", format: "equipe", indice: 2, tranches: ["juniors"], jeux: 6, cavaliers: EQUIPE, dureeMin: 45, classement: true },
   { id: "club", nom: "Club (dès 15 ans)", format: "equipe", indice: 2, tranches: ["cadets", "juniors", "club"], jeux: 6, cavaliers: EQUIPE, dureeMin: 45, classement: true },
   // Indice 1 en équipe : une seule épreuve, tous âges confondus (challenge de la Manche).
-  { id: "indice1", nom: "Indice 1 (tous âges)", format: "equipe", indice: 1, tranches: [], jeux: 8, cavaliers: EQUIPE, dureeMin: 50, classement: true },
+  { id: "indice1", nom: "Indice 1 (tous âges)", format: "equipe", indice: 1, tranches: [], jeux: 8, cavaliers: EQUIPE, dureeMin: 45, classement: true },
   // Paires.
   { id: "paire-p2", nom: "Paire Poussins 2", format: "paire", indice: 2, tranches: ["poussins"], jeux: 6, cavaliers: PAIRE, dureeMin: 30, classement: true },
   { id: "paire-bm2", nom: "Paire BM2 (benjamins-minimes)", format: "paire", indice: 2, tranches: ["benjamins", "minimes"], jeux: 6, cavaliers: PAIRE, dureeMin: 30, classement: true },
   { id: "paire-cjc2", nom: "Paire CJC2 (cadets-juniors-club)", format: "paire", indice: 2, tranches: ["cadets", "juniors", "club"], jeux: 6, cavaliers: PAIRE, dureeMin: 30, classement: true },
-  { id: "paire-i1", nom: "Paire indice 1 (tous âges)", format: "paire", indice: 1, tranches: [], jeux: 8, cavaliers: PAIRE, dureeMin: 35, classement: true },
+  { id: "paire-i1", nom: "Paire indice 1 (tous âges)", format: "paire", indice: 1, tranches: [], jeux: 8, cavaliers: PAIRE, dureeMin: 30, classement: true },
   { id: "paire-elite", nom: "Paire élite (tous âges)", format: "paire", indice: "elite", tranches: [], jeux: 8, cavaliers: PAIRE, dureeMin: 35, classement: true },
 ];
 

@@ -11,6 +11,10 @@ import {
 import {
   EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, pointsChampionnat, trancheAdmise, trancheDeNaissance, verifierEngagements,
 } from "../../championnat-manche/src/moteur/reglement";
+import {
+  calculerHoraires, concoursParDefaut, entreeMoteur, ficheClub, identite, lundiPrecedent, montantsClub, nomsDuClub, trajetEstime, trajetsDuConcours, verifierClub,
+  type Club, type Engagement,
+} from "../../championnat-manche/src/moteur/preparation";
 
 let n = 0;
 const test = (nom: string, fn: () => void) => { try { fn(); n++; } catch (e) { console.error(`❌ ${nom}`); throw e; } };
@@ -177,6 +181,69 @@ test("règlement : 2 participations au plus, pas deux fois la même épreuve, in
 
 test("points du championnat : 10, 8, 7, 6, 5, 4…", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 9, 10, 11].map(pointsChampionnat), [10, 8, 7, 6, 5, 4, 1, 0, 0]);
+});
+
+// ── De la saisie des clubs au moteur ──
+const clubsBase: Club[] = [
+  { id: "agon", nom: "Agon-Coutainville", lat: 49.047, lon: -1.597, responsables: [] },
+  { id: "picotin", nom: "Le Picotin", lat: 49.116, lon: -1.091, responsables: [] },
+  { id: "cherbourg", nom: "Étrier Cherbourgeois", lat: 49.633, lon: -1.616, responsables: [] },
+];
+const concoursAgon = { ...concoursParDefaut({ id: "c1", nom: "Agon 22/11", date: "2026-11-22", clubHoteId: "agon" }), pistes: 2 };
+const engagementsBase: Engagement[] = [
+  { clubId: "agon", equipes: [
+    { id: "e1", epreuveId: "benjamins", nom: "Agon Galopins", cavaliers: [{ nom: "Léa", naissance: 2016 }, { nom: "Tom", naissance: 2015 }, { nom: "Inès", naissance: 2016 }, { nom: "Noé", naissance: 2015 }], poneys: ["Caramel", "Pépite", "Tornade", "Bambou"] },
+    { id: "e2", epreuveId: "paire-bm2", nom: "Agon Duo", cavaliers: [{ nom: "léa", naissance: 2016 }, { nom: "Hugo", naissance: 2013 }], poneys: ["caramel", "Ulysse"] },
+  ] },
+  { clubId: "picotin", equipes: [
+    { id: "e1", epreuveId: "benjamins", nom: "Picotin 1", cavaliers: [{ nom: "Léa", naissance: 2015 }, { nom: "A", naissance: 2015 }, { nom: "B", naissance: 2016 }, { nom: "C", naissance: 2016 }], poneys: ["Caramel", "P2", "P3", "P4"] },
+  ] },
+  { clubId: "cherbourg", equipes: [] },
+];
+
+test("trajets : vol d'oiseau × 1,3 à 65 km/h, le club hôte à 0, correction manuelle prioritaire", () => {
+  const t = trajetsDuConcours(concoursAgon, clubsBase);
+  assert.equal(t.agon, 0);
+  assert.ok(t.picotin >= 35 && t.picotin <= 55, `Picotin ${t.picotin} min`);
+  assert.ok(t.cherbourg >= 70 && t.cherbourg <= 90, `Cherbourg ${t.cherbourg} min`);
+  assert.equal(trajetsDuConcours({ ...concoursAgon, trajetsManuels: { cherbourg: 95 } }, clubsBase).cherbourg, 95);
+  assert.equal(trajetEstime({ lat: null, lon: 1 }, { lat: 1, lon: 1 }), null);
+});
+
+test("identités : même nom dans deux clubs = deux personnes ; casse et accents ignorés dans un club", () => {
+  const e = entreeMoteur(concoursAgon, clubsBase, engagementsBase);
+  const galopins = e.equipes.find((q) => q.id === "agon/e1")!, duo = e.equipes.find((q) => q.id === "agon/e2")!, pic = e.equipes.find((q) => q.id === "picotin/e1")!;
+  assert.ok(duo.cavaliers.includes(galopins.cavaliers[0]), "Léa / léa à Agon : la même cavalière");
+  assert.ok(duo.poneys.includes(galopins.poneys[0]), "Caramel / caramel à Agon : le même poney");
+  assert.ok(!pic.cavaliers.includes(galopins.cavaliers[0]), "la Léa du Picotin est une autre personne");
+  assert.equal(identite("agon", "Léa "), identite("agon", "lea"));
+  assert.deepEqual(e.clubs.map((c) => c.id).sort(), ["agon", "picotin"], "un club sans équipe n'entre pas dans le calcul");
+});
+
+test("horaires calculés depuis la saisie : Léa et Caramel d'Agon jamais à deux endroits, alertes lisibles", () => {
+  const h = calculerHoraires(concoursAgon, clubsBase, engagementsBase, 50);
+  assert.deepEqual(h.alertes.filter((a) => a.niveau === "bloquant"), []);
+  const fiche = ficheClub(h, "agon", [{ id: "agon/e1", nom: "Agon Galopins", clubId: "agon", epreuveId: "benjamins" }, { id: "agon/e2", nom: "Agon Duo", clubId: "agon", epreuveId: "paire-bm2" }, { id: "picotin/e1", nom: "Picotin 1", clubId: "picotin", epreuveId: "benjamins" }]);
+  assert.equal(fiche.manches.length, 2);
+  const [a, b] = fiche.manches.map((m) => ({ d: enMinutes(m.debut)!, f: enMinutes(m.fin)! })).sort((x, y) => x.d - y.d);
+  assert.ok(b.d - 30 >= a.f + 30, "échauffement + repos de Caramel entre les deux manches");
+  const trop = calculerHoraires({ ...concoursAgon, maxPassagesPoney: 1 }, clubsBase, engagementsBase, 5);
+  const msg = trop.alertes.map((x) => x.message).join(" ");
+  assert.match(msg, /Caramel \(Agon-Coutainville\)/, msg);
+  assert.doesNotMatch(msg, /agon:/);
+});
+
+test("règlement d'un club, montants, noms déjà saisis, date limite", () => {
+  const al = verifierClub({ ...concoursAgon, epreuves: concoursAgon.epreuves.filter((e) => e.id !== "paire-bm2") }, engagementsBase[0]);
+  assert.ok(al.some((a) => /pas ouverte/.test(a.message)));
+  assert.ok(verifierClub(concoursAgon, { clubId: "x", equipes: [{ id: "q", epreuveId: "paire-bm2", nom: "Doublon", cavaliers: [{ nom: "A", naissance: 2015 }, { nom: "B", naissance: 2015 }], poneys: ["Rio", "rio"] }] })
+    .some((a) => /noté 2 fois/.test(a.message)));
+  assert.deepEqual(montantsClub(engagementsBase[0]), { equipes: 1, paires: 1, total: 85, reversementFinale: 8 });
+  const noms = nomsDuClub(engagementsBase[0]);
+  assert.deepEqual(noms.poneys, ["Bambou", "Caramel", "Pépite", "Tornade", "Ulysse"], "Caramel / caramel : une seule proposition");
+  assert.equal(noms.cavaliers.filter((c) => /^l[ée]a$/i.test(c.nom)).length, 1);
+  assert.equal(lundiPrecedent("2026-11-22"), "2026-11-16", "concours le dimanche 22 → lundi 16");
+  assert.equal(lundiPrecedent("2026-11-23"), "2026-11-16", "concours un lundi → le lundi d'avant");
 });
 
 console.log(`✅ ${n} tests passés`);
