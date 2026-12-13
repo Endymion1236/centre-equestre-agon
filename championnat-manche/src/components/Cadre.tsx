@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { MotionConfig } from "motion/react";
 import { SessionProvider, useSession } from "@/lib/session";
 import { firebaseConfigure } from "@/lib/firebase";
 import { Connexion } from "./Connexion";
@@ -68,10 +69,12 @@ function Garde({ children }: { children: ReactNode }) {
 export function Cadre({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
+      <MotionConfig reducedMotion="user">
       <Entete />
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
         <Garde>{children}</Garde>
       </main>
+      </MotionConfig>
     </SessionProvider>
   );
 }

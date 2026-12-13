@@ -10,6 +10,7 @@ import MesEquipes from "@/components/MesEquipes";
 import Organisation from "@/components/Organisation";
 import { TableauHoraires } from "@/components/TableauHoraires";
 import MaJournee from "@/components/MaJournee";
+import { Changement, Onglets } from "@/components/Animations";
 import FeuilleTable from "@/components/FeuilleTable";
 
 type Onglet = "equipes" | "organisation" | "horaires" | "journee" | "table";
@@ -40,7 +41,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
   const club = mesClubs.find((c) => c.id === clubId) || mesClubs[0];
 
   return (
-    <div className="apparait flex flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <div className="pas-imprime">
         <Link href="/" className="text-sm font-medium no-underline">← Tous les concours</Link>
         <div className="mt-2">
@@ -51,16 +52,10 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
       <h1 className="imprime-seul text-xl font-semibold">{concours.nom} — {dateLongue(concours.date)}</h1>
 
       <nav className="pas-imprime defile -mx-4 overflow-x-auto px-4">
-        <div className="inline-flex gap-1 rounded-2xl border border-sable-fonce bg-white p-1 shadow-sm">
-          {onglets.map((o) => (
-            <button key={o.id} type="button" onClick={() => setOnglet(o.id)} aria-pressed={actif === o.id}
-              className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${actif === o.id ? "bg-marine text-white shadow" : "text-slate-500 hover:bg-sable hover:text-marine"}`}>
-              {o.libelle}
-            </button>
-          ))}
-        </div>
+        <Onglets onglets={onglets} actif={actif} onChange={setOnglet} />
       </nav>
 
+      <Changement cle={actif} className="flex flex-col gap-5">
       {(actif === "equipes" || actif === "journee") && club && mesClubs.length > 1 && (
         <select value={club.id} onChange={(e) => setClubId(e.target.value)} className="pas-imprime self-start rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
           {mesClubs.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
@@ -78,6 +73,7 @@ export default function PageConcours({ params }: { params: Promise<{ id: string 
           </>
         ) : <p className="text-slate-500">Les horaires ne sont pas encore publiés par le club qui accueille.</p>
       )}
+      </Changement>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import type { Club, Concours, Engagement } from "@/moteur/preparation";
 import { EPREUVES_2026_2027 } from "@/moteur/reglement";
 import { lignesJournee, occupations, parPersonne, verifierJournee, type Journee } from "@/moteur/journee";
 import { Alertes, bouton, champ } from "@/components/ui";
+import { Cascade, CascadeElement } from "@/components/Animations";
 
 const nomEpreuve = (id: string) => EPREUVES_2026_2027.find((e) => e.id === id)?.nom || id;
 
@@ -62,10 +63,11 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
       </div>
       <h2 className="imprime-seul text-lg font-semibold">{club.nom} — ma journée</h2>
 
+      <Cascade className="flex flex-col gap-5">
       {sessions.map((s) => {
         const r = j.sessions[s.cle] || {};
         return (
-          <section key={s.mancheId} className="break-inside-avoid carte p-4">
+          <CascadeElement key={s.mancheId}><section className="break-inside-avoid carte p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-xl font-bold text-marine">{s.debut}–{s.fin} · {s.epreuveIds.map(nomEpreuve).join(" + ")}{s.tour > 1 ? ` · tour ${s.tour}` : ""}</h3>
               {concours.pistes > 1 && <span className="text-sm text-slate-500">piste {s.piste}</span>}
@@ -94,9 +96,10 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
                 </div>
               );
             })}
-          </section>
+          </section></CascadeElement>
         );
       })}
+      </Cascade>
 
       <section>
         <h3 className="mb-2 text-xl font-bold text-marine">Vérification</h3>
@@ -119,7 +122,7 @@ export default function MaJournee({ concours, club, h }: { concours: Concours; c
         </div>
       </section>
 
-      <div className="pas-imprime sticky bottom-3 flex items-center gap-3">
+      <div className={`pas-imprime flex items-center gap-3 ${modifie ? "sticky bottom-3" : ""}`}>
         <button type="button" disabled={!modifie} onClick={() => void enregistrer()} className={`${bouton} shadow-lg`}>Enregistrer ma journée</button>
         {modifie && <span className="text-sm text-amber-800">Modifications non enregistrées</span>}
       </div>

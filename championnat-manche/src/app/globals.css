@@ -35,16 +35,10 @@
     box-shadow: 0 1px 2px rgb(16 36 63 / 0.04), 0 6px 20px -12px rgb(16 36 63 / 0.18);
   }
   a.carte, .carte-lien { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
-  a.carte:hover, .carte-lien:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--color-ocre) 45%, transparent); box-shadow: 0 2px 4px rgb(16 36 63 / 0.05), 0 14px 30px -14px rgb(16 36 63 / 0.28); }
+  a.carte:hover, .carte-lien:hover { border-color: color-mix(in srgb, var(--color-ocre) 45%, transparent); box-shadow: 0 2px 4px rgb(16 36 63 / 0.05), 0 14px 30px -14px rgb(16 36 63 / 0.28); }
 }
 
-/* Apparition douce du contenu de chaque page. */
-@keyframes apparait { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.apparait > * { animation: apparait .35s ease both; }
-.apparait > *:nth-child(2) { animation-delay: .04s; }
-.apparait > *:nth-child(3) { animation-delay: .08s; }
-.apparait > *:nth-child(n+4) { animation-delay: .12s; }
-@media (prefers-reduced-motion: reduce) { .apparait > * { animation: none; } a.carte:hover, .carte-lien:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { a.carte:hover, .carte-lien:hover { transform: none; } }
 
 /* Barre d'onglets qui défile sur téléphone sans barre visible. */
 .defile { scrollbar-width: none; }
@@ -55,7 +49,6 @@
   html, body { background: #fff; }
   .imprime-seul { display: block !important; }
   .carte { box-shadow: none; border-color: #ddd; }
-  .apparait > * { animation: none; }
   @page { size: A4; margin: 12mm; }
 }
 .imprime-seul { display: none; }

@@ -110,7 +110,7 @@ export default function MesEquipes({ concours, club }: { concours: Concours; clu
         </p>
       )}
       {modifiable && (
-        <div className="sticky bottom-3 flex items-center gap-3">
+        <div className={`flex items-center gap-3 ${modifie ? "sticky bottom-3" : ""}`}>
           <button type="button" disabled={!modifie} onClick={() => void enregistrer()} className={`${bouton} shadow-lg`}>Enregistrer les engagements</button>
           {modifie && <span className="text-sm text-amber-800">Modifications non enregistrées</span>}
         </div>

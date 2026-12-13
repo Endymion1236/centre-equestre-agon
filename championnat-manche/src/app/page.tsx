@@ -8,6 +8,7 @@ import { ecouterConcours } from "@/lib/donnees";
 import { useSession } from "@/lib/session";
 import type { Concours } from "@/moteur/preparation";
 import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
+import { Cascade, CascadeElement } from "@/components/Animations";
 
 function MiseEnRoute() {
   const { email } = useSession();
@@ -72,7 +73,7 @@ export default function Accueil() {
   const mesIds = new Set(mesClubs.map((c) => c.id));
 
   return (
-    <div className="apparait flex flex-col gap-7">
+    <div className="flex flex-col gap-7">
       <Bandeau titre="Les concours de la saison" sousTitre="Engagez vos équipes, suivez les horaires et organisez votre journée.">
         {mesClubs.length > 0 && <p className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">Vous gérez : <b>{mesClubs.map((c) => c.nom).join(", ")}</b></p>}
       </Bandeau>
@@ -84,13 +85,13 @@ export default function Accueil() {
       <section>
         <h2 className="mb-3 text-2xl font-bold text-marine">À venir</h2>
         {concours === null ? <p className="text-slate-500">Chargement…</p>
-          : avenir.length ? <div className="grid gap-3">{avenir.map((c) => <Carte key={c.id} c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} />)}</div>
+          : avenir.length ? <Cascade className="grid gap-3">{avenir.map((c) => <CascadeElement key={c.id} souleve className="grid"><Carte c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} /></CascadeElement>)}</Cascade>
           : <p className="text-slate-500">Aucun concours à venir.{admin ? " Ajoutez-les dans Coordination." : ""}</p>}
       </section>
       {passes.length > 0 && (
         <section>
           <h2 className="mb-3 text-2xl font-bold text-slate-500">Passés</h2>
-          <div className="grid gap-3">{passes.map((c) => <Carte key={c.id} c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} />)}</div>
+          <Cascade className="grid gap-3">{passes.map((c) => <CascadeElement key={c.id} souleve className="grid"><Carte c={c} hote={nomClub(c.clubHoteId)} accueille={mesIds.has(c.clubHoteId)} /></CascadeElement>)}</Cascade>
         </section>
       )}
     </div>
