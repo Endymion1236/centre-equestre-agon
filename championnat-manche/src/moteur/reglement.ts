@@ -109,6 +109,9 @@ export function pointsChampionnat(place: number): number {
   return Math.max(0, 10 - place);
 }
 
+/** Participations d'un cavalier dans la journée : 3 (organisateurs, 13/12/2026 ; le règlement écrit 2). Réglable par concours. */
+export const MAX_PARTICIPATIONS_PAR_DEFAUT = 3;
+
 const RANG_INDICE: Record<string, number> = { "3": 0, "2": 1, "1": 2, elite: 3 };
 
 /** Une tranche peut-elle courir une épreuve (surclassement de 2 catégories au plus, jamais vers le bas) ? */
@@ -124,8 +127,9 @@ export interface AlerteEngagement { niveau: "bloquant" | "attention"; message: s
 
 /**
  * Engagements d'une journée au regard du règlement :
- *  - deux participations au plus par cavalier, jamais dans la même épreuve ;
- *  - deux indices différents : niveaux consécutifs ;
+ *  - `maxParticipations` par cavalier (3 par défaut : choix des organisateurs du
+ *    13/12/2026, le règlement écrit 2), jamais dans la même épreuve ;
+ *  - indices différents : niveaux consécutifs (au plus un niveau d'écart) ;
  *  - âge admis dans l'épreuve (surclassement de 2 catégories au plus) ;
  *  - nombre de cavaliers de l'équipe.
  * `naissances` : année de naissance par nom de cavalier (même écriture que dans les équipes).
@@ -134,6 +138,7 @@ export function verifierEngagements(
   equipes: { id: string; nom: string; categorieId: string; cavaliers: string[] }[],
   epreuves: EpreuveReglement[],
   naissances: Record<string, number | undefined>,
+  maxParticipations = MAX_PARTICIPATIONS_PAR_DEFAUT,
 ): AlerteEngagement[] {
   const alertes: AlerteEngagement[] = [];
   const ep = new Map(epreuves.map((e) => [e.id, e]));
@@ -155,13 +160,12 @@ export function verifierEngagements(
     }
   }
   for (const [c, liste] of participations) {
-    if (liste.length > 2) alertes.push({ niveau: "bloquant", message: `${c} est engagé ${liste.length} fois : 2 participations au plus dans la journée.` });
+    if (liste.length > maxParticipations) alertes.push({ niveau: "bloquant", message: `${c} est engagé ${liste.length} fois : ${maxParticipations} participations au plus dans la journée.` });
     const ids = liste.map((e) => e.id);
     if (new Set(ids).size < ids.length) alertes.push({ niveau: "bloquant", message: `${c} est engagé deux fois dans la même épreuve.` });
-    if (liste.length === 2) {
-      const [a, b] = liste.map((e) => RANG_INDICE[String(e.indice)]);
-      if (Math.abs(a - b) > 1) alertes.push({ niveau: "bloquant", message: `${c} : deux indices non consécutifs (${liste.map((e) => e.nom).join(" et ")}).` });
-    }
+    const rangs = liste.map((e) => RANG_INDICE[String(e.indice)]);
+    if (rangs.length > 1 && Math.max(...rangs) - Math.min(...rangs) > 1)
+      alertes.push({ niveau: "bloquant", message: `${c} : indices non consécutifs (${liste.map((e) => e.nom).join(", ")}).` });
   }
   return alertes;
 }

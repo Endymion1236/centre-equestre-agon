@@ -1,0 +1,60 @@
+"use client";
+/** Lectures et écritures Firestore du championnat (les règles de sécurité sont dans firestore.rules). */
+import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
+import { db } from "./firebase";
+import type { Club, Concours, Engagement } from "@/moteur/preparation";
+import type { Horaires } from "@/moteur/horaires";
+
+/** Horaires rangés : le résultat, les équipes (noms seulement) et l'état de publication. */
+export interface HorairesRanges {
+  resultat: Horaires;
+  equipes: { id: string; nom: string; clubId: string; epreuveId: string }[];
+  trajets: Record<string, number>;
+  publie: boolean;
+  calculeLe?: string;
+  publieLe?: string | null;
+}
+
+export const idSur = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || `x${Date.now()}`;
+
+export function ecouterConcours(rappel: (c: Concours[]) => void) {
+  return onSnapshot(query(collection(db, "concours"), orderBy("date")), (s) => rappel(s.docs.map((d) => ({ ...(d.data() as Concours), id: d.id }))), () => rappel([]));
+}
+export function ecouterUnConcours(id: string, rappel: (c: Concours | null) => void) {
+  return onSnapshot(doc(db, "concours", id), (d) => rappel(d.exists() ? { ...(d.data() as Concours), id: d.id } : null), () => rappel(null));
+}
+export const enregistrerConcours = (c: Concours) => setDoc(doc(db, "concours", c.id), { ...c, majLe: serverTimestamp() });
+export const majConcours = (id: string, champs: Partial<Concours>) => updateDoc(doc(db, "concours", id), { ...champs, majLe: serverTimestamp() } as any);
+export const supprimerConcours = (id: string) => deleteDoc(doc(db, "concours", id));
+
+export const enregistrerClub = (c: Club) => setDoc(doc(db, "clubs", c.id), { nom: c.nom, commune: c.commune || "", lat: c.lat ?? null, lon: c.lon ?? null, responsables: c.responsables.map((x) => x.trim().toLowerCase()).filter(Boolean) });
+export const supprimerClub = (id: string) => deleteDoc(doc(db, "clubs", id));
+
+export async function lireEngagement(concoursId: string, clubId: string): Promise<Engagement> {
+  const d = await getDoc(doc(db, "concours", concoursId, "engagements", clubId));
+  return d.exists() ? { clubId, equipes: (d.data() as any).equipes || [] } : { clubId, equipes: [] };
+}
+/** Tous les engagements d'un concours (club qui accueille, coordinateurs). */
+export async function lireEngagements(concoursId: string): Promise<Engagement[]> {
+  const s = await getDocs(collection(db, "concours", concoursId, "engagements"));
+  return s.docs.map((d) => ({ clubId: d.id, equipes: (d.data() as any).equipes || [] }));
+}
+export const enregistrerEngagement = (concoursId: string, e: Engagement, email: string | null) =>
+  setDoc(doc(db, "concours", concoursId, "engagements", e.clubId), { clubId: e.clubId, equipes: e.equipes, majLe: serverTimestamp(), majPar: email || "" });
+
+export async function lireHoraires(concoursId: string): Promise<HorairesRanges | null> {
+  try {
+    const d = await getDoc(doc(db, "concours", concoursId, "horaires", "actuel"));
+    return d.exists() ? (d.data() as HorairesRanges) : null;
+  } catch { return null; } // pas encore publiés : lecture refusée aux autres clubs
+}
+export const enregistrerHoraires = (concoursId: string, h: HorairesRanges) =>
+  setDoc(doc(db, "concours", concoursId, "horaires", "actuel"), { ...h, majLe: serverTimestamp() });
+
+/** Position d'une commune (Base Adresse Nationale, service public gratuit). */
+export async function positionCommune(commune: string): Promise<{ lat: number; lon: number; libelle: string } | null> {
+  const r = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(commune)}&type=municipality&limit=1`);
+  if (!r.ok) return null;
+  const f = (await r.json())?.features?.[0];
+  return f ? { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], libelle: `${f.properties.city} (${f.properties.postcode})` } : null;
+}

@@ -156,7 +156,7 @@ test("règlement 2026-2027 : tranches d'âge (âge compté en 2027) et surclasse
   assert.equal(LIGNES_PAR_DEFAUT, 5);
 });
 
-test("règlement : 2 participations au plus, pas deux fois la même épreuve, indices consécutifs, effectif", () => {
+test("règlement : 3 participations au plus (2 si réglé ainsi), pas deux fois la même épreuve, indices consécutifs, effectif", () => {
   const naiss = { Léa: 2016, Tom: 2016, Inès: 2015, Noé: 2016, Lou: 2015, Hugo: 2013 };
   const a = verifierEngagements([
     { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },
@@ -165,7 +165,14 @@ test("règlement : 2 participations au plus, pas deux fois la même épreuve, in
     { id: "4", nom: "Agon minimes", categorieId: "minimes", cavaliers: ["Hugo", "Tom"] },
   ], EPREUVES_2026_2027, naiss);
   const textes = a.filter((x) => x.niveau === "bloquant").map((x) => x.message).join(" | ");
-  assert.match(textes, /Léa est engagé 3 fois/);
+  assert.doesNotMatch(textes, /Léa est engagé 3 fois/, "3 participations : permis par défaut");
+  const deux = verifierEngagements([
+    { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },
+    { id: "3", nom: "Agon paire BM2", categorieId: "paire-bm2", cavaliers: ["Léa", "Hugo"] },
+    { id: "5", nom: "Agon indice 1", categorieId: "indice1", cavaliers: ["Léa", "Lou", "Hugo", "Tom"] },
+  ], EPREUVES_2026_2027, naiss, 2);
+  assert.ok(deux.some((x) => /Léa est engagé 3 fois : 2 participations/.test(x.message)), "réglé à 2 : refusé");
+  assert.match(textes, /Léa : indices non consécutifs/, "benjamins (2), élite, BM2 (2) : écart de deux niveaux");
   assert.match(textes, /Agon minimes.*2 cavalier/);
   const b = verifierEngagements([
     { id: "1", nom: "Agon benjamins", categorieId: "benjamins", cavaliers: ["Léa", "Tom", "Inès", "Noé"] },

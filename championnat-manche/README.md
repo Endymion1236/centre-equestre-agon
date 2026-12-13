@@ -25,9 +25,9 @@ départemental.
   (Série 5 et Série 4 en découverte indice 3 avec remplaçant ; équipes Poussins à Juniors,
   Club dès 15 ans et Indice 1 tous âges ; paires Poussins 2, BM2, CJC2, indice 1 et élite),
   années de naissance (âge compté en 2027), surclassement de 2 catégories au plus et jamais
-  vers le bas, 2 participations au plus par cavalier et par jour, jamais deux fois la même
+  vers le bas, **3 participations** au plus par cavalier et par jour (choix de Nicolas, réglable par concours ; le règlement écrit en dit 2), jamais deux fois la même
   épreuve, indices consécutifs, effectif de chaque équipe (`verifierEngagements`) ; 5 lignes
-  (remorque du COREN) ; jeux minimum (6 en indices 3 et 2, 8 en indice 1 et élite, 5 en
+  par défaut (remorque du COREN), **réglables à chaque concours** selon la place ; jeux minimum (6 en indices 3 et 2, 8 en indice 1 et élite, 5 en
   Série 5) ; tarifs d'engagement (55 € l'équipe, 30 € la paire) et reversement à la finale
   (5 € / 3 €) ; points du championnat (10, 8, 7, 6, 5, 4…).
 - **Sessions partagées** : des épreuves d'un même `groupe` courent dans les mêmes manches, chaque
@@ -37,20 +37,48 @@ départemental.
   compris), 35 min la paire élite ; réglables par concours.
 - **À confirmer** : points au-delà de la 9ᵉ place ; les passages « à revoir » du règlement.
 
-## À venir
+## L'application (faite le 13/12/2026)
 
-2. **Application** (Next.js + Firebase, dans ce dossier) :
-   - *Comptes* : un compte par personne, rattaché à un club ; le comité (ou Nicolas) crée les
-     clubs et invite leurs responsables par email.
-   - *Clubs* : nom, commune (position lue sur la Base Adresse Nationale), temps de trajet
-     calculé vers chaque lieu de concours, corrigeable à la main.
-   - *Concours* : date, club qui accueille, pistes, heure de début, pause, catégories ouvertes.
-   - *Engagements* : chaque club saisit ses équipes (catégorie, cavaliers, poneys) ; il ne voit
-     et ne modifie que les siennes jusqu'à la publication.
-   - *Horaires* : le club qui accueille génère, retouche (déplacer une manche, échanger deux
-     équipes, avec vérification), puis **publie** ; chaque club voit alors ses horaires
-     (heure d'arrivée conseillée, manches, fin) et peut les imprimer.
-   - *Règles Firestore* : un club n'écrit que ses engagements ; seul le club hôte écrit les
-     horaires de son concours.
-3. **Mise en service** : Nicolas crée un projet Firebase et un projet Vercel (dossier racine
-   `championnat-manche`), guidé pas à pas.
+| Écran | Qui | Ce qu'on y fait |
+|---|---|---|
+| Connexion (`/connexion`) | tous | lien reçu par email, sans mot de passe |
+| Accueil (`/`) | tous | concours à venir et passés ; au tout premier passage, « Créer le championnat » (la personne devient coordinatrice) |
+| Coordination (`/admin`) | coordinateurs | clubs (nom, commune → position pour les trajets, adresses des responsables), calendrier (concours + club qui accueille), liste des coordinateurs |
+| Concours → Mes équipes | responsables d'un club | équipes et paires du club : épreuve, nom, cavaliers (année de naissance), poneys ; règlement vérifié à chaque frappe ; montant des engagements ; modifiable tant que les engagements sont ouverts |
+| Concours → Organisation | club qui accueille, coordinateurs | réglages (pistes, **lignes**, participations max., manches max. par poney, horaires, pause, échauffement, repos, installation), épreuves ouvertes (durée, tours, groupe), trajets (estimés, corrigeables), engagements reçus et leurs alertes, clore/rouvrir, **générer**, retoucher une manche (heure, piste, contrôle aussitôt), enregistrer, **publier**, imprimer |
+| Concours → Horaires | tous, une fois publiés | ordre de passage, bilan par club, encadré « Votre club » (arrivée conseillée, manches, juge et placeur à fournir), impression |
+
+Écrans : `src/app/`, `src/components/` (`MesEquipes`, `Organisation`, `TableauHoraires`) ; données :
+`src/lib/donnees.ts` ; session : `src/lib/session.tsx`.
+
+**Confidentialité** (`firestore.rules`) : les cavaliers d'un club ne sont lus que par ce club, le
+club qui accueille et les coordinateurs ; les horaires publiés ne portent que les noms d'équipes.
+Vérifié sur l'émulateur : `npm run test:regles` (27 cas, passent le 13/12/2026, il faut
+`firebase-tools` et Java). Parcours complet essayé dans un navigateur sur émulateurs (création,
+clubs, concours, saisie d'une équipe, calcul, publication, téléphone).
+
+Limites connues : après une retouche à la main, l'encadré « Votre club » garde les heures
+d'arrivée du calcul ; la position d'une commune vient de la Base Adresse Nationale
+(api-adresse.data.gouv.fr) — si elle ne répond pas, trajet de 60 min corrigeable à la main.
+
+## Mise en service (à faire par Nicolas, guidé)
+
+1. **Firebase** (console.firebase.google.com) : nouveau projet (ex. `championnat-manche`) ;
+   Authentication → Méthode « Adresse e-mail/Lien de connexion » activée ; Firestore créé
+   (région `eur3` ou `europe-west9`) ; application Web ajoutée → noter `apiKey`, `authDomain`,
+   `projectId`, `appId`.
+2. **Règles** : `npx firebase-tools deploy --only firestore --project <id>` depuis ce dossier.
+3. **Vercel** : nouveau projet sur le même dépôt, *Root Directory* = `championnat-manche`,
+   variables `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID`
+   (cf. `.env.example`).
+4. Firebase → Authentication → Paramètres → **Domaines autorisés** : ajouter l'adresse Vercel.
+5. Ouvrir le site, se connecter, « Créer le championnat » : la première personne devient
+   coordinatrice. Puis ajouter les clubs et leurs responsables, et les concours.
+
+## Développement
+
+```bash
+npm install
+NEXT_PUBLIC_EMULATEURS=1 npx next dev      # avec firebase emulators:start (auth 29099, firestore 28080)
+npx tsc --noEmit && npx next build
+```

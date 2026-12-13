@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@theme {
+  --color-marine: #10243f;
+  --color-marine-clair: #1f3d66;
+  --color-sable: #f6f1e7;
+  --color-ocre: #d18a1c;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html { background: var(--color-sable); color: #1d2733; }
+body { min-height: 100vh; }
+input, select, textarea { font-size: 16px; } /* pas de zoom automatique sur iPhone */
+@media (min-width: 640px) { input, select, textarea { font-size: 14px; } }
+
+@media print {
+  .pas-imprime { display: none !important; }
+  html, body { background: #fff; }
+  .imprime-seul { display: block !important; }
+  @page { size: A4; margin: 12mm; }
+}
+.imprime-seul { display: none; }

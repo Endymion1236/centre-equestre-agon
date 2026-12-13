@@ -10,7 +10,7 @@
  * Aucun import d'application : testé par tests/unit/championnat-horaires.test.ts.
  */
 import { genererHoraires, type CategorieConcours, type ClubConcours, type EquipeEngagee, type Horaires, type ReglesConcours } from "./horaires";
-import { EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, TARIFS_2026_2027, verifierEngagements, type AlerteEngagement, type EpreuveReglement } from "./reglement";
+import { EPREUVES_2026_2027, LIGNES_PAR_DEFAUT, MAX_PARTICIPATIONS_PAR_DEFAUT, TARIFS_2026_2027, verifierEngagements, type AlerteEngagement, type EpreuveReglement } from "./reglement";
 
 // ── Ce qui est rangé dans la base ────────────────────────────────────────
 
@@ -48,6 +48,8 @@ export interface Concours {
   maxPassagesPoney: number;
   departAuPlusTot: string;
   installationMin: number;
+  /** Participations d'un cavalier dans la journée (3 par défaut). */
+  maxParticipations?: number;
   epreuves: EpreuveOuverte[];
   /** Temps de trajet corrigés à la main (minutes), par club. */
   trajetsManuels?: Record<string, number>;
@@ -71,7 +73,8 @@ export interface Engagement { clubId: string; equipes: EquipeSaisie[] }
 export function concoursParDefaut(p: { id: string; nom: string; date: string; clubHoteId: string }): Concours {
   return {
     ...p, debut: "09:00", pistes: 1, lignes: LIGNES_PAR_DEFAUT, pause: { debut: "12:30", fin: "13:30" },
-    echauffementMin: 30, reposPoneyMin: 30, maxPassagesPoney: 2, departAuPlusTot: "06:30", installationMin: 60,
+    echauffementMin: 30, reposPoneyMin: 30, maxPassagesPoney: 3, departAuPlusTot: "06:30", installationMin: 60,
+    maxParticipations: MAX_PARTICIPATIONS_PAR_DEFAUT,
     epreuves: EPREUVES_2026_2027.map((e) => ({ id: e.id, dureeMin: e.dureeMin, passagesParEquipe: 1 })),
     statut: "inscriptions",
   };
@@ -174,7 +177,7 @@ export function verifierClub(concours: Concours, engagement: Engagement): Alerte
   for (const q of engagement.equipes) for (const c of q.cavaliers) if (c.naissance) naissances[c.nom.trim()] = c.naissance;
   const alertes = verifierEngagements(
     engagement.equipes.map((q) => ({ id: q.id, nom: q.nom, categorieId: q.epreuveId, cavaliers: q.cavaliers.map((c) => c.nom.trim()) })),
-    EPREUVES_2026_2027, naissances);
+    EPREUVES_2026_2027, naissances, concours.maxParticipations ?? MAX_PARTICIPATIONS_PAR_DEFAUT);
   for (const q of engagement.equipes) if (!ouvertes.has(q.epreuveId))
     alertes.push({ niveau: "bloquant", message: `« ${q.nom} » : cette épreuve n'est pas ouverte sur ce concours.` });
   for (const q of engagement.equipes) {

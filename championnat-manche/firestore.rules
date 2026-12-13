@@ -1,0 +1,66 @@
+rules_version = '2';
+// Championnat de la Manche — qui peut lire et écrire quoi.
+//
+//   championnat/config                     nom du championnat, adresses des coordinateurs (admins)
+//   clubs/{clubId}                         nom, commune, position, responsables (adresses)
+//   concours/{id}                          réglages du concours, club qui accueille, statut
+//   concours/{id}/engagements/{clubId}     équipes d'un club (cavaliers, années de naissance, poneys)
+//   concours/{id}/horaires/actuel          horaires calculés ; visibles de tous une fois publiés
+//
+// Les noms et années de naissance des cavaliers d'un club ne sont lus que par ce
+// club, le club qui accueille le concours et les coordinateurs. Les horaires
+// publiés ne portent que les noms d'équipes.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function connecte() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function moi() { return request.auth.token.email.lower(); }
+    function config() { return get(/databases/$(database)/documents/championnat/config).data; }
+    function admin() {
+      return connecte() && exists(/databases/$(database)/documents/championnat/config) && moi() in config().admins;
+    }
+    function membre(clubId) {
+      return connecte() && exists(/databases/$(database)/documents/clubs/$(clubId))
+        && moi() in get(/databases/$(database)/documents/clubs/$(clubId)).data.responsables;
+    }
+    function concours(id) { return get(/databases/$(database)/documents/concours/$(id)).data; }
+    function hote(id) { return membre(concours(id).clubHoteId); }
+
+    // Premier passage : la première personne connectée crée le championnat et en
+    // devient coordinatrice (à faire juste après la mise en ligne).
+    match /championnat/config {
+      allow read: if connecte();
+      allow create: if connecte() && request.resource.data.admins == [moi()];
+      allow update: if admin() && moi() in request.resource.data.admins;
+      allow delete: if false;
+    }
+
+    match /clubs/{clubId} {
+      allow read: if connecte();
+      allow write: if admin();
+    }
+
+    match /concours/{id} {
+      allow read: if connecte();
+      allow create, delete: if admin();
+      // Le club qui accueille règle son concours, sans pouvoir le confier à un autre club.
+      allow update: if admin() || (hote(id) && request.resource.data.clubHoteId == resource.data.clubHoteId);
+
+      match /engagements/{clubId} {
+        allow read: if admin() || hote(id) || membre(clubId);
+        // Un club engage ses équipes tant que les inscriptions sont ouvertes ;
+        // le club qui accueille et les coordinateurs peuvent corriger ensuite.
+        allow write: if admin() || hote(id)
+          || (membre(clubId) && concours(id).statut == "inscriptions"
+              && (request.resource == null || request.resource.data.clubId == clubId));
+      }
+
+      match /horaires/{doc} {
+        allow read: if admin() || hote(id) || (connecte() && resource.data.publie == true);
+        allow write: if admin() || hote(id);
+      }
+    }
+  }
+}
