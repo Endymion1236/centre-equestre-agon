@@ -46,6 +46,7 @@ function Entete() {
           <nav className="flex items-center gap-1 text-sm">
             <LienNav href="/">Concours</LienNav>
             {admin && <LienNav href="/admin">Coordination</LienNav>}
+            <LienNav href="/compte">Compte</LienNav>
             <span className="ml-2 hidden text-white/50 md:inline">{email}</span>
             <button type="button" onClick={() => void deconnecter()} title="Se déconnecter"
               className="ml-1 rounded-full border border-white/20 px-3 py-1.5 text-white/90 transition hover:bg-white/10">Sortir</button>

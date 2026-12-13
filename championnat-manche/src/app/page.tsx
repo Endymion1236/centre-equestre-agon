@@ -5,7 +5,7 @@ import Link from "next/link";
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { ecouterConcours } from "@/lib/donnees";
-import { useSession } from "@/lib/session";
+import { aUnMotDePasse, useSession } from "@/lib/session";
 import type { Concours } from "@/moteur/preparation";
 import { Bandeau, dateLongue, STATUTS } from "@/components/ui";
 import { Cascade, CascadeElement } from "@/components/Animations";
@@ -60,6 +60,27 @@ function Carte({ c, hote, accueille }: { c: Concours; hote: string; accueille: b
   );
 }
 
+/** Après une connexion par lien : proposer un mot de passe, pour ne plus attendre de lien. */
+function ProposerMotDePasse() {
+  const { email } = useSession();
+  const [masque, setMasque] = useState(true);
+  useEffect(() => {
+    let plusTard = false;
+    try { plusTard = sessionStorage.getItem("championnat-mdp-plus-tard") === "1"; } catch { /* */ }
+    setMasque(plusTard || aUnMotDePasse(email));
+  }, [email]);
+  if (masque) return null;
+  return (
+    <div className="carte flex flex-wrap items-center justify-between gap-3 border-ocre/40 p-4">
+      <p className="text-sm text-slate-700">🔑 <b>Créez un mot de passe</b> : vous vous reconnecterez sans attendre de lien par email.</p>
+      <div className="flex gap-2">
+        <Link href="/compte" className="rounded-xl bg-marine px-4 py-2 text-sm font-semibold text-white no-underline">Créer</Link>
+        <button type="button" onClick={() => { try { sessionStorage.setItem("championnat-mdp-plus-tard", "1"); } catch { /* */ } setMasque(true); }} className="rounded-xl px-3 py-2 text-sm text-slate-500">Plus tard</button>
+      </div>
+    </div>
+  );
+}
+
 export default function Accueil() {
   const { championnat, mesClubs, admin, clubs } = useSession();
   const [concours, setConcours] = useState<Concours[] | null>(null);
@@ -77,6 +98,7 @@ export default function Accueil() {
       <Bandeau titre="Les concours de la saison" sousTitre="Engagez vos équipes, suivez les horaires et organisez votre journée.">
         {mesClubs.length > 0 && <p className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-sm">Vous gérez : <b>{mesClubs.map((c) => c.nom).join(", ")}</b></p>}
       </Bandeau>
+      <ProposerMotDePasse />
       {!admin && mesClubs.length === 0 && (
         <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           Votre adresse n&apos;est rattachée à aucun club. Demandez au coordinateur du championnat de l&apos;ajouter aux responsables de votre club.
