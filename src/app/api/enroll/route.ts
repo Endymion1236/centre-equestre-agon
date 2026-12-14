@@ -26,7 +26,8 @@ import { champsFixationFormule, deciderInscriptionSurDemande, type FormuleSurDem
 import { deciderInscriptionNiveau, compatibiliteCavalier, LIBELLE_NIVEAU, estNiveauPromenade } from "@/lib/promenade-niveau";
 import { carteCouvreCreneau, compterReservationsParCarte, libelleCarte, seancesDisponibles, type CarteLike } from "@/lib/cartes-seances";
 import { toParisDateString } from "@/lib/date-local";
-import { creneauxEnConflit, libelleConflit } from "@/lib/conflit-horaire";
+import { chevauche, creneauxEnConflit, libelleConflit } from "@/lib/conflit-horaire";
+import { lireOccupationsBureau } from "@/lib/assistant-occupation-bureau";
 import { offrePassages } from "@/lib/tarifs-passages";
 
 interface EnrollItem {
@@ -204,6 +205,7 @@ export async function POST(req: NextRequest) {
           const memeJourParDate = new Map<string, any[]>();
           const refs = creneauIds.map((cid) => adminDb.collection("creneaux").doc(cid));
           const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+          const occupationsBureau = await lireOccupationsBureau(adminDb, tx, item.childId);
           // 1) Vérifier tous les créneaux avant toute écriture
           const aFixer = new Map<number, string>();
           const formulesAFixer = new Map<number, { formule: FormuleSurDemande; familyId: string | null }>();
@@ -211,6 +213,9 @@ export async function POST(req: NextRequest) {
             const s = snaps[i];
             if (!s.exists) return { status: "missing" as const, cid: creneauIds[i] };
             const cr = s.data() as any;
+            if (occupationsBureau.some(o => o.id === s.id || chevauche(o, cr))) {
+              return { status: "occupation_bureau" as const, cid: creneauIds[i] };
+            }
             const list: any[] = cr.enrolled || [];
             // Déjà inscrit = ok. Une simple pré-inscription (place retenue par
             // l'admin, rien de réglé) n'est PAS une inscription : elle sera
@@ -335,6 +340,12 @@ export async function POST(req: NextRequest) {
           );
         }
         else if (outcome.status === "missing") missing.push(outcome.cid);
+        else if (outcome.status === "occupation_bureau") {
+          return NextResponse.json(
+            { error: "Une place est déjà retenue par le bureau pour ce cavalier sur cet horaire. Contactez le club pour modifier la réservation.", code: "OCCUPATION_BUREAU", creneauId: outcome.cid },
+            { status: 409 },
+          );
+        }
         else if (outcome.status === "conflit") {
           const [a, m, j] = outcome.date.split("-");
           return NextResponse.json(

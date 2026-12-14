@@ -1,3 +1,4 @@
+import { dossierBureauSansEncaissement, referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
@@ -81,6 +82,7 @@ export async function GET(req: NextRequest) {
 
   for (const d of paySnap.docs) {
     const p = d.data() as any;
+    if (referenceCommandeBureauSansEncaissement(d.id) || dossierBureauSansEncaissement(p)) continue;
     if ((p.paidAmount || 0) > 0) continue;               // un euro encaissé = pas un fantôme
     if (p.status === "cancelled") continue;
     if (p.status === "paid" || p.status === "partial") continue;
@@ -141,7 +143,7 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   const { paymentId } = await req.json().catch(() => ({} as any));
-  if (!paymentId) {
+  if (typeof paymentId !== "string" || !paymentId) {
     return NextResponse.json({ error: "paymentId requis" }, { status: 400 });
   }
 
@@ -151,6 +153,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Paiement introuvable" }, { status: 404 });
   }
   const p = paySnap.data() as any;
+
+  if (referenceCommandeBureauSansEncaissement(payRef.id) || dossierBureauSansEncaissement(p)) {
+    return NextResponse.json({ error: "Ce dossier se gère depuis le parcours bureau." }, { status: 409 });
+  }
 
   // Garde-fou : une déclaration de règlement en attente n'est pas un abandon.
   // Le refus vit ici et pas seulement dans l'affichage : la route est

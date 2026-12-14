@@ -25,7 +25,7 @@ export const maxDuration = 60;
  */
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
   let creneauxExamines = 0;
   let placesLiberees = 0;
   let placesConfirmees = 0;
+  let creneauxReportes = 0;
   const details: any[] = [];
 
   try {
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
       const c = doc.data() as any;
       const list: any[] = c.enrolled || [];
       const expirees = list.filter(
-        (e) => e?.pending && typeof e.holdUntil === "string" && e.holdUntil < maintenant
+        (e) => !e?.occupationBureau && e?.pending && typeof e.holdUntil === "string" && e.holdUntil < maintenant
       );
       if (expirees.length === 0) continue;
       creneauxExamines++;
@@ -83,6 +84,9 @@ export async function GET(req: NextRequest) {
         aPaye.set(cle, regle);
       }
 
+      let liberees = 0;
+      let confirmees = 0;
+      const detailsCreneau: any[] = [];
       const conserves: any[] = [];
       for (const e of list) {
         const estExpiree = expirees.includes(e);
@@ -92,15 +96,15 @@ export async function GET(req: NextRequest) {
           // la pré-inscription éventuelle, comme confirmerPlacesTenues).
           const { pending, holdUntil, preinscription, preinscriptionMode, ...reste } = e;
           conserves.push(reste);
-          placesConfirmees++;
+          confirmees++;
         } else if (e.preinscription) {
           // La famille avait repris en ligne une place que l'admin lui avait
           // pré-réservée, puis n'a pas réglé : on libère la tenue mais on
           // RESTITUE la pré-inscription, pour ne pas perdre la place retenue.
           const { pending, holdUntil, paymentMethod, ...reste } = e;
           conserves.push(reste);
-          placesLiberees++;
-          details.push({
+          liberees++;
+          detailsCreneau.push({
             creneauId: doc.id,
             date: c.date,
             activityTitle: c.activityTitle,
@@ -109,8 +113,8 @@ export async function GET(req: NextRequest) {
             holdUntil: e.holdUntil,
           });
         } else {
-          placesLiberees++;
-          details.push({
+          liberees++;
+          detailsCreneau.push({
             creneauId: doc.id,
             date: c.date,
             activityTitle: c.activityTitle,
@@ -121,7 +125,21 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      await doc.ref.update({ enrolled: conserves, enrolledCount: conserves.length, ...champsNiveauApresRetrait(c, conserves) });
+      // Le contrôle des paiements peut durer : ne jamais réécrire un planning
+      // modifié entre-temps. Le prochain passage relira l'état à jour.
+      try {
+        await doc.ref.update(
+          { enrolled: conserves, enrolledCount: conserves.length, ...champsNiveauApresRetrait(c, conserves) },
+          { lastUpdateTime: doc.updateTime },
+        );
+      } catch (error) {
+        if (![5, 9].includes(Number((error as {code?: unknown})?.code))) throw error;
+        creneauxReportes++;
+        continue;
+      }
+      placesLiberees += liberees;
+      placesConfirmees += confirmees;
+      details.push(...detailsCreneau);
     }
 
     // ── Nettoyage des waitlistHold (priorité 24h de liste d'attente) ──
@@ -131,30 +149,22 @@ export async function GET(req: NextRequest) {
     // Un orphelin bloque une place pour tout le monde et affiche à la
     // famille une promesse fantôme (vécu après un reset pré-production).
     let holdsLeves = 0;
-    const entreeValide = new Map<string, boolean>();
+
     for (const doc of snap.docs) {
       const h = (doc.data() as any).waitlistHold;
       if (!h) continue;
-      let lever = false;
-      if (typeof h.until === "string" && h.until < maintenant) {
-        lever = true;
-      } else if (h.waitlistEntryId) {
-        if (!entreeValide.has(h.waitlistEntryId)) {
-          try {
-            const w = await adminDb.collection("waitlist").doc(String(h.waitlistEntryId)).get();
-            entreeValide.set(h.waitlistEntryId, w.exists && (w.data() as any)?.status === "notified");
-          } catch {
-            // Lecture impossible : on ne touche pas — mieux vaut un hold de
-            // trop pendant 15 minutes qu'une priorité retirée à tort.
-            entreeValide.set(h.waitlistEntryId, true);
-          }
+      const leve = await adminDb.runTransaction(async tx => {
+        const actuel = (await tx.get(doc.ref)).get("waitlistHold");
+        if (!actuel) return false;
+        let lever = typeof actuel.until === "string" && actuel.until < maintenant;
+        if (!lever && actuel.waitlistEntryId) {
+          const w = await tx.get(adminDb.collection("waitlist").doc(String(actuel.waitlistEntryId)));
+          lever = !w.exists || w.get("status") !== "notified";
         }
-        if (!entreeValide.get(h.waitlistEntryId)) lever = true;
-      }
-      if (lever) {
-        await doc.ref.update({ waitlistHold: null });
-        holdsLeves++;
-      }
+        if (lever) tx.update(doc.ref, { waitlistHold: null });
+        return lever;
+      });
+      if (leve) holdsLeves++;
     }
     if (holdsLeves > 0) console.log(`[purge-places] ${holdsLeves} hold(s) de liste d'attente levé(s)`);
 
@@ -166,6 +176,7 @@ export async function GET(req: NextRequest) {
       creneauxExamines,
       placesLiberees,
       placesConfirmees,
+      creneauxReportes,
       holdsLeves,
       details,
     });

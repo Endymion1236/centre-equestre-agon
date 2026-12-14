@@ -17,6 +17,8 @@
  * changé.
  */
 
+import { verifierActionPlanningOrdinaire } from "./protection-dossier-bureau";
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { URL_APP } from "@/lib/url-app";
 import {
   collection, addDoc, updateDoc, deleteDoc, doc, getDoc, getDocs, setDoc,
@@ -569,7 +571,7 @@ export async function inscrireCavalier(ctx: ContexteInscription, cid: string, ch
       const MERGE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
       const now = Date.now();
       const pendingDocs = existingSnap.docs
-        .filter(d => !(d.data().echeancesTotal > 1))
+        .filter(d => !commandeReserveeAuBureau({...d.data(), id:d.id}) && !(d.data().echeancesTotal > 1))
         // Jamais dans une commande dont la facture définitive est émise : une
         // ligne de plus sur une facture émise, c'est une facture modifiée ; il
         // faut une nouvelle commande. Un acompte reçu ne bloque pas la fusion.
@@ -816,6 +818,8 @@ export async function desinscrireCavalier(ctx: ContexteInscription, cid: string,
     creneaux, families, payments, allForfaits,
     refreshCreneaux, fetchData, setAllForfaits, setSelectedCreneau, toast,
   } = ctx;
+  try { await verifierActionPlanningOrdinaire(cid, childId); }
+  catch (e) { toast(e instanceof Error ? e.message : "Le dossier n’a pas pu être vérifié.", "error"); return; }
   const cSnap = await getDoc(doc(db, "creneaux", cid));
   if (!cSnap.exists()) return;
   const c = { id: cSnap.id, ...cSnap.data() } as any;
@@ -1064,6 +1068,8 @@ export async function desinscrireCavalier(ctx: ContexteInscription, cid: string,
     nbJours,
   });
 
+  try { await Promise.all(creneauxIds.map(crId=>verifierActionPlanningOrdinaire(crId, childId))); }
+  catch (e) { toast(e instanceof Error ? e.message : "Le dossier n’a pas pu être vérifié.", "error"); return; }
   // 1. Retirer l'enfant de tous les créneaux + réservations
   for (const crId of creneauxIds) {
     await removeChildFromCreneau(crId, childId);
@@ -1290,6 +1296,7 @@ export async function desinscrireCavalier(ctx: ContexteInscription, cid: string,
       ));
       for (const pd of allPaysSnap.docs) {
         const pdata = pd.data();
+        if (commandeReserveeAuBureau({...pdata, id:pd.id})) continue;
         // Si ce paiement pending concerne cet enfant + cette activité
         // Seulement les lignes de CETTE séance (lib/ligne-seance) : le titre
         // seul annulait toute commande à régler d'une autre semaine du cours,

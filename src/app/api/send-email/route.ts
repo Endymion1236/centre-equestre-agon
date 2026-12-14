@@ -1,3 +1,4 @@
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { URL_APP } from "@/lib/url-app";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -71,6 +72,12 @@ export async function POST(request: NextRequest) {
   const sentBy = (auth as any)?.uid || "admin";
 
   try {
+    const body = await request.json();
+    const { to, subject, html, replyTo, bcc, context, template, familyId, paymentId, creneauId, attachments } = body;
+    if (referenceCommandeBureauSansEncaissement(paymentId)) {
+      return NextResponse.json({ error: "Envoi indisponible depuis cette commande bureau.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
+    }
+
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
@@ -80,8 +87,6 @@ export async function POST(request: NextRequest) {
     }
 
     const resend = new Resend(apiKey);
-    const body = await request.json();
-    const { to, subject, html, replyTo, bcc, context, template, familyId, paymentId, creneauId, attachments } = body;
 
     // Pièces jointes : tableau [{ filename, content (base64) }]. Garde-fou de taille (~7 Mo de base64 ≈ 5 Mo de fichiers).
     let safeAttachments: { filename: string; content: string }[] = [];

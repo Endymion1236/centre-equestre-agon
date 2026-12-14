@@ -20,10 +20,11 @@ import { collection, doc, getDoc, getDocs, query, serverTimestamp, updateDoc, wh
 import { db } from "@/lib/firebase";
 import {
   createReservation, createAvoir, deleteReservations,
-  enrollChildInCreneau, findStageCreneaux, removeChildFromCreneau,
+  enrollChildInCreneau, findStageCreneaux, modifierMetaInscription, removeChildFromCreneau, rejoindreLotPourChangementBureauRecette,
 } from "@/lib/planning-services";
 import { planifierChangementGroupe, type CreneauStage, type PlanChangementGroupe } from "@/lib/changement-groupe";
 import { notifierListeAttenteSiPlaceLibre } from "./inscription-actions";
+import { verifierActionPlanningOrdinaire } from "./protection-dossier-bureau";
 
 export interface CibleChangement {
   /** Les jours du stage visé, déjà chargés par l'écran. */
@@ -153,6 +154,8 @@ export async function appliquerChangement(
   // `enrollChildInCreneau` n'arbitre pas la capacité — c'est volontaire, un
   // admin doit pouvoir surbooker sciemment — donc le seul garde-fou est ce
   // recalcul, fait à la seconde où l'on valide.
+  try { await verifierActionPlanningOrdinaire(ctx.creneauId, ctx.childId); }
+  catch (e) { return { ok:false, message:e instanceof Error ? e.message : "Le dossier n’a pas pu être vérifié." }; }
   const frais = await prepererChangement(ctx, cible);
   if (!frais) return { ok: false, message: "L'inscription de départ est introuvable." };
   if (!frais.plan.possible) return { ok: false, message: frais.plan.blocages.join(" ") };
@@ -172,9 +175,19 @@ export async function appliquerChangement(
     enrolledAt: inscrit.enrolledAt || new Date().toISOString(),
     deplaceLe: new Date().toISOString(),
   };
+  const lotBureau = await rejoindreLotPourChangementBureauRecette(
+    [ctx.creneauId, ...plan.quitter, ...cible.creneaux.map(c => c.id)],
+    plan.rejoindre, nouvelleInscription as any,
+  );
+  if (lotBureau === "pilote_protege") {
+    return { ok: false, message: "Ce changement touche une inscription du pilote bureau. Aucune inscription ni commande n'a été modifiée." };
+  }
+  if (lotBureau === "refuse") {
+    return { ok: false, message: "Impossible de vérifier les places de tous les jours. Le changement de groupe n'a pas été effectué." };
+  }
   const rejoints: string[] = [];
   for (const id of plan.rejoindre) {
-    const ok = await enrollChildInCreneau(id, nouvelleInscription as any);
+    const ok = lotBureau === "inscrit" || await enrollChildInCreneau(id, nouvelleInscription as any);
     if (!ok) {
       // Place prise entre-temps : on défait ce qu'on vient de poser et on
       // laisse le cavalier là où il était.
@@ -200,7 +213,7 @@ export async function appliquerChangement(
   const communs = cible.creneaux
     .map((c) => c.id!)
     .filter((id) => id && !plan.rejoindre.includes(id));
-  for (const id of communs) await reposerStageKey(id, ctx.childId, plan.stageKeyCible);
+  for (const id of communs) await modifierMetaInscription(id, ctx.childId, { type: "stage", stageKey: plan.stageKeyCible });
 
   // ── 3. Retailler la ligne de commande ──────────────────────────────────
   let refAvoir: string | undefined;
@@ -252,15 +265,4 @@ export async function appliquerChangement(
     refAvoir,
     message: `${childName} déplacé(e) vers « ${cible.creneaux[0]?.activityTitle} » (${suite})`,
   };
-}
-
-/** Met à jour la clé de stage d'une inscription conservée sur un jour commun. */
-async function reposerStageKey(creneauId: string, childId: string, stageKey: string) {
-  const snap = await getDoc(doc(db, "creneaux", creneauId));
-  if (!snap.exists()) return;
-  const enrolled = (snap.data().enrolled || []) as any[];
-  if (!enrolled.some((e) => e.childId === childId)) return;
-  await updateDoc(doc(db, "creneaux", creneauId), {
-    enrolled: enrolled.map((e) => (e.childId === childId ? { ...e, stageKey } : e)),
-  });
 }

@@ -1,3 +1,4 @@
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { paiementAbouti } from "@/lib/cawl-status";
 import { encadreConditionsStage, blocsConfirmationBalade, estBalade } from "@/lib/cgv-clauses";
@@ -178,6 +179,9 @@ export async function POST(req: NextRequest) {
         } catch (e) { console.warn("CAWL webhook: repli cawl_sessions impossible:", e); }
       }
 
+      if (payRef && pData && commandeReserveeAuBureau({...pData,id:payRef.id})) {
+        return NextResponse.json({received:true});
+      }
       if (payRef && pData) {
         // ── Acompte ou paiement total ? (autoritatif, PAS d'heuristique) ──
         // On lit le marqueur isDeposit stocké dans cawl_sessions au checkout.

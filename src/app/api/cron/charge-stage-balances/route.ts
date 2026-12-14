@@ -1,3 +1,4 @@
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { URL_APP } from "@/lib/url-app";
 import { NextRequest, NextResponse } from "next/server";
 import { messageErreur } from "@/lib/message-erreur";
@@ -61,6 +62,7 @@ export async function GET(req: NextRequest) {
   };
 
   try {
+    await refreshEmailMode();
     // Date J+7 — surchargée par ?date=YYYY-MM-DD pour les TESTS (preprod) :
     // traite les paiements des stages démarrant à cette date, sans attendre.
     const dateParam = req.nextUrl.searchParams.get("date");
@@ -82,6 +84,10 @@ export async function GET(req: NextRequest) {
     for (const payDoc of stagePaySnap.docs) {
       const p = payDoc.data() as any;
       results.processed++;
+      if (commandeReserveeAuBureau({...p, id:payDoc.id})) {
+        results.skipped++;
+        continue;
+      }
 
       // Solde dû, demande pas encore partie, stage dans la fenêtre
       if (!doitDemanderSolde({ ...p, soldeReminderSentAt: p.soldeReminderSentAt ? 1 : null }, aujourdhui, j7Str)) {

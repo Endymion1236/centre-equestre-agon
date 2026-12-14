@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
 
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "";
   const apply = req.nextUrl.searchParams.get("apply") === "true";
+  const refusPilote = refuserMutationMaintenancePendantPilote(apply);
+  if (refusPilote) return refusPilote;
   const confirm = req.nextUrl.searchParams.get("confirm") || "";
   if (apply && confirm !== "RESTAURER") {
     return NextResponse.json({

@@ -1,3 +1,6 @@
+import { chevauche } from "@/lib/conflit-horaire";
+import { lireOccupationsBureau } from "@/lib/assistant-occupation-bureau";
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { STAGE_ACOMPTE_EUROS } from "@/lib/cgv-clauses";
 import { FieldValue } from "firebase-admin/firestore";
@@ -93,6 +96,9 @@ export async function POST(req: NextRequest) {
     const outcome = await adminDb.runTransaction(async (tx) => {
       joursData.length = 0; // la transaction peut être rejouée par Firestore
       const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+      const occupations = await lireOccupationsBureau(adminDb, tx, childId);
+      if (snaps.some(s => s.exists && occupations.some(o => o.id === s.id || chevauche(o, {id:s.id, date:s.get("date"), startTime:s.get("startTime"), endTime:s.get("endTime")}))))
+        return { status: "bureau" as const };
 
       // Phase 1 — vérifications (aucune écriture)
       let toWrite = 0;
@@ -157,6 +163,9 @@ export async function POST(req: NextRequest) {
       return { status: "enrolled" as const, count: toWrite };
     });
 
+    if (outcome.status === "bureau") {
+      return NextResponse.json({error:"Ce cavalier a déjà un dossier réservé au bureau.", status:"bureau"}, {status:409});
+    }
     if (outcome.status === "missing") {
       return NextResponse.json(
         { error: "Un des créneaux est introuvable ou supprimé.", status: "missing", cid: outcome.cid },
@@ -256,6 +265,7 @@ export async function POST(req: NextRequest) {
           .where("status", "==", "pending")
           .get();
         const pendingDocs = pendSnap.docs
+          .filter(d => !commandeReserveeAuBureau({...d.data(), id:d.id}))
           .filter((d) => !((d.data() as any).echeancesTotal > 1))
           .sort((a, b) => ((b.data() as any).date?.seconds || 0) - ((a.data() as any).date?.seconds || 0));
         const openOrder = pendingDocs.length > 0 ? pendingDocs[0] : null;

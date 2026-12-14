@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * POST /api/admin/migrate-forfait-marker
  *
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const { familyId, apply } = await req.json();
+    const refusPilote = refuserMutationMaintenancePendantPilote(Boolean(apply));
+    if (refusPilote) return refusPilote;
     const today = new Date().toISOString().split("T")[0];
 
     // ── 1. Récupérer tous les forfaits actifs (optionnellement filtrés) ──

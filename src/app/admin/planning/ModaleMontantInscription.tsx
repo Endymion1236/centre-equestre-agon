@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, doc, getDocFromServer, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
+import { MESSAGE_DOSSIER_BUREAU, verifierActionPlanningOrdinaire } from "./protection-dossier-bureau";
 import { Loader2, X } from "lucide-react";
 import { commandesDeLInscription } from "./types";
 import { forfaitsDesCommandes } from "./forfait-fiche-utils";
@@ -54,6 +56,11 @@ export default function ModaleMontantInscription({ inscrit, payments, creneau, t
     if (!plan?.possible || !change) return;
     setEnCours(true);
     try {
+      if (!creneau.id || !inscrit.childId) throw new Error("Inscription à vérifier.");
+      await verifierActionPlanningOrdinaire(creneau.id, inscrit.childId);
+      const actuelles = await Promise.all(commandes.map(p => getDocFromServer(doc(db, "payments", p.id))));
+      if (actuelles.some(p => !p.exists() || commandeReserveeAuBureau({ ...p.data(), id: p.id })))
+        throw new Error(MESSAGE_DOSSIER_BUREAU);
       // Créations d'abord : une coupure laisse l'ancien échéancier entier.
       const premiere = commandes.find((p) => p.status !== "paid");
       for (const cr of plan.creations) await setDoc(doc(db, "payments", cr.id), { ...cr.data, date: premiere?.date || serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });

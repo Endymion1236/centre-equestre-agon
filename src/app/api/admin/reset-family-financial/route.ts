@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * POST /api/admin/reset-family-financial
  *
@@ -70,6 +71,8 @@ export async function POST(req: NextRequest) {
   try {
     const reqBody = await req.json();
     const { familyId, apply } = reqBody;
+    const refusPilote = refuserMutationMaintenancePendantPilote(Boolean(apply));
+    if (refusPilote) return refusPilote;
 
     if (!familyId) {
       return NextResponse.json({ error: "familyId requis" }, { status: 400 });

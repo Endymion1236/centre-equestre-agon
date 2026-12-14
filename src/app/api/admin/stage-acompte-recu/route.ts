@@ -21,6 +21,7 @@
  * Auth admin obligatoire.
  */
 
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuth } from "@/lib/api-auth";
@@ -56,6 +57,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "paymentId manquant" }, { status: 400 });
     }
 
+    if (referenceCommandeBureauSansEncaissement(paymentId)) {
+      return NextResponse.json({ error: "Aucun acompte n’est traité par cette inscription bureau.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
+    }
     const paySnap = await adminDb.collection("payments").doc(paymentId).get();
     if (!paySnap.exists) {
       return NextResponse.json({ error: "Commande introuvable" }, { status: 404 });

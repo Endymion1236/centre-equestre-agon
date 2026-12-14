@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
@@ -92,6 +93,8 @@ export async function POST(req: NextRequest) {
   // mot-clé exact de confirmation. Empêche tout déclenchement accidentel,
   // y compris en prod. Le dry-run (comptage) reste libre.
   const apply = req.nextUrl.searchParams.get("apply") === "true";
+  const refusPilote = refuserMutationMaintenancePendantPilote(apply);
+  if (refusPilote) return refusPilote;
   const confirm = req.nextUrl.searchParams.get("confirm") || "";
   const MOT_CLE = "EFFACER-PROD";
   if (apply && confirm !== MOT_CLE) {

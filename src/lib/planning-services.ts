@@ -17,6 +17,7 @@ import { creneauxEnConflit, type CreneauHoraire } from "@/lib/conflit-horaire";
 import { demanderNumeroAvoir } from "@/lib/numero-avoir-client";
 import { collection, getDocs, getDoc, addDoc, updateDoc, deleteDoc, doc, query, where, serverTimestamp, runTransaction } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { authFetch } from "@/lib/auth-fetch";
 import { createEncaissement } from "@/lib/compta-encaissement";
 
 // ═══ TYPES ═══
@@ -305,12 +306,16 @@ export async function creneauxEnConflitEnBase(
 }
 
 /** Inscrit un enfant dans un créneau (lecture fraîche Firestore) */
-export async function enrollChildInCreneau(creneauId: string, child: EnrolledChild): Promise<boolean> {
+type ResultatInscriptionCreneau = "inscrit" | "complet" | "refuse";
+
+async function inscrireSurCreneau(
+  creneauId: string, child: EnrolledChild, respecteCapacite: boolean,
+): Promise<ResultatInscriptionCreneau> {
   try {
-    const result = await runTransaction(db, async (transaction) => {
+    const result = await runTransaction(db, async (transaction): Promise<ResultatInscriptionCreneau> => {
       const creneauRef = doc(db, "creneaux", creneauId);
       const snap = await transaction.get(creneauRef);
-      if (!snap.exists()) return false;
+      if (!snap.exists()) return "refuse";
       const c = snap.data();
       const enrolled: any[] = c.enrolled || [];
       // Déjà inscrit : on ne double pas (et on ne refacture pas). Une simple
@@ -320,19 +325,117 @@ export async function enrollChildInCreneau(creneauId: string, child: EnrolledChi
       // Une pré-inscription qu'on re-pose par-dessus une pré-inscription reste
       // un doublon : on n'écrit rien.
       const existante = enrolled.find((e: any) => e.childId === child.childId);
-      if (existante && (!existante.preinscription || (child as any).preinscription)) return false;
+      if (existante && (!existante.preinscription || (child as any).preinscription)) return "refuse";
       const sans = existante ? enrolled.filter((e: any) => e.childId !== child.childId) : enrolled;
+      if (respecteCapacite && sans.length >= (c.maxPlaces || 0)) return "complet";
       transaction.update(creneauRef, {
         enrolled: [...sans, child],
         enrolledCount: sans.length + 1,
       });
-      return true;
+      return "inscrit";
     });
     return result;
   } catch (e) {
     console.error("Transaction enrollChildInCreneau failed:", e);
-    return false;
+    return "refuse";
   }
+}
+
+// En recette uniquement, les deux ajouts courants vérifient l'index privé
+// dans la même transaction que l'écriture. Ne jamais retomber sur le writer
+// client si le contrôle serveur est indisponible dans cette configuration.
+const inscriptionProtegeeRecette = () => process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === "demo-club-assistant" &&
+  process.env.NEXT_PUBLIC_DIAGNOSTIC_REPRISE_DEMO === "1";
+
+async function inscrireBureauProtege(
+  creneauId: string, child: EnrolledChild, origine: "planning-test" | "montoir-test",
+): Promise<ResultatInscriptionCreneau> {
+  try {
+    const r = await authFetch("/api/admin/inscrire-cavalier", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ creneauId, childId: child.childId, familyId: child.familyId, origine, meta: child }),
+    });
+    const data = await r.json();
+    return r.ok && data.ok === true ? "inscrit" : data.code === "complet" ? "complet" : "refuse";
+  } catch {
+    return "refuse";
+  }
+}
+
+// Le bureau garde son dépassement délibéré ; le Montoir n'a pas cette option.
+// Le changement de groupe transactionnel est une recette distincte.
+export async function enrollChildInCreneau(creneauId: string, child: EnrolledChild, viaPlanning = false): Promise<boolean> {
+  const resultat = viaPlanning && inscriptionProtegeeRecette()
+    ? await inscrireBureauProtege(creneauId, child, "planning-test")
+    : await inscrireSurCreneau(creneauId, child, false);
+  return resultat === "inscrit";
+}
+
+/**
+ * Recette bureau : vérifier en transaction le lot complet avant le premier
+ * ajout. Le parcours normal reste inchangé hors de l'émulateur de recette.
+ * Réservations, commande et notifications ne font pas partie de cette
+ * transaction ; l'appelant ne doit pas les traiter après un refus.
+ */
+export async function rejoindreLotPourChangementBureauRecette(
+  idsTouches: string[], idsARejoindre: string[], child: EnrolledChild,
+): Promise<"hors_recette" | "inscrit" | "pilote_protege" | "refuse"> {
+  if (!inscriptionProtegeeRecette()) return "hors_recette";
+  const ids = [...new Set(idsTouches)];
+  const ajouts = new Set(idsARejoindre);
+  if (!ids.length || ids.length > 32 || ids.some(id => !id || id.includes("/")) ||
+      [...ajouts].some(id => !ids.includes(id)) || !child.childId)
+    return "refuse";
+  try {
+    return await runTransaction(db, async tx => {
+      const snaps = await Promise.all(ids.map(id => tx.get(doc(db, "creneaux", id))));
+      const joins: { snap: (typeof snaps)[number]; enrolled: unknown[] }[] = [];
+      for (const snap of snaps) {
+        const c = snap.data();
+        if (!c || !Array.isArray(c.enrolled)) return "refuse";
+        if (c.enrolled.some(row => row && Object.hasOwn(row, "occupationBureau"))) return "pilote_protege";
+        if (!ajouts.has(snap.id)) continue;
+        if (c.status === "cancelled" || !Number.isInteger(c.maxPlaces) ||
+            Math.max(c.enrolled.length, Number(c.enrolledCount) || 0) >= c.maxPlaces ||
+            c.enrolled.some(row => row?.childId === child.childId)) return "refuse";
+        joins.push({ snap, enrolled: c.enrolled });
+      }
+      for (const { snap, enrolled } of joins) {
+        tx.update(snap.ref, { enrolled: [...enrolled, child], enrolledCount: enrolled.length + 1 });
+      }
+      return "inscrit";
+    });
+  } catch {
+    return "refuse";
+  }
+}
+
+export function inscrireCreneauSansDepassement(creneauId: string, child: EnrolledChild) {
+  return inscriptionProtegeeRecette()
+    ? inscrireBureauProtege(creneauId, child, "montoir-test")
+    : inscrireSurCreneau(creneauId, child, true);
+}
+
+/** Ne modifie que les métadonnées d'une inscription existante. */
+export async function modifierMetaInscription(
+  creneauId: string,
+  childId: string,
+  meta: { type: "carte"; cardId: string } | { type: "stage"; stageKey: string },
+): Promise<boolean> {
+  if (!childId) return false;
+  const ref = doc(db, "creneaux", creneauId);
+  return runTransaction(db, async tx => {
+    const snap = await tx.get(ref);
+    const enrolled: EnrolledChild[] | undefined = snap.data()?.enrolled;
+    if (!Array.isArray(enrolled) || !enrolled.some(e => e?.childId === childId)) return false;
+    const champs = meta.type === "carte"
+      ? { paymentSource: "card", cardId: meta.cardId }
+      : { stageKey: meta.stageKey };
+    // Au rejeu, la transaction conserve les inscriptions ajoutées depuis la première lecture.
+    // Les marqueurs anonymes ne sont jamais ciblés, et le nombre de places ne change pas.
+    tx.update(ref, { enrolled: enrolled.map(e => e?.childId === childId ? { ...e, ...champs } : e) });
+    return true;
+  });
 }
 
 /** Crée une réservation pour un enfant */

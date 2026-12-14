@@ -3,6 +3,7 @@
  * Partagée par /api/cron/satisfaction-stages (CRON_SECRET) et
  * /api/admin/satisfaction-stages (admin connecté, pour tester).
  */
+import { dossierBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { URL_APP } from "@/lib/url-app";
 import { adminDb } from "@/lib/firebase-admin";
 import { Resend } from "resend";
@@ -114,7 +115,7 @@ export async function runSatisfactionStages(opts: RunOptions = {}) {
     const childMon = new Map<string, { childName: string; familyId: string; familyName: string; mons: Set<string> }>();
     for (const j of g.jours) {
       for (const e of j.enrolled) {
-        if (!e?.childId) continue;
+        if (dossierBureauSansEncaissement(e) || !e?.childId) continue;
         if (!childMon.has(e.childId)) childMon.set(e.childId, { childName: e.childName || "", familyId: e.familyId || "", familyName: e.familyName || "", mons: new Set() });
         if (j.monitor) for (const m of j.monitor.split(",").map((x: string) => x.trim()).filter(Boolean)) childMon.get(e.childId)!.mons.add(m);
       }

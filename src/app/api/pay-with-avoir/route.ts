@@ -43,6 +43,11 @@ interface CartItem {
   sourceFamilyId?: string;
 }
 
+import { lireOccupationsBureau } from "@/lib/assistant-occupation-bureau";
+import { chevauche } from "@/lib/conflit-horaire";
+
+class OccupationBureauError extends Error {}
+
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req);
   if (auth instanceof NextResponse) return auth;
@@ -70,9 +75,16 @@ export async function POST(req: NextRequest) {
 
     // Sécurité (audit P0 #2/#3) : l'enfant doit appartenir à la famille connectée
     // (sauf réservation liée explicite via sourceFamilyId).
+    // Vérifier le lien enregistré avant toute consultation de l'occupation privée.
     const childIds = new Set((family.children || []).map((c: any) => c.id));
+    const liens = Array.isArray(family.linkedChildren) ? family.linkedChildren : [];
     for (const item of cart) {
-      if (item?.childId && !childIds.has(item.childId) && !(item as any).sourceFamilyId) {
+      if (typeof item?.childId !== "string" || !item.childId) {
+        return NextResponse.json({ error: "Cavalier manquant" }, { status: 400 });
+      }
+      const lie = liens.some((c: any) => c?.childId === item.childId &&
+        (!item.sourceFamilyId || c.sourceFamilyId === item.sourceFamilyId));
+      if (!childIds.has(item.childId) && !lie) {
         return NextResponse.json({ error: "Enfant non autorisé" }, { status: 403 });
       }
     }
@@ -151,6 +163,18 @@ export async function POST(req: NextRequest) {
       for (const cid of creneauxIds) {
         const snap = await tx.get(adminDb.collection("creneaux").doc(cid));
         if (snap.exists) creneauxSnaps.set(cid, snap.data());
+      }
+
+      const occupationsParEnfant = new Map<string, Awaited<ReturnType<typeof lireOccupationsBureau>>>();
+      for (const item of cart) {
+        if (!occupationsParEnfant.has(item.childId)) {
+          occupationsParEnfant.set(item.childId, await lireOccupationsBureau(adminDb, tx, item.childId));
+        }
+        const occupations = occupationsParEnfant.get(item.childId)!;
+        if ((item.creneauIds || []).some(cid =>
+          occupations.some(o => o.id === cid || chevauche(o, creneauxSnaps.get(cid))))) {
+          throw new OccupationBureauError();
+        }
       }
 
       // ── PHASE 2 : ECRITURES ───────────────────────────────────────────
@@ -400,6 +424,12 @@ export async function POST(req: NextRequest) {
       remaining: cartTotal - toUse,
     });
   } catch (error: any) {
+    if (error instanceof OccupationBureauError) {
+      return NextResponse.json(
+        { error: "Une place est déjà retenue par le bureau sur cet horaire. Aucun crédit n’a été utilisé.", code: "OCCUPATION_BUREAU" },
+        { status: 409 },
+      );
+    }
     console.error("pay-with-avoir error:", error);
     const msg: string = error?.message || "Erreur interne";
     if (msg.startsWith("COMPLET:")) {

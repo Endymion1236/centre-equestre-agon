@@ -3,6 +3,7 @@
  *   npx tsx tests/unit/avoir-application.test.ts
  */
 import assert from "node:assert/strict";
+import { impayesOrdinairesDeLaFamille } from "../../src/lib/assistant-bureau-isolation";
 import { commandesApplicables, fichesOuChercherLaCommande, nomDeFamille, planifierApplicationAvoir, resteDu, utilisationsSansCommande } from "../../src/lib/avoir-application";
 import { identifiantsRattaches } from "../../src/lib/fusion-familles-regles";
 
@@ -77,5 +78,20 @@ test("fiches où chercher la commande : rattachées, puis même nom de famille",
   // Sans nom : seulement le rattachement.
   assert.deepEqual(fichesOuChercherLaCommande({ familyId: "autre" }, fiches, identifiantsRattaches), ["autre"]);
   assert.equal(nomDeFamille(" Costégrosse Olivier "), "costegrosse");
+});
+test("un dossier bureau est exclu avant le total à encaisser et toute déduction d'avoir", () => {
+  const ordinary = { ...stage, familyId: "famille-fictive" };
+  const idSeul = { ...ordinary, id: "assistant-bureau-" + "a".repeat(64), totalTTC: 122.40, paidAmount: 0, status: "pending" };
+  const tagSeul = { ...idSeul, id: "autre-format", dossierBureauSansEncaissement: "recette" };
+  const horsFamille = { ...ordinary, id: "p2", familyId: "autre-famille" };
+  assert.deepEqual(impayesOrdinairesDeLaFamille([idSeul, ordinary, tagSeul, horsFamille], ordinary.familyId), [ordinary]);
+  assert.deepEqual(commandesApplicables([idSeul, ordinary, tagSeul]), [ordinary]);
+  for (const commande of [idSeul, tagSeul]) {
+    const plan = planifierApplicationAvoir({ avoir, commande, montant: 25, maintenant });
+    assert.match(plan.erreur!, /parcours bureau/);
+    assert.equal(plan.montant, 0);
+    assert.equal(plan.avoirMaj.remainingAmount, 108);
+    assert.deepEqual(plan.avoirMaj.usageHistory, []);
+  }
 });
 if (process.exitCode) { console.error("❌ échec"); } else console.log(`✅ ${passes} tests passés`);

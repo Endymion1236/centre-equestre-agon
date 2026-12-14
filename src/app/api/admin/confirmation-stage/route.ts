@@ -17,6 +17,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { verifyAuth } from "@/lib/api-auth";
 import {
   enfilerConfirmationStage,
@@ -72,6 +73,8 @@ export async function POST(req: NextRequest) {
 
   // ── Mise en file ────────────────────────────────────────────────────────
   const { familyId, familyName, email, paymentId, lienSepare, lienAcompte, stage } = body;
+  if (referenceCommandeBureauSansEncaissement(paymentId))
+    return NextResponse.json({error:"Confirmation automatique indisponible pour ce dossier."},{status:409});
   if (!familyId || !email || !stage?.stageKey) {
     return NextResponse.json(
       { error: "Champs requis : familyId, email, stage.stageKey" },

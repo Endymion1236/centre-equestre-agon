@@ -1,4 +1,5 @@
 "use client";
+import { dossierBureauSansEncaissement, referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { toParisDateString } from "@/lib/date-local";
 import React, { useMemo, useState } from "react";
 import { updateDoc, doc, serverTimestamp } from "firebase/firestore";
@@ -145,7 +146,9 @@ export function TabImpayes({
   // La pastille n'a de sens que si elle sépare quelque chose.
   const proposerRienRegle = nbRienRegle > 0 && nbRienRegle < unpaid.length;
   const groups = useMemo(() => grouperImpayesParEvenement(filtered), [filtered]);
-  const multiEncaissements = useMemo(() => preparerMultiEncaissements(unpaid), [unpaid]);
+  const multiEncaissements = useMemo(() => preparerMultiEncaissements(
+    unpaid.filter(p => !referenceCommandeBureauSansEncaissement(p.id) && !dossierBureauSansEncaissement(p)),
+  ), [unpaid]);
   const { totalDue, totalFiltre, nbInvoice, nbEcheance } = useMemo(
     () => calculerResumeImpayes(unpaid, filtered),
     [unpaid, filtered],
@@ -323,6 +326,20 @@ export function TabImpayes({
                 const date = p.date?.seconds ? new Date(p.date.seconds * 1000) : new Date();
                 const due = duMaintenant(p);
                 const daysLate = Math.floor((Date.now() - date.getTime()) / 86400000);
+                if (referenceCommandeBureauSansEncaissement(p.id) || dossierBureauSansEncaissement(p)) {
+                  return (
+                    <Card key={p.id} padding="md" className="border-l-4 border-l-blue-400">
+                      <div role="region" aria-label="Inscription bureau sans encaissement" className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-blue-800">{p.familyName}</p>
+                          <p className="text-sm text-slate-600">{(p.items || []).map((item: any) => item.activityTitle).join(", ")}</p>
+                          <p className="text-xs text-slate-600">Inscription bureau · règlement et relances indisponibles ici</p>
+                        </div>
+                        <span className="font-bold text-blue-800">{due.toFixed(2)}€</span>
+                      </div>
+                    </Card>
+                  );
+                }
                 const isOpen = expanded.has(p.id);
                 const isEcheance = estEcheance(p);
                 const echeanceDateStr = p.echeanceDate;

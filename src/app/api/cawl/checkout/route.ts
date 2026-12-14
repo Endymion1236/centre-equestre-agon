@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { cawlSdk, CAWL_PSPID } from "@/lib/cawl";
 import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
@@ -25,6 +26,12 @@ export async function POST(req: NextRequest) {
 
     if (!items || items.length === 0) {
       return NextResponse.json({ error: "Panier vide" }, { status: 400 });
+    }
+
+    // Ce namespace est réservé au pilote sans encaissement. Aucun appel au PSP
+    // et aucun audit de paiement ne doivent partir pour une telle référence.
+    if (referenceCommandeBureauSansEncaissement(paymentId)) {
+      return NextResponse.json({ error: "Règlement indisponible pour cette commande. Contacte le club.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
     }
 
     // Verrou d'avant-ouverture. Exception : régler un solde déjà dû

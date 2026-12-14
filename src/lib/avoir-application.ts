@@ -19,6 +19,8 @@
  * l'avoir.
  */
 
+import { commandeReserveeAuBureau } from "./assistant-bureau-isolation";
+
 export interface UtilisationAvoir {
   date: string;
   amount?: number;
@@ -43,6 +45,7 @@ export interface CommandeLike {
   paidAmount?: number;
   status?: string;
   invoiceNumber?: string | null;
+  dossierBureauSansEncaissement?: unknown;
   familyId?: string;
 }
 
@@ -54,7 +57,7 @@ export const resteDu = (c: CommandeLike) => Math.max(0, centimes((c.totalTTC || 
 
 /** Les commandes sur lesquelles un avoir peut s'appliquer : vivantes, pas soldées. */
 export function commandesApplicables<T extends CommandeLike>(commandes: T[]): T[] {
-  return commandes.filter((c) => c.status !== "cancelled" && resteDu(c) > 0.005);
+  return commandes.filter((c) => !commandeReserveeAuBureau(c) && c.status !== "cancelled" && resteDu(c) > 0.005);
 }
 
 /** Les utilisations faites sans commande (ancien bouton), avec leur rang. */
@@ -96,6 +99,7 @@ export function planifierApplicationAvoir(params: {
     ok: false, erreur, montant: 0, libelle: "",
     avoirMaj: { usedAmount: centimes(avoir.usedAmount || 0), remainingAmount: centimes(avoir.remainingAmount || 0), status: avoir.status || "actif", usageHistory: historique },
   });
+  if (commandeReserveeAuBureau(commande)) return refus("Cette commande est réservée au parcours bureau.");
   if (commande.status === "cancelled") return refus("Cette commande est annulée.");
   if (du <= 0.005) return refus("Cette commande est déjà soldée.");
 

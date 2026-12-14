@@ -1,6 +1,6 @@
 import { URL_APP } from "@/lib/url-app";
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
+import { attribuerPrioriteListeAttente, marquerPropositionListeAttenteEnvoyee } from "@/lib/waitlist-proposition";
 import { verifyAuth } from "@/lib/api-auth";
 import { logEmail } from "@/lib/email-log";
 import { refreshEmailMode, isRecipientAllowed } from "@/lib/email-guard";
@@ -10,49 +10,20 @@ import {
   emailParagraphe as P, emailSignature, emailCouleurs as CE,
 } from "@/lib/email-templates";
 
-/**
- * POST /api/waitlist/propose  { creneauId }
- *
- * Propose automatiquement la place liberee a la PREMIERE famille de la
- * liste d'attente : email avec lien direct vers le creneau (la modale se
- * rouvre via ?creneau=), priorite annoncee de 24h.
- *
- * Choix assume (decision gerant) : proposition SOUPLE — la place n'est pas
- * verrouillee techniquement pendant les 24h, une autre famille passant par
- * le planning peut la prendre. Verrouiller exigerait de bloquer la vente
- * d'une place peut-etre refusee ; on prefere qu'une place parte vite.
- * L'entree est marquee proposedAt pour ne jamais re-proposer a la meme
- * famille ; la relance du suivant apres 24h passera par le cron quotidien.
- */
+/** Attribue la priorité de 24 h avant toute notification. */
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req, { adminOnly: true });
   if (auth instanceof NextResponse) return auth;
 
   const { creneauId } = await req.json().catch(() => ({}));
-  if (!creneauId) return NextResponse.json({ error: "creneauId requis" }, { status: 400 });
-
-  const cSnap = await adminDb.collection("creneaux").doc(String(creneauId)).get();
-  if (!cSnap.exists) return NextResponse.json({ error: "Créneau introuvable" }, { status: 404 });
-  const c = cSnap.data() as any;
-  const places = (c.maxPlaces || 0) - (c.enrolled || []).length;
-  if (places <= 0) return NextResponse.json({ ok: false, raison: "complet" });
-
-  // Premiere famille en attente non encore contactee, ordre d'arrivee.
-  const wSnap = await adminDb.collection("waitlist")
-    .where("creneauId", "==", String(creneauId)).get();
-  const attente = wSnap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as any) }))
-    // Convention partagee avec le planning (handleUnenroll) : seules les
-    // entrees "waiting" sont eligibles — "notified" a deja sa priorite en
-    // cours, "expired" a laisse passer sa chance. Les attentes de stage
-    // multi-jours sont laissees au circuit du planning, qui sait verifier
-    // que la semaine ENTIERE est libre avant de prevenir.
-    .filter((w) => (w.status || "waiting") === "waiting"
-      && !(w.isStage && Array.isArray(w.creneauIds) && w.creneauIds.length > 1))
-    .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
-  if (attente.length === 0) return NextResponse.json({ ok: false, raison: "personne en attente" });
-
-  const w = attente[0];
+  if (typeof creneauId !== "string" || !creneauId || creneauId.includes("/")) {
+    return NextResponse.json({ error:"creneauId invalide" }, { status:400 });
+  }
+  const decision = await attribuerPrioriteListeAttente(creneauId);
+  if (!decision.ok) {
+    return NextResponse.json({ ok:false, raison:decision.raison }, { status:decision.statut });
+  }
+  const { c, w } = decision;
   const email = String(w.familyEmail || "").trim();
 
   await refreshEmailMode();
@@ -89,21 +60,7 @@ export async function POST(req: NextRequest) {
     await logEmail({ to: email, subject, context: "waitlist_proposition", template: "waitlistPropose", status: r.ok ? "sent" : "failed", sentBy: "system" }).catch(() => {});
   }
 
-  // Marque la proposition meme si l'email est bloque (mode restreint) : on
-  // ne re-proposera pas a la meme famille, l'admin voit le statut.
-  // Memes champs que le circuit planning + hold 24h sur le creneau : la
-  // place est reservee a cette famille, les autres ne la voient plus.
-  const holdUntil = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-  await adminDb.collection("waitlist").doc(w.id).update({
-    status: "notified", notifiedAt: new Date().toISOString(), holdUntil,
-    proposedEmailSent: envoye,
-  });
-  await adminDb.collection("creneaux").doc(String(creneauId)).update({
-    waitlistHold: {
-      familyId: w.familyId, childId: w.childId, childName: w.childName,
-      until: holdUntil, waitlistEntryId: w.id,
-    },
-  }).catch(() => {});
+  if (envoye) await marquerPropositionListeAttenteEnvoyee(decision.id, decision.until);
 
   return NextResponse.json({ ok: true, famille: w.familyName, email, envoye });
 }
