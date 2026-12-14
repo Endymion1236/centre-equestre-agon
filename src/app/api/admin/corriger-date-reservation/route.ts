@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * POST /api/admin/corriger-date-reservation  { reservationId }
  *
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req, { adminOnly: true });
   if (auth instanceof NextResponse) return auth;
+  const refusPilote = refuserMutationMaintenancePendantPilote();
+  if (refusPilote) return refusPilote;
 
   try {
     const { reservationId } = await req.json().catch(() => ({} as any));

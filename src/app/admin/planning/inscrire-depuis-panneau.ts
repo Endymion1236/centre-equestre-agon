@@ -22,6 +22,7 @@
  * Tout ce que l'inscription lit du formulaire et de l'écran, et tout ce
  * qu'elle remet à zéro une fois l'inscription faite.
  */
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { optionsSelonPrevenir } from "./enroll-panel-utils";
 import { estSurDemande, formuleDuCreneau } from "@/lib/creneau-sur-demande";
 import {
@@ -539,7 +540,7 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
       // acompte déjà reçu, lui, ne bloque pas : le complément d'acompte du
       // deuxième enfant se calcule justement sur la commande entière.
       const pendingDocs = existingSnap.docs
-        .filter(d => !(d.data().echeancesTotal > 1))
+        .filter(d => !commandeReserveeAuBureau({...d.data(), id:d.id}) && !(d.data().echeancesTotal > 1))
         .filter(d => verrouCommande(d.data()).motif !== "facture")
         .sort((a, b) => {
           const da = a.data().date?.seconds || 0;

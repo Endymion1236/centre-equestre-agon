@@ -1,3 +1,4 @@
+import { referenceCommandeBureauSansEncaissement } from "./assistant-bureau-isolation";
 /**
  * Attribution d'un numéro de facture séquentiel et continu (CGI art. 242
  * nonies A) — transaction Firestore atomique sur settings/invoiceCounter,
@@ -52,6 +53,7 @@ export async function attribuerNumeroFacture(opts: {
   paymentId?: string | null;
   attributedBy?: string | null; // uid/email humain, ou "system:cawl-status", "system:cron-mit"…
 }): Promise<{ invoiceNumber: string; sequence: number; year: number }> {
+  if (referenceCommandeBureauSansEncaissement(opts.paymentId)) throw new Error("Commande réservée au bureau");
   const year = anneeComptable();
   const nextNum = await prochainNumero(`year_${year}`);
 
@@ -94,6 +96,7 @@ export async function attribuerNumeroAvoir(opts: {
   motif?: string | null;
   attributedBy?: string | null;
 }): Promise<{ reference: string; sequence: number; year: number }> {
+  if (referenceCommandeBureauSansEncaissement(opts.paymentId)) throw new Error("Commande réservée au bureau");
   const year = anneeComptable();
   const nextNum = await prochainNumero(`avoir_year_${year}`);
 

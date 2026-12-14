@@ -1,3 +1,4 @@
+import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { encadreConditionsStage, blocsConfirmationBalade, estBalade } from "@/lib/cgv-clauses";
 import { deciderPaiement } from "@/lib/cawl-status";
@@ -221,6 +222,9 @@ export async function GET(req: NextRequest) {
       if (!snap.empty) { payRef = snap.docs[0].ref; pData = snap.docs[0].data() as Paiement; }
     }
 
+    if (payRef && pData && commandeReserveeAuBureau({...pData,id:payRef.id})) {
+      return NextResponse.redirect(new URL("/espace-cavalier/reserver?cancelled=true", req.nextUrl.origin));
+    }
     if (payRef && pData && pData.status !== "paid") {
       const totalTTC = pData.totalTTC || 0;
 

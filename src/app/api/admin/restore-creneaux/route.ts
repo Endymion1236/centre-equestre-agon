@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb, adminStorage } from "@/lib/firebase-admin";
@@ -135,6 +136,8 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   const { date, from, to, confirm, titre } = await req.json().catch(() => ({} as any));
+  const refusPilote = refuserMutationMaintenancePendantPilote();
+  if (refusPilote) return refusPilote;
   if (!date || !from || !to) {
     return NextResponse.json({ error: "date, from et to requis." }, { status: 400 });
   }

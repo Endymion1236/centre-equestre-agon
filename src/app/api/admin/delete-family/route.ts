@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * GET  /api/admin/delete-family?secret=xxx&email=xxx
  * POST /api/admin/delete-family?secret=xxx&email=xxx&apply=true
@@ -122,6 +123,8 @@ async function handleDelete(req: NextRequest): Promise<NextResponse> {
   }
 
   const apply = req.nextUrl.searchParams.get("apply") === "true";
+  const refusPilote = refuserMutationMaintenancePendantPilote(apply);
+  if (refusPilote) return refusPilote;
 
   // NB : suppression ciblée sur UNE seule famille (par email), protégée
   // par l'auth admin + le mode dry-run. En production, les pièces comptables

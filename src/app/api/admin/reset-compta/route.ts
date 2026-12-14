@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * GET  /api/admin/reset-compta?secret=xxx
  * POST /api/admin/reset-compta?secret=xxx (body: { confirm: "RESET-COMPTA-YYYY-MM-DD" })
@@ -250,6 +251,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const err = checkSecret(req);
   if (err) return NextResponse.json({ success: false, error: err }, { status: 401 });
+  const refusPilote = refuserMutationMaintenancePendantPilote();
+  if (refusPilote) return refusPilote;
 
   let body: any;
   try {

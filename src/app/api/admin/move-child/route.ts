@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { messageErreur } from "@/lib/message-erreur";
 import { adminDb } from "@/lib/firebase-admin";
@@ -26,6 +27,8 @@ import { verifyAuth } from "@/lib/api-auth";
 export async function POST(req: NextRequest) {
   const auth = await verifyAuth(req, { adminOnly: true });
   if (auth instanceof NextResponse) return auth;
+  const refusPilote = refuserMutationMaintenancePendantPilote();
+  if (refusPilote) return refusPilote;
 
   try {
     const { childId, fromFamilyId, toFamilyId } = await req.json();

@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest) {
   const isProd = !projectId.includes("test");
 
   const apply = req.nextUrl.searchParams.get("apply") === "true";
+  const refusPilote = refuserMutationMaintenancePendantPilote(apply);
+  if (refusPilote) return refusPilote;
   const confirmProd = req.nextUrl.searchParams.get("confirmProd") || "";
   if (apply && isProd && confirmProd !== "IMPORT-PROD") {
     return NextResponse.json({

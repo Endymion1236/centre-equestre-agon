@@ -1,3 +1,4 @@
+import { dossierBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { messageErreur } from "@/lib/message-erreur";
 import { adminDb } from "@/lib/firebase-admin";
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
       const isStage = c.activityType === "stage" || c.activityType === "stage_journee";
 
       for (const e of enrolled) {
-        if (!e.familyId) continue;
+        if (dossierBureauSansEncaissement(e) || !e.familyId) continue;
 
         // Charger l'email de la famille depuis Firestore
         let familyEmail = e.familyEmail || "";

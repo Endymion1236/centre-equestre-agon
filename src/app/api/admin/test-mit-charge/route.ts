@@ -1,3 +1,4 @@
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { messageErreur } from "@/lib/message-erreur";
 import { verifyAuth } from "@/lib/api-auth";
@@ -27,6 +28,9 @@ export async function POST(request: NextRequest) {
     const { paymentId, dryRun = true } = await request.json();
     if (!paymentId) return NextResponse.json({ error: "paymentId requis" }, { status: 400 });
 
+    if (referenceCommandeBureauSansEncaissement(paymentId)) {
+      return NextResponse.json({ error: "Prélèvement indisponible pour cette inscription bureau.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
+    }
     const snap = await adminDb.collection("payments").doc(String(paymentId)).get();
     if (!snap.exists) return NextResponse.json({ error: "Paiement introuvable" }, { status: 404 });
     const p: any = snap.data();

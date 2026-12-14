@@ -38,6 +38,7 @@
  * envoyer » retient les deux.
  */
 
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { adminDb } from "@/lib/firebase-admin";
 import { emailTemplates } from "@/lib/email-templates";
 import { logEmail } from "@/lib/email-log";
@@ -310,7 +311,7 @@ export async function envoyerConfirmationFamille(
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const d = snap.data() as FileConfirmation;
-    if (d.status !== "pending") return null;
+    if (d.status !== "pending" || referenceCommandeBureauSansEncaissement(d.paymentId)) return null;
     if (!(d.stages || []).length) return null;
     if (!opts.force && (Date.parse(d.envoiPrevuA) || 0) > Date.now()) return null;
     tx.update(ref, { status: "sending", majA: new Date().toISOString() });

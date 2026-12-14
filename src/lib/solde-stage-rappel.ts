@@ -16,7 +16,10 @@
  * Module pur, testé seul (tests/unit/solde-stage-rappel.test.ts).
  */
 
+import { dossierBureauSansEncaissement } from "./assistant-bureau-isolation";
+
 export interface PaiementStage {
+  dossierBureauSansEncaissement?: unknown;
   stageDate?: string;
   totalTTC?: number;
   paidAmount?: number;
@@ -38,12 +41,12 @@ const dansFenetre = (d: string | undefined, de: string, a: string) => !!d && /^\
 
 /** Demande de solde à envoyer : stage entre aujourd'hui et J-7, rien encore envoyé. */
 export function doitDemanderSolde(p: PaiementStage, aujourdhui: string, j7: string): boolean {
-  return dansFenetre(p.stageDate, aujourdhui, j7) && soldeDu(p) && !p.soldeReminderSentAt;
+  return !dossierBureauSansEncaissement(p) && dansFenetre(p.stageDate, aujourdhui, j7) && soldeDu(p) && !p.soldeReminderSentAt;
 }
 
 /** Relance à envoyer : stage d'ici J-5, demande partie depuis 2 jours au moins. */
 export function doitRelancerSolde(p: PaiementStage, aujourdhui: string, j5: string, maintenant: number): boolean {
-  if (!dansFenetre(p.stageDate, aujourdhui, j5) || !soldeDu(p) || p.soldeRelanceJ5SentAt) return false;
+  if (dossierBureauSansEncaissement(p) || !dansFenetre(p.stageDate, aujourdhui, j5) || !soldeDu(p) || p.soldeRelanceJ5SentAt) return false;
   return !!p.soldeReminderSentAt && maintenant - p.soldeReminderSentAt >= 2 * JOUR;
 }
 

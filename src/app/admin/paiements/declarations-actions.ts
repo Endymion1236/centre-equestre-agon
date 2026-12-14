@@ -1,3 +1,4 @@
+import { dossierBureauSansEncaissement, referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { createEncaissement } from "@/lib/compta-encaissement";
@@ -267,20 +268,31 @@ async function envoyerConfirmationDeclaration(declaration: DeclarationPaiement) 
   }).catch(() => {});
 }
 
+function verifierDeclarationHorsPilote(paymentId: unknown) {
+  if (referenceCommandeBureauSansEncaissement(paymentId)) {
+    throw new Error("Ce dossier se gère depuis le parcours bureau.");
+  }
+}
+
 export async function confirmerDeclarationPaiement(
   declaration: DeclarationPaiement,
 ): Promise<{ dejaConfirmee: boolean }> {
+  verifierDeclarationHorsPilote(declaration.paymentId);
   const declarationRef = doc(db, "payment_declarations", declaration.id);
   const declarationSnap = await getDoc(declarationRef);
   if (!declarationSnap.exists() || declarationSnap.data()?.status === "confirmed") {
     return { dejaConfirmee: true };
   }
 
+  verifierDeclarationHorsPilote(declarationSnap.data().paymentId);
   if (declaration.paymentId) {
     const paymentRef = doc(db, "payments", declaration.paymentId);
     const paymentSnap = await getDoc(paymentRef);
     if (paymentSnap.exists()) {
       const payment = paymentSnap.data();
+      if (dossierBureauSansEncaissement(payment)) {
+        throw new Error("Ce dossier se gère depuis le parcours bureau.");
+      }
       const nb = nombreEcheances(declaration.paymentPlan || payment.paymentPlan);
 
       if (nb > 1) {
@@ -331,6 +343,11 @@ export async function confirmerDeclarationPaiement(
 }
 
 export async function rejeterDeclarationPaiement(declaration: DeclarationPaiement): Promise<void> {
+  verifierDeclarationHorsPilote(declaration.paymentId);
+  const declarationRef = doc(db, "payment_declarations", declaration.id);
+  const declarationSnap = await getDoc(declarationRef);
+  if (!declarationSnap.exists()) return;
+  verifierDeclarationHorsPilote(declarationSnap.data().paymentId);
   if (declaration.type === "inscription_annuelle") {
     for (const pending of declaration.pendingEnrollments || []) {
       try {
@@ -363,7 +380,7 @@ export async function rejeterDeclarationPaiement(declaration: DeclarationPaiemen
     }
   }
 
-  await updateDoc(doc(db, "payment_declarations", declaration.id), {
+  await updateDoc(declarationRef, {
     status: "rejected",
     rejectedAt: serverTimestamp(),
   });

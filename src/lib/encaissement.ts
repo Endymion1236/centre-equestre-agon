@@ -26,6 +26,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { safeNumber } from "@/lib/utils";
+import { commandeReserveeAuBureau } from "./assistant-bureau-isolation";
 import { createEncaissement } from "@/lib/compta-encaissement";
 import { authFetch } from "@/lib/auth-fetch";
 import { paymentModes } from "@/app/admin/paiements/types";
@@ -48,6 +49,9 @@ export async function enregistrerEncaissement(
    *  ligne bancaire qui l'a produite, pour ne pas l'enregistrer deux fois). */
   extra: Record<string, unknown> = {},
 ): Promise<ResultatEncaissement> {
+  if (commandeReserveeAuBureau({ id: paymentId, dossierBureauSansEncaissement: paymentData?.dossierBureauSansEncaissement })) {
+    throw new Error("Cette commande est réservée au parcours bureau.");
+  }
   const refus = refusDateEncaissement(customDate);
   if (refus) throw new Error(refus);
 

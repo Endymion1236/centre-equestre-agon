@@ -353,6 +353,28 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
   }, [isStage, stageDaysCount, creneau]);
 
   const enrolled = creneau.enrolled || []; const enrolledIds = enrolled.map((e: any) => e.childId);
+  const marqueursBureau = enrolled
+    .flatMap(e => typeof (e as any).occupationBureau === "string" ? [(e as any).occupationBureau as string] : []).join(",");
+  const [rosterBureau, setRosterBureau] = useState<{ cle: string; noms: Record<string, string> }>({ cle: "", noms: {} });
+  const cleBureau = creneau.id + ":" + marqueursBureau;
+  useEffect(() => {
+    if (!user || (!isAdmin && !isMoniteur) || !marqueursBureau) return;
+    const abort = new AbortController();
+    const charger = async () => {
+      const token = await user.getIdToken();
+      if (abort.signal.aborted) return;
+      const resultat = await fetch("/api/admin/assistant-planning-inscrits?creneau=" + encodeURIComponent(creneau.id), {
+        signal: abort.signal, headers: { Authorization: "Bearer " + token }, cache: "no-store",
+      });
+      if (!resultat.ok) return;
+      const donnees = await resultat.json() as { inscrits: { marqueur: string; nom: string }[] };
+      if (!abort.signal.aborted) setRosterBureau({ cle: cleBureau,
+        noms: Object.fromEntries(donnees.inscrits.map(i => [i.marqueur, i.nom])),
+      });
+    };
+    void charger().catch(() => {});
+    return () => abort.abort();
+  }, [cleBureau, creneau.id, isAdmin, isMoniteur, marqueursBureau, user]);
   // Liste des inscrits transmise à la page d'évaluation : elle enchaîne les
   // cavaliers sans repasser par le planning (lib/evaluation-suite).
   const suiteEvaluation = encoderSuite(enrolled.map((e: any) => ({ childId: e.childId, familyId: e.familyId || "", prenom: String(e.childName || "").split(" ")[0] })));
@@ -690,7 +712,12 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
   const [stageLines, setStageLines] = useState<any[]>([]);
 
   useEffect(() => {
-    if (!isStage) { setStageLines([]); return; }
+    // Tant qu'aucune famille n'est sélectionnée, children peut être un
+    // tableau vide recréé au rendu. Ne pas relancer un rendu vide en boucle.
+    if (!isStage || selectedChildren.length === 0 || !fam) {
+      setStageLines(lignes => lignes.length === 0 ? lignes : []);
+      return;
+    }
 
     // Nombre de jours réel du stage
     const nbJoursStage = stageDaysCount || 1;
@@ -712,8 +739,6 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
     const prixEffectif = stageMode === "jour"
       ? prixJourDefini
       : (configuredPrices[nbJoursStage] && configuredPrices[nbJoursStage] <= prixStageComplet ? configuredPrices[nbJoursStage] : prixStageComplet);
-
-    if (selectedChildren.length === 0 || !fam) { setStageLines([]); return; }
 
     // En mode JOUR : aucune réduction, aucun plancher. Prix jour brut par enfant.
     if (stageMode === "jour") {
@@ -938,6 +963,13 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
             onFermer={() => setShowEmailForm(false)} />
           {enrolled.length === 0 ? <p className="font-body text-sm text-slate-500 italic mb-4">Aucun</p> :
           <div className="flex flex-col gap-2 mb-4">{enrolled.map((e: any) => {
+            if (typeof e.occupationBureau === "string") {
+              const nom = rosterBureau.cle === cleBureau && (isAdmin || isMoniteur)
+                ? rosterBureau.noms[e.occupationBureau] : undefined;
+              return <div key={e.occupationBureau} className="bg-sand rounded-lg px-3 py-2 font-body text-sm">
+                {nom ? <><span className="font-semibold">{nom}</span><span className="ml-2 text-slate-500">Inscription bureau</span></> : "Place retenue par le bureau"}
+              </div>;
+            }
             // Rouge rien reçu, orange partiellement réglé, vert réglé.
             //
             // Le planning regardait le STATUT de la commande, et rangeait

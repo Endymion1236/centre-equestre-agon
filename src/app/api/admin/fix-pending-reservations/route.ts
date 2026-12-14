@@ -1,3 +1,4 @@
+import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 /**
  * GET /api/admin/fix-pending-reservations?secret=xxx
  *
@@ -34,6 +35,8 @@ export async function GET(req: NextRequest) {
   }
 
   const apply = req.nextUrl.searchParams.get("apply") === "true";
+  const refusPilote = refuserMutationMaintenancePendantPilote(apply);
+  if (refusPilote) return refusPilote;
 
   try {
     // 1. Charger toutes les résas pending_payment

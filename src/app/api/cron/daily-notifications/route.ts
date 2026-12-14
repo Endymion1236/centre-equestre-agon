@@ -1,3 +1,4 @@
+import { dossierBureauSansEncaissement, referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { URL_APP } from "@/lib/url-app";
 import { NextRequest, NextResponse } from "next/server";
 import { messageErreur } from "@/lib/message-erreur";
@@ -277,7 +278,7 @@ export async function GET(req: NextRequest) {
         // Stage déjà présent la veille → ce n'est pas le jour 1 → pas de rappel.
         if (stagesDejaEnCours.has(c.activityTitle)) continue;
         for (const e of (c.enrolled || [])) {
-          if (!e.familyId) continue;
+          if (dossierBureauSansEncaissement(e) || !e.familyId) continue;
 
           // ── Skip forfaits annuels — ils connaissent leur créneau récurrent ──
           // Un inscrit via forfait annuel a source="annuel" sur sa réservation
@@ -409,7 +410,7 @@ export async function GET(req: NextRequest) {
 
       for (const payDoc of soldePending.docs) {
         const p = payDoc.data() as any;
-        if (!p.familyEmail || !p.familyId) continue;
+        if (dossierBureauSansEncaissement(p) || !p.familyEmail || !p.familyId) continue;
 
         // Vérifier si ce paiement concerne un stage dans 7 jours
         const stageItems = (p.items || []).filter((item: any) => {
@@ -528,7 +529,7 @@ export async function GET(req: NextRequest) {
         .map(d => ({ id: d.id, ...(d.data() as any) }))
         .filter(d => {
           const cree = d.createdAt?.toDate?.();
-          return cree instanceof Date && cree < limite;
+          return !referenceCommandeBureauSansEncaissement(d.paymentId) && cree instanceof Date && cree < limite;
         })
         .sort((a, b) => (a.createdAt?.toDate?.()?.getTime() || 0) - (b.createdAt?.toDate?.()?.getTime() || 0));
 

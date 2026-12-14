@@ -6,6 +6,7 @@ import { updateDoc, addDoc, doc, getDoc, getDocs, query, where, collection, serv
 import { db } from "@/lib/firebase";
 import { emailTemplates } from "@/lib/email-templates";
 import { lignesDetailHtml } from "@/lib/email-prestations";
+import { impayesOrdinairesDeLaFamille } from "@/lib/assistant-bureau-isolation";
 import { estPrelevementSepa } from "@/lib/sepa";
 import { safeNumber, generateOrderId } from "@/lib/utils";
 import {
@@ -666,11 +667,8 @@ export function TabEncaisser({
 
       {/* Impayés de cette famille */}
       {selectedFam && (() => {
-        // Toutes les commandes non soldées de la famille
-        const allUnpaid = payments.filter(p =>
-          p.familyId === selectedFamily &&
-          (p.status === "pending" || (p.status === "partial" && (p.paidAmount || 0) < (p.totalTTC || 0)))
-        );
+        // Écarter le dossier bureau avant les totaux et toute déduction d'avoir.
+        const allUnpaid = impayesOrdinairesDeLaFamille(payments, selectedFamily);
         // Une commande a un règlement EN COURS si : SEPA programmé, chèque
         // différé enregistré, ou un encaissement déjà rattaché (acompte). On
         // ne la regroupe pas dans l'encaissement « tout d'un coup » : son

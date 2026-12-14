@@ -32,6 +32,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { dossierBureauSansEncaissement, referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { champsNiveauApresRetrait } from "@/lib/promenade-niveau";
 import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuth } from "@/lib/api-auth";
@@ -63,6 +64,10 @@ export async function POST(req: NextRequest) {
       // On ne dit pas « ce paiement appartient à quelqu'un d'autre » : ça
       // confirmerait l'existence d'une commande à qui devine un identifiant.
       return NextResponse.json({ error: "Cette commande n'existe plus." }, { status: 404 });
+    }
+    // L'annulation ordinaire ne sait pas libérer les places privées du lot.
+    if (referenceCommandeBureauSansEncaissement(payRef.id) || dossierBureauSansEncaissement(paySnap.data())) {
+      return NextResponse.json({ error: "Pour modifier cette inscription, contacte le club.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
     }
     if (p.status === "cancelled") {
       return NextResponse.json({ ok: true, dejaAnnule: true });

@@ -10,6 +10,7 @@
  * soldée sans numéro de facture est signalée à part par Cohérence.
  */
 
+import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-isolation";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { verifyAuth } from "@/lib/api-auth";
@@ -27,6 +28,9 @@ export async function POST(req: NextRequest) {
     const { paymentId } = await req.json().catch(() => ({} as any));
     if (!paymentId) return NextResponse.json({ error: "paymentId requis" }, { status: 400 });
 
+    if (referenceCommandeBureauSansEncaissement(paymentId)) {
+      return NextResponse.json({ error: "Cette commande bureau ne peut pas être recalée ici.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });
+    }
     const ref = adminDb.collection("payments").doc(String(paymentId));
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Commande introuvable" }, { status: 404 });
