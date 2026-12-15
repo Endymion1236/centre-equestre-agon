@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reperesScolairesPublics } from "../src/lib/rpi-reperes-publics";
+import { informationScolairePublique, reperesScolairesPublics } from "../src/lib/rpi-reperes-publics";
 
 const legit = {
   title: "RPI Cambernon · GS/CP · APE — provisoire",
@@ -25,4 +25,25 @@ test("seuls les repères exacts et dans la fenêtre sont projetés, sans doublon
     indicationSansReservation: true, monitor: "", maxPlaces: 0, enrolledCount: 0,
   }]);
   assert.deepEqual(reperesScolairesPublics([legit], "2027-03-10", "2027-03-15"), []);
+});
+
+test("Scolaires et section sportive partagent le filtre public, sans prix ni places", () => {
+  const source = {
+    id: "c1", date: "2027-06-03", startTime: "14:00", endTime: "16:00",
+    activityTitle: "Scolaires", activityType: "cycle", activityId: "It2MnLDLN8HTCgzYZ0eA",
+    maxPlaces: 8, enrolledCount: 3, monitor: "Prénom",
+    priceTTC: 16, details: { description: "École nommée dans le catalogue" },
+  };
+  assert.deepEqual(informationScolairePublique(source), {
+    id: "c1", date: "2027-06-03", startTime: "14:00", endTime: "16:00",
+    activityTitle: "Accueil scolaire", activityType: "information_scolaire",
+    indicationSansReservation: true, status: "groupe_scolaire", monitor: "",
+    maxPlaces: 0, enrolledCount: 0,
+  });
+  const section = informationScolairePublique({ ...source, activityTitle: "Jean Paul II", activityId: "oruWJpiC6UOsVDprmEa5" });
+  assert.equal(section.activityTitle, "Section sportive scolaire");
+  assert.equal(section.indicationSansReservation, true);
+  assert.equal(informationScolairePublique({ ...source, activityId: "other", activityTitle: "Rencontre des sections sportives" }).activityTitle, "Section sportive scolaire");
+  const ordinary = { ...source, activityId: "other", activityType: "stage", activityTitle: "Stage Galop d’Or" };
+  assert.equal(informationScolairePublique(ordinary), ordinary);
 });

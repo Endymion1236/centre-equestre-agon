@@ -11,7 +11,7 @@ import {
   type PublicPlanningSlot,
 } from "@/lib/public-planning";
 
-import { reperesScolairesPublics, RPI_DEBUT, RPI_FIN } from "@/lib/rpi-reperes-publics";
+import { informationScolairePublique, reperesScolairesPublics, RPI_DEBUT, RPI_FIN } from "@/lib/rpi-reperes-publics";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,9 +42,11 @@ export async function GET(request: NextRequest) {
       .where("date", "<=", end)
       .get();
 
+    const afficherScolaires = request.nextUrl.searchParams.get("reperesScolaires") === "1";
     const slots = snapshot.docs
       .map((document) => toPublicPlanningSlot(document.id, document.data()))
       .filter((slot): slot is PublicPlanningSlot => slot !== null)
+      .map((slot) => afficherScolaires ? informationScolairePublique(slot) : slot)
       .sort(comparePublicPlanningSlots);
 
     // « En savoir plus sur cette activité » : la description que le club a
@@ -70,7 +72,7 @@ export async function GET(request: NextRequest) {
 
     // Affichage à la demande du seul planning public, jamais du moteur de
     // réservation ni des autres clients de cette API.
-    if (request.nextUrl.searchParams.get("reperesScolaires") === "1" && start <= RPI_FIN && end >= RPI_DEBUT) {
+    if (afficherScolaires && start <= RPI_FIN && end >= RPI_DEBUT) {
       try {
         const debut = start < RPI_DEBUT ? RPI_DEBUT : start;
         const fin = end > RPI_FIN ? RPI_FIN : end;

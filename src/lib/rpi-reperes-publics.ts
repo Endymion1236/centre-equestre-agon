@@ -40,3 +40,27 @@ export function reperesScolairesPublics(documents: Iterable<Record<string, unkno
   }
   return [...publics.values()];
 }
+
+const ACTIVITE_SCOLAIRES = "It2MnLDLN8HTCgzYZ0eA";
+const ACTIVITE_SECTION_SPORTIVE = "oruWJpiC6UOsVDprmEa5";
+
+/** Vue d'information, sans écriture sur les séances ni effet sur les inscriptions du bureau. */
+export function informationScolairePublique(slot: PublicPlanningSlot): PublicPlanningSlot {
+  const titre = slot.activityTitle.trim().toLocaleLowerCase("fr-FR");
+  const section = slot.activityId === ACTIVITE_SECTION_SPORTIVE ||
+    titre === "jean paul ii" || titre === "rencontre des sections sportives";
+  if (!section && slot.activityId !== ACTIVITE_SCOLAIRES && titre !== "scolaires") return slot;
+  return {
+    id: slot.id,
+    date: slot.date,
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    activityTitle: section ? "Section sportive scolaire" : "Accueil scolaire",
+    activityType: "information_scolaire",
+    indicationSansReservation: true,
+    status: "groupe_scolaire",
+    monitor: "",
+    maxPlaces: 0,
+    enrolledCount: 0,
+  };
+}

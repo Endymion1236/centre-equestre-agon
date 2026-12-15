@@ -260,7 +260,7 @@ export default function PlanningPublic() {
                                 <h2 className="mt-2 font-display text-lg font-bold leading-tight text-blue-950">{slot.activityTitle}</h2>
                                 <div className="mt-3 flex flex-wrap items-center gap-2 font-body text-xs text-slate-600">
                                   <Clock size={13} aria-hidden="true" />{slot.startTime}–{slot.endTime}
-                                  <span className="font-semibold">Non réservable en ligne</span>
+                                  <span className="font-semibold">{slot.status === "groupe_scolaire" ? "Réservé au groupe" : "Non réservable en ligne"}</span>
                                 </div>
                               </div>
                             );
