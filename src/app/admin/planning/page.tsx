@@ -153,6 +153,7 @@ export default function PlanningPage() {
 
   // ─── RDV Pro ───
   const [rdvPros, setRdvPros] = useState<any[]>([]);
+  const [erreurLectureRdv, setErreurLectureRdv] = useState(false);
   const [showRdvForm, setShowRdvForm] = useState(false);
   const [rdvForm, setRdvForm] = useState({ title: "", date: "", startTime: "09:00", endTime: "10:00", category: "veterinaire", notes: "", reminderEmail: "", reminderDays: 1 });
 
@@ -240,7 +241,11 @@ export default function PlanningPage() {
       try {
         const rS = await getDocs(collection(db, "rdv_pro"));
         setRdvPros(rS.docs.map(d => ({ id: d.id, ...d.data() })));
-      } catch { setRdvPros([]); }
+        setErreurLectureRdv(false);
+      } catch {
+        setRdvPros([]);
+        setErreurLectureRdv(true);
+      }
     } catch(e) { console.error(e); }
     setLoading(false);
   };
@@ -1122,6 +1127,11 @@ export default function PlanningPage() {
         </div>
       )}
 
+      {!loading && erreurLectureRdv && (viewMode === "week" || viewMode === "day") && (
+        <p role="status" className="mb-3 rounded-lg bg-amber-50 px-3 py-2 font-body text-xs text-amber-950">
+          Les repères scolaires n’ont pas pu être chargés. Les autres créneaux restent affichés.
+        </p>
+      )}
       {viewMode === "week" && (
         <WeekView
           loading={loading}
