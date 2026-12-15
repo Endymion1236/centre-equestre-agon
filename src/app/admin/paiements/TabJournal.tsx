@@ -8,7 +8,7 @@ import { createEncaissement } from "@/lib/compta-encaissement";
 import { Card, Badge } from "@/components/ui";
 import { Loader2, Search } from "lucide-react";
 import { paymentModes } from "./types";
-import { preparerJournal, libelleReglementGroupe, etatsCorrection, peutRetablir } from "./journal-utils";
+import { preparerJournal, libelleReglementGroupe, etatsCorrection, peutRetablir, modesEnVigueur, avertissementCorrectionSepa } from "./journal-utils";
 
 interface TabJournalProps {
   loading: boolean;
@@ -49,6 +49,8 @@ export function TabJournal({ loading, payments, encaissements, toast, refreshAll
       await updateDoc(paymentRef, {
         paidAmount: Math.max(0, totalEnc),
         status: totalEnc >= totalTTC ? "paid" : totalEnc > 0 ? "partial" : "pending",
+        // Mode affiché dans l'Historique : celui des écritures non annulées.
+        ...modesEnVigueur(encSnap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       });
     }
   };
@@ -275,6 +277,10 @@ export function TabJournal({ loading, payments, encaissements, toast, refreshAll
                 className="w-full px-3 py-2 rounded-lg border border-blue-500/8 font-body text-sm bg-cream mb-3">
                 {paymentModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
               </select>
+              {(() => {
+                const alerte = avertissementCorrectionSepa(correctionMode, correctionEnc.mode, safeNumber(correctionMontant));
+                return alerte ? <div className="font-body text-xs text-orange-800 bg-orange-50 border border-orange-200 rounded-lg p-2.5 -mt-1 mb-3">{alerte}</div> : null;
+              })()}
 
               <div className="font-body text-xs font-semibold text-blue-800 mb-2">Référence</div>
               <input value={correctionRef} onChange={(event) => setCorrectionRef(event.target.value)} placeholder="N° chèque, réf virement..."

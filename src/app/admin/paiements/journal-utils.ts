@@ -182,3 +182,26 @@ export function peutRetablir(
   }
   return { ok: true, original };
 }
+
+/**
+ * Modes de règlement encore en vigueur sur une commande : écritures positives
+ * non contre-passées. Après « Corriger » CB → autre mode, la commande gardait
+ * « CB (terminal) » dans l'Historique (DUHEM, 12/2026).
+ */
+export function modesEnVigueur(encaissements: any[]): { paymentMode: string; paymentModes: string[] } {
+  const { annulees } = etatsCorrection(encaissements);
+  const modes = [...new Set((encaissements || [])
+    .filter((e) => (Number(e?.montant) || 0) > 0 && !annulees.has(String(e?.id)) && e?.mode)
+    .map((e) => String(e.mode)))];
+  return { paymentMode: modes.length === 1 ? modes[0] : modes.length > 1 ? "mixte" : "", paymentModes: modes };
+}
+
+/**
+ * « Corriger » vers le prélèvement SEPA enregistre de l'argent reçu ; il ne
+ * programme aucun prélèvement (rien dans Prélèvements SEPA). Avertissement à
+ * l'écran, sauf si l'écriture corrigée était déjà un prélèvement.
+ */
+export function avertissementCorrectionSepa(modeChoisi: string, modeOrigine: string, montant: number): string | null {
+  if (modeChoisi !== "prelevement_sepa" || modeOrigine === "prelevement_sepa" || !(montant > 0)) return null;
+  return "Attention : ceci note un prélèvement déjà reçu sur le compte. Aucun prélèvement ne sera programmé et rien n'apparaîtra dans Prélèvements SEPA. Si la famille n'a pas encore été prélevée : mettez 0 ici (annulation pure), puis dans Impayés → Encaisser → « Prélèvement SEPA ».";
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  etatsCorrection, peutRetablir,
+  etatsCorrection, peutRetablir, modesEnVigueur, avertissementCorrectionSepa,
   libelleReglementGroupe,
   nouveauReglementGroupe,
   calculerTotauxJournal,
@@ -107,6 +107,23 @@ test("corrections : écriture annulée, contre-passation rattrapable une seule f
   assert.equal(peutRetablir(cpa, [a, b, cpa], { totalTTC: 69.9, paidAmount: 0 }).ok, false);
   const cpb = { id: "cpb", montant: -69.9, correctionDe: "b" };
   assert.equal(peutRetablir(cpa, [a, b, cpa, cpb], { totalTTC: 69.9, paidAmount: 0 }).ok, true, "les deux annulées : on peut en rétablir une");
+});
+
+
+test("modes en vigueur : CB contre-passée puis remplacée (DUHEM 12/2026)", () => {
+  const cb = { id: "cb", montant: 225, mode: "cb_terminal" };
+  const cp = { id: "cp", montant: -225, mode: "cb_terminal", correctionDe: "cb" };
+  const sepa = { id: "s", montant: 225, mode: "prelevement_sepa" };
+  assert.deepEqual(modesEnVigueur([cb, cp, sepa]), { paymentMode: "prelevement_sepa", paymentModes: ["prelevement_sepa"] });
+  assert.deepEqual(modesEnVigueur([cb, cp]), { paymentMode: "", paymentModes: [] });
+  assert.equal(modesEnVigueur([cb, { id: "c", montant: 10, mode: "especes" }]).paymentMode, "mixte");
+});
+
+test("correction vers SEPA : avertissement sauf montant 0 ou prélèvement d'origine", () => {
+  assert.ok(avertissementCorrectionSepa("prelevement_sepa", "cb_terminal", 225));
+  assert.equal(avertissementCorrectionSepa("prelevement_sepa", "cb_terminal", 0), null);
+  assert.equal(avertissementCorrectionSepa("prelevement_sepa", "prelevement_sepa", 225), null);
+  assert.equal(avertissementCorrectionSepa("virement", "cb_terminal", 225), null);
 });
 
 console.log(`\n✅ ${passes} tests passés\n`);
