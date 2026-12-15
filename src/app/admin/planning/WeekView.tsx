@@ -9,7 +9,8 @@ import BandeauVacances, { PastillesZones } from "./BandeauVacances";
 import { zonesEnVacances } from "@/lib/vacances-scolaires";
 
 import RepereScolaireCard from "./RepereScolaireCard";
-import { estCreneauScolaireAdmin, paletteScolaireAdmin, type RepereScolaire } from "./reperes-scolaires";
+import { estCreneauScolaireAdmin, type RepereScolaire } from "./reperes-scolaires";
+import CreneauScolaireCard from "./CreneauScolaireCard";
 
 interface Props {
   loading: boolean;
@@ -106,8 +107,7 @@ function CreneauCard({ c, payments, families, onSelect, onDelete, onEdit }: {
   const enrolled = c.enrolled || [];
   const fill = c.maxPlaces > 0 ? enrolled.length / c.maxPlaces : 0;
   const tone = fillTone(fill);
-  const scolaire = estCreneauScolaireAdmin(c);
-  const color = scolaire ? "#92400e" : ((c as any).color || typeColors[c.activityType] || "#64748b");
+  const color = (c as any).color || typeColors[c.activityType] || "#64748b";
 
   // Compte les cavaliers dont rien n'a été encaissé. Une commande créée mais
   // jamais réglée en fait partie : un lien de paiement envoyé n'est pas un
@@ -119,7 +119,7 @@ function CreneauCard({ c, payments, families, onSelect, onDelete, onEdit }: {
   return (
     <div
       onClick={onSelect}
-      className={`group relative cursor-pointer overflow-hidden rounded-xl border p-2.5 shadow-[0_4px_16px_rgba(12,26,46,0.045)] transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_10px_26px_rgba(12,26,46,0.1)] ${scolaire ? paletteScolaireAdmin : "border-slate-100 bg-white"}`}
+      className={`group relative cursor-pointer overflow-hidden rounded-xl border p-2.5 shadow-[0_4px_16px_rgba(12,26,46,0.045)] transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_10px_26px_rgba(12,26,46,0.1)] border-slate-100 bg-white`}
     >
       <div className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: color }} />
       <div className="pl-1">
@@ -130,7 +130,6 @@ function CreneauCard({ c, payments, families, onSelect, onDelete, onEdit }: {
           </span>
         </div>
         <div className="mt-1 font-body text-[11px] font-bold leading-tight text-blue-950">{c.activityTitle}</div>
-        {scolaire && <div className="mt-1 font-body text-[9px] font-semibold text-amber-900">Scolaires · séance au planning</div>}
         <div className="mt-0.5 truncate font-body text-[9px] text-slate-500">{c.monitor || "Moniteur à définir"}</div>
 
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100">
@@ -194,19 +193,17 @@ function CreneauCardCompact({ c, onSelect, onDelete, onEdit }: {
   const enrolled = c.enrolled || [];
   const fill = c.maxPlaces > 0 ? enrolled.length / c.maxPlaces : 0;
   const tone = fillTone(fill);
-  const scolaire = estCreneauScolaireAdmin(c);
-  const color = scolaire ? "#92400e" : ((c as any).color || typeColors[c.activityType] || "#64748b");
+  const color = (c as any).color || typeColors[c.activityType] || "#64748b";
 
   return (
     <div
       onClick={onSelect}
-      className={`group relative min-w-0 flex-1 cursor-pointer overflow-hidden rounded-xl border p-2 shadow-[0_3px_12px_rgba(12,26,46,0.04)] transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md ${scolaire ? paletteScolaireAdmin : "border-slate-100 bg-white"}`}
+      className={`group relative min-w-0 flex-1 cursor-pointer overflow-hidden rounded-xl border p-2 shadow-[0_3px_12px_rgba(12,26,46,0.04)] transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md border-slate-100 bg-white`}
     >
       <div className="absolute inset-y-0 left-0 w-0.5" style={{ backgroundColor: color }} />
       <div className="pl-0.5 pr-4">
         <div className="font-body text-[9px] font-bold" style={{ color }}>{c.startTime}</div>
         <div className="mt-0.5 break-words font-body text-[9px] font-bold leading-tight text-blue-950">{c.activityTitle}</div>
-        {scolaire && <div className="mt-1 font-body text-[8px] font-semibold text-amber-900">Scolaires</div>}
         <div className={`mt-1 font-body text-[8px] font-bold ${tone.text}`}>{enrolled.length}/{c.maxPlaces}</div>
       </div>
       <div className="absolute right-1 top-1 flex gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
@@ -331,8 +328,9 @@ export default function WeekView({
             {weekDates.map((date, index) => {
               const dateString = fmtDate(date);
               const allDaySlots = creneaux.filter((slot) => slot.date === dateString).sort(compareCreneaux);
-              const regularSlots = allDaySlots.filter((slot) => !isStageType(slot));
-              const stages = allDaySlots.filter((slot) => isStageType(slot));
+              const schoolSlots = allDaySlots.filter(estCreneauScolaireAdmin);
+              const regularSlots = allDaySlots.filter((slot) => !estCreneauScolaireAdmin(slot) && !isStageType(slot));
+              const stages = allDaySlots.filter((slot) => !estCreneauScolaireAdmin(slot) && isStageType(slot));
               const stagesByTime: Record<string, typeof stages> = {};
               stages.forEach((slot) => {
                 if (!stagesByTime[slot.startTime]) stagesByTime[slot.startTime] = [];
@@ -350,11 +348,13 @@ export default function WeekView({
               type RenderItem =
                 | { type: "stage"; startTime: string; list: typeof stages }
                 | { type: "cours"; startTime: string; group: typeof grouped[0] }
+                | { type: "seanceScolaire"; startTime: string; slot: typeof allDaySlots[number] }
                 | { type: "repereScolaire"; startTime: string; repere: RepereScolaire };
 
               const renderItems: RenderItem[] = [
                 ...Object.entries(stagesByTime).map(([startTime, list]) => ({ type: "stage" as const, startTime, list })),
                 ...grouped.map((group) => ({ type: "cours" as const, startTime: group.startTime, group })),
+                ...schoolSlots.map((slot) => ({ type: "seanceScolaire" as const, startTime: slot.startTime, slot })),
                 ...(reperesScolaires[dateString] ?? []).map((repere) => ({ type: "repereScolaire" as const, startTime: repere.startTime, repere })),
               ];
 
@@ -365,7 +365,7 @@ export default function WeekView({
                 };
                 const difference = toMinutes(first.startTime) - toMinutes(second.startTime);
                 if (difference !== 0) return difference;
-                const rang = { cours: 0, stage: 1, repereScolaire: 2 };
+                const rang = { cours: 0, stage: 1, seanceScolaire: 2, repereScolaire: 3 };
                 return rang[first.type] - rang[second.type];
               });
 
@@ -382,6 +382,18 @@ export default function WeekView({
 
                     if (item.type === "repereScolaire") {
                       return <RepereScolaireCard key={`school-${item.repere.id}`} repere={item.repere} compact />;
+                    }
+
+                    if (item.type === "seanceScolaire") {
+                      const slot = item.slot;
+                      return <CreneauScolaireCard
+                        key={slot.id}
+                        creneau={slot}
+                        compact
+                        onSelect={() => onSelectCreneau(slot)}
+                        onDelete={() => onOpenDelete(slot)}
+                        onEdit={() => onOpenEdit(slot)}
+                      />;
                     }
 
                     if (item.group.items.length > 1) {
