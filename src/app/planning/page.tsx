@@ -14,6 +14,7 @@ import { Apparition } from "@/components/public/Animations";
 type Creneau = PublicPlanningSlot;
 
 const TYPE_LABELS: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  information_scolaire: { label: "Scolaires", color: "#475569", bg: "#f8fafc", border: "#e2e8f0" },
   cours: { label: "Cours", color: "#1d4ed8", bg: "#eff6ff", border: "#bfdbfe" },
   balade: { label: "Balade", color: "#15803d", bg: "#f0fdf4", border: "#bbf7d0" },
   stage: { label: "Stage", color: "#b45309", bg: "#fffbeb", border: "#fde68a" },
@@ -114,7 +115,7 @@ export default function PlanningPublic() {
         const end = localDateString(days[6]);
         const shouldFindNextWeek = weekOffset === 0 && !didSelectInitialWeek.current;
         const queryEnd = shouldFindNextWeek ? addCalendarDays(end, 35) : end;
-        const response = await fetch(`/api/public/planning?start=${start}&end=${queryEnd}`, { cache: "no-store" });
+        const response = await fetch(`/api/public/planning?start=${start}&end=${queryEnd}&reperesScolaires=1`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Planning public indisponible (${response.status})`);
         const payload = await response.json();
         const allSlots = (Array.isArray(payload.slots) ? payload.slots : []) as Creneau[];
@@ -166,7 +167,7 @@ export default function PlanningPublic() {
   const today = localDateString(new Date());
   const upcoming = slots.filter((slot) => isUpcomingSlot(slot));
   const availablePlaces = upcoming.reduce((total, slot) => total + Math.max(0, Number(slot.maxPlaces || 0) - slot.enrolledCount), 0);
-  const nextAvailable = upcoming.find((slot) => Number(slot.maxPlaces || 0) === 0 || slot.enrolledCount < Number(slot.maxPlaces || 0));
+  const nextAvailable = upcoming.find((slot) => !slot.indicationSansReservation && (Number(slot.maxPlaces || 0) === 0 || slot.enrolledCount < Number(slot.maxPlaces || 0)));
   const displayedDays = days.filter((day) => (byDay[localDateString(day)] || []).length > 0 || localDateString(day) === today);
   const weekLabel = `${days[0].toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} au ${days[6].toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`;
 
@@ -252,6 +253,18 @@ export default function PlanningPublic() {
                           <div className="px-4 py-10 text-center"><Sparkles size={22} className="mx-auto text-blue-200" /><div className="mt-3 font-body text-xs text-slate-400">Aucun créneau publié aujourd’hui</div></div>
                         ) : daySlots.map((slot) => {
                           const info = TYPE_LABELS[slot.activityType] || TYPE_LABELS.cours;
+                          if (slot.indicationSansReservation) {
+                            return (
+                              <div key={slot.id} className="rounded-2xl bg-slate-50 p-4">
+                                <span className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-1 font-body text-[11px] font-bold uppercase tracking-wide text-slate-600">Scolaires</span>
+                                <h2 className="mt-2 font-display text-lg font-bold leading-tight text-blue-950">{slot.activityTitle}</h2>
+                                <div className="mt-3 flex flex-wrap items-center gap-2 font-body text-xs text-slate-600">
+                                  <Clock size={13} aria-hidden="true" />{slot.startTime}–{slot.endTime}
+                                  <span className="font-semibold">Non réservable en ligne</span>
+                                </div>
+                              </div>
+                            );
+                          }
                           const enrolled = slot.enrolledCount;
                           const capacity = Number(slot.maxPlaces || 0);
                           const places = capacity > 0 ? Math.max(0, capacity - enrolled) : null;

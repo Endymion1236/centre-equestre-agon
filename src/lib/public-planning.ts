@@ -33,6 +33,8 @@ export interface PublicPlanningSlot {
   priceHT?: number;
   tvaTaux?: number;
   status?: string;
+  /** Repère public, hors catalogue et hors circuit de réservation. */
+  indicationSansReservation?: true;
   /** L'inscription a la journee est-elle ouverte sur ce stage ? */
   allowDayBooking?: boolean;
   /** Tarif TTC d'une journee isolee, quand l'inscription a la journee est ouverte. */
