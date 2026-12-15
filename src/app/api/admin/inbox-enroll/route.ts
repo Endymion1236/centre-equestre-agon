@@ -19,19 +19,8 @@ import { generateOrderId } from "@/lib/utils";
 //   - Le serveur ne fait JAMAIS confiance au client pour le lien enfant↔famille.
 //     Il re-résout la famille (`familyId`), puis vérifie que `childId` figure
 //     bien dans `family.children`. Sinon → 403 (enfant non autorisé).
-//   - L'écriture se fait dans une TRANSACTION sur le créneau : on relit la
-//     capacité au dernier moment (place réellement dispo) et on refuse un
-//     créneau complet. Pas de doublon (déjà inscrit = idempotent → "already").
-//   - AUCUNE écriture financière ici. L'inscription est découplée du paiement
-//     (le lien de paiement / la déclaration d'encaissement, c'est l'étape 3).
-//     Mutation réversible : l'admin peut retirer l'entrée du créneau.
-//
-//   - Après inscription réussie, crée la COMMANDE (doc `payments` en statut
-//     "pending" — la proforma) selon la même logique que l'inscription admin :
-//     panier unique (fusion dans la commande pending la plus récente de la
-//     famille, hors échéanciers), prix AUTORITAIRE repris des créneaux,
-//     acompte/solde renseignés pour les stages (30 €/enfant). AUCUN lien de
-//     paiement envoyé — c'est une commande à régler, visible dans Paiements.
+//   - Les places et l’impayé sont validés par la même transaction.
+//     Le tarif est repris des créneaux ; aucun règlement ni lien n’est envoyé.
 //
 // Body    : { creneauIds: string[], childId: string, familyId: string }
 //           (rétro-compat : creneauId string unique accepté)
@@ -89,12 +78,11 @@ export async function POST(req: NextRequest) {
     //    d'écrire quoi que ce soit : si un seul jour est complet → rien n'est
     //    inscrit (pas d'inscription partielle qu'il faudrait facturer à tort).
     const refs = creneauIds.map((cid) => adminDb.collection("creneaux").doc(cid));
-    const joursData: {
-      date: string; startTime: string; endTime: string; titre: string; type: string; prixTTC: number | null;
-      stageGroupId: string; activityId: string; priceTTCDay: number | null; pricePerCount: Record<number, number | null>;
-    }[] = [];
     const outcome = await adminDb.runTransaction(async (tx) => {
-      joursData.length = 0; // la transaction peut être rejouée par Firestore
+      const joursData: {
+        date: string; startTime: string; endTime: string; titre: string; type: string; prixTTC: number | null;
+        stageGroupId: string; activityId: string; priceTTCDay: number | null; pricePerCount: Record<number, number | null>;
+      }[] = [];
       const snaps = await Promise.all(refs.map((r) => tx.get(r)));
       const occupations = await lireOccupationsBureau(adminDb, tx, childId);
       if (snaps.some(s => s.exists && occupations.some(o => o.id === s.id || chevauche(o, {id:s.id, date:s.get("date"), startTime:s.get("startTime"), endTime:s.get("endTime")}))))
@@ -137,53 +125,7 @@ export async function POST(req: NextRequest) {
       }
       if (toWrite === 0) return { status: "already" as const, count: 0 };
 
-      // Phase 2 — écritures (tout est validé)
-      const nowIso = new Date().toISOString();
-      const isStage0 = joursData.some((j) => j.type === "stage" || j.type === "stage_journee");
-      const firstDate0 = [...joursData].sort((a, b) => a.date.localeCompare(b.date))[0]?.date || "";
-      const stageKey0 = isStage0 ? `${joursData[0]?.titre || ""}_${firstDate0}` : null;
-      for (let i = 0; i < snaps.length; i++) {
-        const cr = snaps[i].data() as any;
-        const list: any[] = Array.isArray(cr.enrolled) ? cr.enrolled : [];
-        if (list.some((e: any) => e.childId === childId)) continue;
-        const entry: any = {
-          childId,
-          childName,
-          familyId,
-          familyName,
-          enrolledAt: nowIso,
-          presence: null,
-          // Traçabilité : inscription issue de l'assistant boîte, non encore réglée.
-          source: "boite-ia",
-          enrolledBy: auth.email || auth.uid || "",
-        };
-        if (stageKey0) entry.stageKey = stageKey0; // matching paiement précis (comme EnrollPanel)
-        tx.update(refs[i], { enrolled: [...list, entry], enrolledCount: list.length + 1 });
-      }
-      return { status: "enrolled" as const, count: toWrite };
-    });
-
-    if (outcome.status === "bureau") {
-      return NextResponse.json({error:"Ce cavalier a déjà un dossier réservé au bureau.", status:"bureau"}, {status:409});
-    }
-    if (outcome.status === "missing") {
-      return NextResponse.json(
-        { error: "Un des créneaux est introuvable ou supprimé.", status: "missing", cid: outcome.cid },
-        { status: 404 }
-      );
-    }
-    if (outcome.status === "full") {
-      return NextResponse.json(
-        { error: creneauIds.length > 1 ? "Un jour de la semaine est complet — rien n'a été inscrit." : "Créneau complet.", status: "full", cid: outcome.cid },
-        { status: 409 }
-      );
-    }
-    // ── 3. COMMANDE PROFORMA (uniquement si on vient réellement d'inscrire —
-    //    pas sur un "already", pour ne pas dupliquer au double-clic).
-    //    Même logique que l'inscription admin : panier unique par famille.
-    //    AUCUN lien de paiement envoyé ici.
-    let orderInfo: { orderId: string; totalTTC: number; merged: boolean } | null = null;
-    if (outcome.status === "enrolled") {
+      // Tous les calculs et lectures Firestore précèdent les écritures.
       const jours = [...joursData].sort((a, b) => a.date.localeCompare(b.date));
       const first = jours[0];
       const isStage = jours.some((j) => j.type === "stage" || j.type === "stage_journee");
@@ -210,9 +152,9 @@ export async function POST(req: NextRequest) {
           })();
           let groupSnap;
           if (first.stageGroupId) {
-            groupSnap = await adminDb.collection("creneaux").where("stageGroupId", "==", first.stageGroupId).get();
+            groupSnap = await tx.get(adminDb.collection("creneaux").where("stageGroupId", "==", first.stageGroupId));
           } else if (first.activityId) {
-            groupSnap = await adminDb.collection("creneaux").where("activityId", "==", first.activityId).get();
+            groupSnap = await tx.get(adminDb.collection("creneaux").where("activityId", "==", first.activityId));
           }
           if (groupSnap) {
             const weekDates = new Set<string>();
@@ -256,83 +198,107 @@ export async function POST(req: NextRequest) {
         priceTTC,
       };
 
-      try {
-        // Panier unique : fusionner dans la commande pending la plus récente
-        // de la famille (hors échéanciers), sinon créer.
-        const pendSnap = await adminDb
-          .collection("payments")
-          .where("familyId", "==", familyId)
-          .where("status", "==", "pending")
-          .get();
-        const pendingDocs = pendSnap.docs
-          .filter(d => !commandeReserveeAuBureau({...d.data(), id:d.id}))
-          .filter((d) => !((d.data() as any).echeancesTotal > 1))
-          .sort((a, b) => ((b.data() as any).date?.seconds || 0) - ((a.data() as any).date?.seconds || 0));
-        const openOrder = pendingDocs.length > 0 ? pendingDocs[0] : null;
+      let orderInfo: { orderId: string; totalTTC: number; merged: boolean };
+      // Panier unique : fusionner dans la commande pending la plus récente
+      // de la famille (hors échéanciers), sinon créer.
+      const pendSnap = await tx.get(adminDb.collection("payments")
+        .where("familyId", "==", familyId)
+        .where("status", "==", "pending"));
+      const pendingDocs = pendSnap.docs
+        .filter(d => !commandeReserveeAuBureau({...d.data(), id:d.id}))
+        .filter((d) => !((d.data() as any).echeancesTotal > 1))
+        .sort((a, b) => ((b.data() as any).date?.seconds || 0) - ((a.data() as any).date?.seconds || 0));
+      const openOrder = pendingDocs.length > 0 ? pendingDocs[0] : null;
 
-        const ACOMPTE_PAR_ENFANT = STAGE_ACOMPTE_EUROS; // source unique cgv-clauses
-        if (openOrder) {
-          const existing = openOrder.data() as any;
-          // Ne pas dupliquer l'item si exactement le même (enfant + stageKey) existe déjà.
-          const items: any[] = Array.isArray(existing.items) ? existing.items : [];
-          const dup = items.some((i: any) => i.childId === childId && i.stageKey === stageKey);
-          const mergedItems = dup ? items : [...items, item];
-          const mergedTotal = Math.round(mergedItems.reduce((s: number, i: any) => s + (i.priceTTC || 0), 0) * 100) / 100;
-          const nbStageItems = mergedItems.filter((i: any) => i.activityType === "stage" || i.activityType === "stage_journee").length;
-          await openOrder.ref.update({
-            items: mergedItems,
-            totalTTC: mergedTotal,
-            stageDate: existing.stageDate || first.date,
-            stageTitle: existing.stageTitle || first.titre,
-            ...(nbStageItems > 0 && mergedTotal > ACOMPTE_PAR_ENFANT * nbStageItems
-              ? {
-                  acompteAmount: ACOMPTE_PAR_ENFANT * nbStageItems,
-                  soldeAmount: Math.round((mergedTotal - ACOMPTE_PAR_ENFANT * nbStageItems) * 100) / 100,
-                }
-              : {}),
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-          orderInfo = { orderId: existing.orderId || openOrder.id, totalTTC: mergedTotal, merged: true };
-          console.log(`[inbox-enroll] commande FUSIONNÉE ${orderInfo.orderId} — total ${mergedTotal} € (famille ${familyId}, enfant ${childName})`);
-        } else {
-          const famEmail = (family.parentEmail || "").trim();
-          const showAcompte = isStage && priceTTC > ACOMPTE_PAR_ENFANT;
-          const orderId = generateOrderId();
-          await adminDb.collection("payments").add({
-            orderId,
-            familyId,
-            familyName,
-            familyEmail: famEmail,
-            items: [item],
-            totalTTC: priceTTC,
-            paymentMode: "",
-            paymentRef: "",
-            status: "pending",
-            paidAmount: 0,
-            stageDate: first.date,
-            stageTitle: first.titre,
-            ...(showAcompte
-              ? { acompteAmount: ACOMPTE_PAR_ENFANT, soldeAmount: Math.round((priceTTC - ACOMPTE_PAR_ENFANT) * 100) / 100 }
-              : {}),
-            source: "boite-ia",
-            date: FieldValue.serverTimestamp(),
-          });
-          orderInfo = { orderId, totalTTC: priceTTC, merged: false };
-          console.log(`[inbox-enroll] commande CRÉÉE ${orderId} — ${priceTTC} € (famille ${familyId}, enfant ${childName}, ${jours.length} jour(s)${modeJours ? ` sur ${nbJoursSemaine}` : ""})`);
-        }
-      } catch (e) {
-        // L'inscription est faite ; la commande a échoué → on le DIT à l'admin
-        // (pas d'échec silencieux) pour qu'il crée la commande à la main.
-        console.error("[inbox-enroll] commande proforma échouée:", e);
-        return NextResponse.json({
-          ok: true,
-          status: outcome.status,
-          childName,
-          creneauIds,
-          enrolledCount: outcome.count ?? 0,
-          orderError: "Inscription faite, mais la commande n'a pas pu être créée — à créer manuellement dans Paiements.",
+      const ACOMPTE_PAR_ENFANT = STAGE_ACOMPTE_EUROS; // source unique cgv-clauses
+      if (openOrder) {
+        const existing = openOrder.data() as any;
+        // Ne pas dupliquer l'item si exactement le même (enfant + stageKey) existe déjà.
+        const items: any[] = Array.isArray(existing.items) ? existing.items : [];
+        const dup = items.some((i: any) => i.childId === childId && i.stageKey === stageKey);
+        const mergedItems = dup ? items : [...items, item];
+        const mergedTotal = Math.round(mergedItems.reduce((s: number, i: any) => s + (i.priceTTC || 0), 0) * 100) / 100;
+        const nbStageItems = mergedItems.filter((i: any) => i.activityType === "stage" || i.activityType === "stage_journee").length;
+        tx.update(openOrder.ref, {
+          items: mergedItems,
+          totalTTC: mergedTotal,
+          stageDate: existing.stageDate || first.date,
+          stageTitle: existing.stageTitle || first.titre,
+          ...(nbStageItems > 0 && mergedTotal > ACOMPTE_PAR_ENFANT * nbStageItems
+            ? {
+                acompteAmount: ACOMPTE_PAR_ENFANT * nbStageItems,
+                soldeAmount: Math.round((mergedTotal - ACOMPTE_PAR_ENFANT * nbStageItems) * 100) / 100,
+              }
+            : {}),
+          updatedAt: FieldValue.serverTimestamp(),
         });
+        orderInfo = { orderId: existing.orderId || openOrder.id, totalTTC: mergedTotal, merged: true };
+      } else {
+        const famEmail = (family.parentEmail || "").trim();
+        const showAcompte = isStage && priceTTC > ACOMPTE_PAR_ENFANT;
+        const orderId = generateOrderId();
+        tx.create(adminDb.collection("payments").doc(), {
+          orderId,
+          familyId,
+          familyName,
+          familyEmail: famEmail,
+          items: [item],
+          totalTTC: priceTTC,
+          paymentMode: "",
+          paymentRef: "",
+          status: "pending",
+          paidAmount: 0,
+          stageDate: first.date,
+          stageTitle: first.titre,
+          ...(showAcompte
+            ? { acompteAmount: ACOMPTE_PAR_ENFANT, soldeAmount: Math.round((priceTTC - ACOMPTE_PAR_ENFANT) * 100) / 100 }
+            : {}),
+          source: "boite-ia",
+          date: FieldValue.serverTimestamp(),
+        });
+        orderInfo = { orderId, totalTTC: priceTTC, merged: false };
       }
+
+      // Places et commande : une seule validation Firestore.
+      const nowIso = new Date().toISOString();
+      const isStage0 = joursData.some((j) => j.type === "stage" || j.type === "stage_journee");
+      const firstDate0 = [...joursData].sort((a, b) => a.date.localeCompare(b.date))[0]?.date || "";
+      const stageKey0 = isStage0 ? `${joursData[0]?.titre || ""}_${firstDate0}` : null;
+      for (let i = 0; i < snaps.length; i++) {
+        const cr = snaps[i].data() as any;
+        const list: any[] = Array.isArray(cr.enrolled) ? cr.enrolled : [];
+        if (list.some((e: any) => e.childId === childId)) continue;
+        const entry: any = {
+          childId,
+          childName,
+          familyId,
+          familyName,
+          enrolledAt: nowIso,
+          presence: null,
+          // Traçabilité : inscription issue de l'assistant boîte, non encore réglée.
+          source: "boite-ia",
+          enrolledBy: auth.email || auth.uid || "",
+        };
+        if (stageKey0) entry.stageKey = stageKey0; // matching paiement précis (comme EnrollPanel)
+        tx.update(refs[i], { enrolled: [...list, entry], enrolledCount: list.length + 1 });
+      }
+      return { status: "enrolled" as const, count: toWrite, order: orderInfo };
+    });
+
+    if (outcome.status === "bureau") {
+      return NextResponse.json({error:"Ce cavalier a déjà un dossier réservé au bureau.", status:"bureau"}, {status:409});
+    }
+    if (outcome.status === "missing") {
+      return NextResponse.json(
+        { error: "Un des créneaux est introuvable ou supprimé.", status: "missing", cid: outcome.cid },
+        { status: 404 }
+      );
+    }
+    if (outcome.status === "full") {
+      return NextResponse.json(
+        { error: creneauIds.length > 1 ? "Un jour de la semaine est complet — rien n'a été inscrit." : "Créneau complet.", status: "full", cid: outcome.cid },
+        { status: 409 }
+      );
     }
 
     // "enrolled" ou "already" → succès
@@ -342,7 +308,7 @@ export async function POST(req: NextRequest) {
       childName,
       creneauIds,
       enrolledCount: outcome.count ?? 0,
-      order: orderInfo,
+      order: outcome.status === "enrolled" ? outcome.order : null,
     });
   } catch (e: any) {
     console.error("[inbox-enroll]", e);
