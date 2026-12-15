@@ -218,6 +218,18 @@ console.log("\n✓ Cas limites :");
     soldeeSansStatut.etat === "regle", soldeeSansStatut.etat);
 }
 
+
+{
+  // Séance mise en prélèvement SEPA, remise pas encore déposée (ANDRIEU 12/2026).
+  const cmd = [{ id: "s1", familyId: "favory", status: "sepa_scheduled", paymentMode: "prelevement_sepa", paidAmount: 0, totalTTC: 25,
+    items: [{ childId: "c1", activityTitle: CRENEAU.activityTitle, creneauId: "cr1", stageKey: INSCRIT.stageKey }] }];
+  const st = statutPaiementCavalier(INSCRIT, cmd, CRENEAU);
+  assert("SEPA programmé : toujours rouge (rien encaissé)", st.etat === "impaye", st.etat);
+  assert("SEPA programmé : le libellé le dit", st.label === "SEPA programmé", st.label);
+  const remis = statutPaiementCavalier(INSCRIT, [{ ...cmd[0], status: "paid", paidAmount: 25 }], CRENEAU);
+  assert("remise déposée : vert", remis.etat === "regle", remis.etat);
+}
+
 console.log(`\n──────────────────────────────────────────────────────────────`);
 console.log(`  ${passed} réussis, ${failed} échoués`);
 if (failed > 0) {

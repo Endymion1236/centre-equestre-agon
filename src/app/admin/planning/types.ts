@@ -443,6 +443,13 @@ export function statutPaiementCavalier(
     );
   }
 
+  // Prélèvement SEPA programmé, pas encore remis à la banque : toujours rien
+  // d'encaissé (rouge), mais le libellé dit que le règlement est en route
+  // (ANDRIEU 12/2026, « non réglé » alors qu'il était mis en prélèvement).
+  if (commandes.some((p: any) => p.status === "sepa_scheduled" || p.paymentMode === "prelevement_sepa")) {
+    return habiller("impaye", "SEPA programmé",
+      `Prélèvement SEPA programmé, pas encore encaissé — ${eur(total)}. Passe au vert au dépôt de la remise (Paiements › Prélèvements SEPA).`);
+  }
   return habiller("impaye", "non réglé", `Rien d'encaissé — ${eur(total)} dus ${portee}.`);
 }
 
