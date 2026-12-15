@@ -21,3 +21,11 @@ test("repères admin séparés des créneaux, par jour et sans coordonnées", ()
     ],
   });
 });
+test("repère le scolaire sans modifier les catégories ou places", async () => {
+  const { estCreneauScolaireAdmin } = await import("../../src/app/admin/planning/reperes-scolaires");
+  assert.equal(estCreneauScolaireAdmin({ activityTitle: "Scolaires" }), true);
+  assert.equal(estCreneauScolaireAdmin({ activityTitle: "Jean Paul II" }), true);
+  assert.equal(estCreneauScolaireAdmin({ activityTitle: "Rencontre des sections sportives" }), true);
+  assert.equal(estCreneauScolaireAdmin({ activityTitle: "Groupe école", activityId: "It2MnLDLN8HTCgzYZ0eA" }), true);
+  assert.equal(estCreneauScolaireAdmin({ activityTitle: "Cours Galop 3" }), false);
+});
