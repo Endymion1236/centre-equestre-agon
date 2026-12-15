@@ -134,3 +134,38 @@ export function prochainesVacances(jour: string, calendrier: PeriodeScolaire[] =
   const semaines = Math.round(ecartJours(depuis, p.debut) / 7);
   return { nom: p.nom, zones: suiviesDe(p, zonesSuivies), debut: p.debut, semaines, libelle: `${listeZones(suiviesDe(p, zonesSuivies), p.zones.length === 3)} · ${p.nom} à partir du ${fr(p.debut)}${semaines >= 1 ? ` (dans ${semaines} semaine${semaines > 1 ? "s" : ""})` : ""}` };
 }
+
+export interface JourCalendrier {
+  /** AAAA-MM-JJ. */
+  jour: string;
+  /** Jour du mois affiché (sinon : fin du mois précédent ou début du suivant). */
+  duMois: boolean;
+  zones: Zone[];
+  /** Nom des vacances (« Noël »…), pour l'infobulle. */
+  vacances: string | null;
+}
+
+/**
+ * Grille d'un mois pour le petit calendrier « Aller à une date » du planning
+ * (demande du 15/12/2026) : semaines du lundi au dimanche, zones suivies en
+ * vacances chaque jour. `mois` de 1 à 12.
+ */
+export function grilleMois(annee: number, mois: number, calendrier: PeriodeScolaire[] = CALENDRIER_SCOLAIRE, zonesSuivies: Zone[] = ZONES_SUIVIES): JourCalendrier[][] {
+  const premier = new Date(Date.UTC(annee, mois - 1, 1, 12));
+  const decalage = (premier.getUTCDay() + 6) % 7;
+  const t = new Date(premier);
+  t.setUTCDate(1 - decalage);
+  const semaines: JourCalendrier[][] = [];
+  do {
+    const semaine: JourCalendrier[] = [];
+    for (let i = 0; i < 7; i++) {
+      const jour = t.toISOString().slice(0, 10);
+      const zones = zonesEnVacances(jour, calendrier, zonesSuivies);
+      const p = zones.length ? calendrier.find((x) => jour >= x.debut && jour < x.reprise && x.zones.some((z) => zones.includes(z))) : null;
+      semaine.push({ jour, duMois: t.getUTCMonth() === mois - 1, zones, vacances: p ? p.nom : null });
+      t.setUTCDate(t.getUTCDate() + 1);
+    }
+    semaines.push(semaine);
+  } while (t.getUTCMonth() === mois - 1);
+  return semaines;
+}

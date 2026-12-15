@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Loader2, Plus, Settings, Trash2, Users } from "lucide-react";
 import { fmtDate, fmtDateFR, fmtMonthFR, typeColors, compareCreneaux, statutPaiementCavalier } from "./types";
 import type { Creneau } from "./types";
-import { dateSaisieComplete } from "@/lib/date-saisie";
+import CalendrierVacances from "./CalendrierVacances";
 import { nomActuelInscrit } from "./enroll-panel-utils";
 import BandeauVacances, { PastillesZones } from "./BandeauVacances";
 import { zonesEnVacances } from "@/lib/vacances-scolaires";
@@ -259,28 +259,20 @@ export default function WeekView({
           <div className="font-body text-[11px] text-slate-400">
             {weekDates[0].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} → {weekDates[6].toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
           </div>
-          <input
-            type="date"
-            title="Aller à cette date"
-            aria-label="Aller à une date"
-            className="mt-0.5 border border-slate-200 bg-slate-50 px-2 py-1 font-body text-[10px] text-slate-500"
-            onChange={(event) => {
-              // Ne réagir qu'à une date complète : le champ émet un événement à
-              // chaque frappe, et l'année arrive par la gauche (0002, 0020,
-              // 0202, 2026). Sans ce filtre on naviguait vers « Octobre 1902 »,
-              // et la remise à zéro du champ ci-dessous coupait la saisie.
-              const picked = dateSaisieComplete(event.target.value);
-              if (!picked) return;
+          <CalendrierVacances
+            depart={fmtDate(weekDates[0])}
+            jours={weekDates.map(fmtDate)}
+            onChoisir={(picked) => {
               const today = new Date();
               today.setHours(0, 0, 0, 0);
               const pickedDow = (picked.getDay() + 6) % 7;
               const pickedMonday = new Date(picked);
               pickedMonday.setDate(picked.getDate() - pickedDow);
+              pickedMonday.setHours(0, 0, 0, 0);
               const todayDow = (today.getDay() + 6) % 7;
               const todayMonday = new Date(today);
               todayMonday.setDate(today.getDate() - todayDow);
               onPickDate(Math.round((pickedMonday.getTime() - todayMonday.getTime()) / (7 * 86400000)));
-              event.target.value = "";
             }}
           />
         </div>

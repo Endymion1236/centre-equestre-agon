@@ -3,7 +3,7 @@
  *   npx tsx tests/unit/vacances-scolaires.test.ts
  */
 import assert from "node:assert/strict";
-import { CALENDRIER_SCOLAIRE, prochainesVacances, vacancesDeLaSemaine, zonesEnVacances } from "../../src/lib/vacances-scolaires";
+import { CALENDRIER_SCOLAIRE, prochainesVacances, vacancesDeLaSemaine, zonesEnVacances, grilleMois } from "../../src/lib/vacances-scolaires";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -60,6 +60,26 @@ test("semaine sans vacances : les prochaines, avec le délai", () => {
 test("dates à confirmer signalées", () => {
   const v = vacancesDeLaSemaine(semaine("2028-02-21"));
   assert.ok(v.some((x) => x.aConfirmer && /à confirmer/.test(x.libelle)));
+});
+
+
+test("grille de décembre 2026 : lundi en tête, Noël coloré (zones B et C)", () => {
+  const g = grilleMois(2026, 12);
+  assert.equal(g[0][0].jour, "2026-11-30");
+  assert.equal(g[0][0].duMois, false);
+  assert.equal(g[g.length - 1][6].jour, "2027-01-03");
+  const noel = g.flat().find((j) => j.jour === "2026-12-25")!;
+  assert.deepEqual(noel.zones, ["B", "C"]);
+  assert.equal(noel.vacances, "Noël");
+  const avant = g.flat().find((j) => j.jour === "2026-12-15")!;
+  assert.deepEqual(avant.zones, []);
+  assert.equal(avant.vacances, null);
+});
+
+test("grille : un mois qui commence un lundi ne garde pas de semaine vide", () => {
+  const g = grilleMois(2027, 2); // 1er février 2027 = lundi
+  assert.equal(g[0][0].jour, "2027-02-01");
+  assert.ok(g.every((s) => s.some((j) => j.duMois)));
 });
 
 console.log(`\n✅ ${passes} tests passés`);

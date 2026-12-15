@@ -9,7 +9,6 @@ import { useAgentContext } from "@/hooks/useAgentContext";
 import { duplicateWeekCreneaux } from "@/lib/planning-services";
 import { Card, Badge } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
-import { dateSaisieComplete } from "@/lib/date-saisie";
 import {
   fetchVacationPeriods,
   fetchDiscountSettings,
@@ -34,6 +33,7 @@ import EditCreneauModal from "./EditCreneauModal";
 import DuplicateCreneauModal from "./DuplicateCreneauModal";
 import MareesBandeau from "@/components/MareesBandeau";
 import BandeauVacances from "./BandeauVacances";
+import CalendrierVacances from "./CalendrierVacances";
 import MonthView from "./MonthView";
 import TimelineView from "./TimelineView";
 import WeekView from "./WeekView";
@@ -1161,13 +1161,9 @@ export default function PlanningPage() {
           <div className="order-1 sm:order-none w-full sm:w-auto min-w-0 flex flex-col items-center gap-1 text-center">
             <div className="font-display text-lg font-bold text-blue-800 capitalize">{currentDay.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</div>
             <div className="font-body text-xs text-slate-600">{dayCreneaux.length} créneau{dayCreneaux.length>1?"x":""}</div>
-            <input type="date" title="Aller à cette date"
-              className="font-body text-xs px-2 py-1 rounded-lg border border-gray-200 bg-white cursor-pointer focus:border-blue-400 focus:outline-none text-slate-500"
-              onChange={e => {
-                // Même règle que la vue Semaine : on n'agit qu'une fois la
-                // date complète (cf. lib/date-saisie).
-                const picked = dateSaisieComplete(e.target.value);
-                if (!picked) return;
+            <CalendrierVacances depart={fmtDate(currentDay)} jours={[fmtDate(currentDay)]}
+              onChoisir={picked => {
+                picked.setHours(0,0,0,0);
                 const today = new Date(); today.setHours(0,0,0,0);
                 setDayOffset(Math.round((picked.getTime() - today.getTime()) / 86400000));
               }}/>
