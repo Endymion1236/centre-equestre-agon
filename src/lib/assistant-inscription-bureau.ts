@@ -1,4 +1,4 @@
-import { configControleNominatif, configSuiviNominatif, configAdmissionNominative, attestationAdmissionCorrespond, suspensionMaintenanceReelle, modeRecetteBureauCompatible, SOURCE_INSCRIPTION_REELLE } from "./assistant-bureau-controle-nominatif";
+import { configControleNominatif, configSuiviNominatif, configLectureSuiviNominatif, configAdmissionNominative, attestationAdmissionCorrespond, suspensionMaintenanceReelle, modeRecetteBureauCompatible, SOURCE_INSCRIPTION_REELLE } from "./assistant-bureau-controle-nominatif";
 import { perimetreBureauRecette } from "@/lib/assistant-bureau-perimetre-recette";
 import {createHash,randomUUID} from "node:crypto";
 import {FieldValue} from "firebase-admin/firestore";
@@ -60,10 +60,10 @@ export function muterDossierNominatif(jeton:string,action:"confirmer"|"annuler",
     return Promise.resolve(refus("indisponible"));
   return consulterDossier(action==="confirmer"?"valider_controle":"annuler",cfg.dossier,jeton,undefined,confirmation,true);
 }
-export function relireDossierNominatif(jeton:string){
-  const cfg=configSuiviNominatif();
+export function relireDossierNominatif(jeton:string,reference?:string){
+  const cfg=configLectureSuiviNominatif(reference);
   if(!cfg)return Promise.resolve(refus("indisponible"));
-  return consulterDossier("lire",cfg.dossier,jeton,undefined,undefined,true);
+  return consulterDossier("lire",cfg.dossier,jeton,undefined,undefined,true,reference!==undefined);
 }
 
 type Action = "valider_controle"|"controle"|"lire"|"preparer"|"retenir"|"liberer"|"inscrire"|"inscrire_direct"|"annuler";
@@ -72,10 +72,11 @@ export function actionDossierBureau(action:Exclude<Action,"lire"|"controle"|"val
   return consulterDossier(action,casConfigure(),jeton,date);
 }
 
-async function consulterDossier(action:Action,demandeId:string,jeton:string,dateRecette?:Date,confirmation?:string,operationReelle=false){
+async function consulterDossier(action:Action,demandeId:string,jeton:string,dateRecette?:Date,confirmation?:string,operationReelle=false,lectureCiblee=false){
   const armement=configAdmissionNominative();
   const production=action==="controle"?configControleNominatif():!operationReelle?null:
-    action==="valider_controle"?armement:configSuiviNominatif();
+    action==="valider_controle"?armement:
+      action==="lire"&&lectureCiblee?configLectureSuiviNominatif(demandeId):configSuiviNominatif();
   if(operationReelle&&!production)return refus("indisponible");
   const sourceCommande=production?SOURCE_INSCRIPTION_REELLE:"assistant-bureau-recette";
   if((!production&&!perimetreBureauRecette())||!id(demandeId)||!jeton||jeton.length>10000)
@@ -139,7 +140,7 @@ async function consulterDossier(action:Action,demandeId:string,jeton:string,date
           dossier:{titre,calendrier:calendrier.map((j:{date:string;startTime:string;endTime:string})=>({
             date:j.date,startTime:j.startTime,endTime:j.endTime})),tarifCentimes:tarif,
             statutInscription:annule?"annule_non_encaisse" as const:"inscrit_non_encaisse" as const,
-            statutReglement:"non_encaisse" as const,annulationDisponible:!annule&&autoriserAnnulation}});
+            statutReglement:"non_encaisse" as const,annulationDisponible:!lectureCiblee&&!annule&&autoriserAnnulation}});
         if(action==="lire")return rendre(!confirme,true);
         if(!autoriserAnnulation)return refus("validation_bureau_requise");
         const seances=await tx.getAll(...ids.map(i=>creneaux.doc(i)));
@@ -385,6 +386,12 @@ async function consulterDossier(action:Action,demandeId:string,jeton:string,date
       return refus("pas_de_dossier");
     if(action==="liberer")return resultat("aucune_place_reservee",true);
     if(action==="inscrire")return refus("retenue_requise");
+    if (suiviActif && (action === "controle" || action === "valider_controle")) {
+      // Un verrou reste propre à son dossier. Lire les quatre avant toute
+      // écriture et conserver tx.create pour la garantie d'unicité.
+      const verrous = await tx.getAll(...ids.map(id => db.collection("assistant-creneau-bureau-verrous").doc(id)));
+      if (verrous.some(v => v.exists)) return refus("creneau_bureau_protege");
+    }
     const commandes=await tx.get(db.collection("payments").where("familyId","==",d.familyId)
       .where("status","in",["pending","partial"]).limit(1));
     if(!commandes.empty)return refus("commande_a_verifier");

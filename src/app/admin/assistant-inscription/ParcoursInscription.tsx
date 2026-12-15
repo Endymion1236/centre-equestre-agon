@@ -27,6 +27,7 @@ const erreurs: Record<string, string> = {
   deja_present: "Ce cavalier figure déjà sur un des créneaux. Vérifiez le dossier.",
   occupation_bureau: "Une retenue existe déjà pour ce cavalier.",
   priorite_attente: "Une place est prioritaire pour la liste d’attente.",
+  creneau_bureau_protege: "Une des séances est protégée par un autre dossier du bureau. Aucune place n’a été réservée.",
   commande_a_verifier: "Le bureau doit contrôler une commande non soldée avant de continuer.",
   rejeu_a_verifier: "L’état des places a changé. Vérifiez le dossier avant de réessayer.",
   retenue_expiree: "Le délai de retenue est écoulé. Ne confirmez pas ce dossier avant la libération des places.",
@@ -36,7 +37,10 @@ const erreurs: Record<string, string> = {
 };
 const style = "rounded-lg border border-blue-800 px-3 py-2 text-blue-900 font-semibold disabled:opacity-50";
 
-export function ParcoursInscription({ direct, lectureSeule = false, validationGroupee = false, nominatif = false }: { direct: boolean; lectureSeule?: boolean; validationGroupee?: boolean; nominatif?: boolean }) {
+export function ParcoursInscription({ direct, lectureSeule = false, validationGroupee = false, nominatif = false, historique = false }: { direct: boolean; lectureSeule?: boolean; validationGroupee?: boolean; nominatif?: boolean; historique?: boolean }) {
+  const [reference, setReference] = useState("");
+  const [lectureHistorique, setLectureHistorique] = useState(false);
+  const actionsBloquees = lectureSeule || lectureHistorique;
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const [confirmerAnnulation, setConfirmerAnnulation] = useState(false);
   const [occupe, setOccupe] = useState(false);
@@ -45,7 +49,7 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
 
   async function confirmerLot() {
     const confirmation=nominatif?dossier?.confirmationNominative:validationGroupee?dossier?.confirmationRecette:undefined;
-    if (lectureSeule || !confirmation) return;
+    if (actionsBloquees || !confirmation) return;
     setOccupe(true);
     setErreur("");
     setMessage("");
@@ -68,8 +72,13 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
     } finally { setOccupe(false); }
   }
 
-  async function agir(action?: Action, suivi = false) {
-    if (lectureSeule && action) return;
+  async function agir(action?: Action, suivi = false, referenceSuivi?: string) {
+    if ((actionsBloquees || referenceSuivi !== undefined) && action) return;
+    if (referenceSuivi !== undefined && (!nominatif || !historique || !/^[-_a-zA-Z0-9]{1,128}$/.test(referenceSuivi))) return;
+    if (!action) {
+      setDossier(null);
+      setLectureHistorique(referenceSuivi !== undefined);
+    }
     setOccupe(true);
     setConfirmerAnnulation(false);
     setErreur("");
@@ -78,13 +87,14 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
       const nomSuivi=nominatif&&(suivi||action==="annuler");
       const modeControle=!nomSuivi&&(lectureSeule||nominatif||(validationGroupee&&!action&&!suivi));
       const cible=nomSuivi?"/api/admin/assistant-admission-nominative":modeControle?"/api/admin/assistant-controle-nominatif":endpoint;
-      const rep = await authFetch(cible, action ? {
+      const url = referenceSuivi === undefined ? cible : cible+"?"+new URLSearchParams({dossier:referenceSuivi});
+      const rep = await authFetch(url, action ? {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
       } : { cache: "no-store" });
       const data = await rep.json();
       if (!rep.ok) {
         setDossier(null);
-        setErreur(data.erreur === "indisponible" && lectureSeule ? "Le contrôle n’est pas ouvert." : erreurs[data.erreur] || "Le dossier n’a pas pu être vérifié.");
+        setErreur(referenceSuivi !== undefined ? "Impossible de relire ce dossier avec ce compte." : data.erreur === "indisponible" && lectureSeule ? "Le contrôle n’est pas ouvert." : erreurs[data.erreur] || "Le dossier n’a pas pu être vérifié.");
         return;
       }
       const d = action || nomSuivi ? data.dossier : data;
@@ -97,7 +107,7 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
       if (action === "liberer") setMessage("Les quatre places ont été libérées.");
     } catch {
       setDossier(null);
-      setErreur("Résultat non confirmé. Relisez le dossier avant de réessayer.");
+      setErreur(referenceSuivi !== undefined ? "La lecture n’a pas abouti. Réessayez." : "Résultat non confirmé. Relisez le dossier avant de réessayer.");
     } finally { setOccupe(false); }
   }
   return <section aria-labelledby="titre-inscription" className="space-y-4 rounded-xl border border-blue-200 bg-white p-5 text-slate-900">
@@ -110,7 +120,21 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
         <button type="button" className={style} disabled={occupe} onClick={() => agir(undefined,true)}>{nominatif?"Relire l’inscription":"Relire une inscription de test"}</button>}
       {!lectureSeule && !validationGroupee && !nominatif && !dossier && <button type="button" className={style} disabled={occupe} onClick={() => agir("preparer")}>Vérifier et préparer</button>}
     </div>
+    {nominatif && historique && <form className="space-y-2 border-t border-blue-100 pt-4" onSubmit={event => {
+      event.preventDefault();
+      void agir(undefined,true,reference.trim());
+    }}>
+      <label htmlFor="reference-dossier-suivi" className="block font-semibold">Référence d’un autre dossier</label>
+      <p className="text-sm text-slate-600">Consultez ses dates, son tarif et son statut sans modifier l’inscription.</p>
+      <div className="flex flex-wrap gap-2">
+        <input id="reference-dossier-suivi" name="reference-dossier" maxLength={128}
+          value={reference} disabled={occupe} onChange={event => setReference(event.target.value)} autoComplete="off"
+          className="min-w-0 w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2" />
+        <button type="submit" className={style} disabled={occupe || !/^[-_a-zA-Z0-9]{1,128}$/.test(reference.trim())}>Consulter ce dossier</button>
+      </div>
+    </form>}
     {dossier && <div className="space-y-3">
+      {lectureHistorique && <p className="text-sm font-semibold text-blue-800">Dossier consulté en lecture seule</p>}
       <h2 className="font-semibold">{dossier.titre}</h2>
       <ul className="space-y-1">
         {dossier.calendrier.map(j => <li key={j.date}>{formatDate.format(new Date(j.date+"T12:00:00Z"))} · {j.startTime}–{j.endTime}</li>)}
@@ -120,17 +144,17 @@ export function ParcoursInscription({ direct, lectureSeule = false, validationGr
         : dossier.statutInscription === "inscrit_non_encaisse"
           ? (nominatif?"Inscrit, sans encaissement.":"Inscrit en test, commande non réglée.")
         : dossier.statutInscription === "annule_non_encaisse" ? "Inscription annulée, sans paiement ni facture." : "Aucune place réservée."}</p>
-      {!lectureSeule && dossier.statutInscription === "places_retenues" && <div className="flex flex-wrap gap-2">
+      {!actionsBloquees && dossier.statutInscription === "places_retenues" && <div className="flex flex-wrap gap-2">
         <button type="button" className={style} disabled={occupe} onClick={() => agir("inscrire")}>Inscrire sans encaisser en test</button>
         <button type="button" className={style} disabled={occupe} onClick={() => agir("liberer")}>Libérer les quatre places</button>
       </div>}
-      {!lectureSeule && dossier.statutInscription === "inscrit_non_encaisse" && dossier.statutReglement === "non_encaisse" && dossier.annulationDisponible !== false &&
+      {!actionsBloquees && dossier.statutInscription === "inscrit_non_encaisse" && dossier.statutReglement === "non_encaisse" && dossier.annulationDisponible !== false &&
         (confirmerAnnulation ?
           <div className="flex flex-wrap gap-2">
             <button type="button" className={style} disabled={occupe} onClick={() => agir("annuler")}>Confirmer l’annulation des quatre matinées</button>
             <button type="button" className={style} disabled={occupe} onClick={() => setConfirmerAnnulation(false)}>Garder l’inscription</button>
           </div> : <button type="button" className={style} disabled={occupe} onClick={() => setConfirmerAnnulation(true)}>{nominatif?"Annuler l’inscription":"Annuler l’inscription test"}</button>)}
-      {!lectureSeule && (nominatif?dossier.confirmationNominative:validationGroupee&&dossier.confirmationRecette) &&
+      {!actionsBloquees && (nominatif?dossier.confirmationNominative:validationGroupee&&dossier.confirmationRecette) &&
         <button type="button" className={style} disabled={occupe} onClick={confirmerLot}>{nominatif?"Confirmer les quatre matinées sans encaisser":"Valider les quatre matinées sans encaisser en test"}</button>}
       {!lectureSeule && !validationGroupee && !nominatif && dossier.statutInscription === "aucune_place_reservee" &&
         <button type="button" className={style} disabled={occupe} onClick={() => agir(direct ? "inscrire_direct" : "retenir")}>{direct ? "Inscrire sans encaisser en test" : "Retenir les quatre places en test"}</button>}
