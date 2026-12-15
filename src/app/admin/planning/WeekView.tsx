@@ -8,9 +8,13 @@ import { nomActuelInscrit } from "./enroll-panel-utils";
 import BandeauVacances, { PastillesZones } from "./BandeauVacances";
 import { zonesEnVacances } from "@/lib/vacances-scolaires";
 
+import RepereScolaireCard from "./RepereScolaireCard";
+import type { RepereScolaire } from "./reperes-scolaires";
+
 interface Props {
   loading: boolean;
   weekDates: Date[];
+  reperesScolaires: Record<string, RepereScolaire[]>;
   creneaux: (Creneau & { id: string })[];
   payments: any[];
   /** Fiches familles : le nom affiché est celui de la fiche, pas la copie figée du créneau. */
@@ -228,6 +232,7 @@ function WeekSkeleton() {
 export default function WeekView({
   loading,
   weekDates,
+  reperesScolaires,
   creneaux,
   payments,
   families,
@@ -340,11 +345,13 @@ export default function WeekView({
 
               type RenderItem =
                 | { type: "stage"; startTime: string; list: typeof stages }
-                | { type: "cours"; startTime: string; group: typeof grouped[0] };
+                | { type: "cours"; startTime: string; group: typeof grouped[0] }
+                | { type: "repereScolaire"; startTime: string; repere: RepereScolaire };
 
               const renderItems: RenderItem[] = [
                 ...Object.entries(stagesByTime).map(([startTime, list]) => ({ type: "stage" as const, startTime, list })),
                 ...grouped.map((group) => ({ type: "cours" as const, startTime: group.startTime, group })),
+                ...(reperesScolaires[dateString] ?? []).map((repere) => ({ type: "repereScolaire" as const, startTime: repere.startTime, repere })),
               ];
 
               renderItems.sort((first, second) => {
@@ -354,7 +361,8 @@ export default function WeekView({
                 };
                 const difference = toMinutes(first.startTime) - toMinutes(second.startTime);
                 if (difference !== 0) return difference;
-                return first.type === "cours" ? -1 : 1;
+                const rang = { cours: 0, stage: 1, repereScolaire: 2 };
+                return rang[first.type] - rang[second.type];
               });
 
               return (
@@ -366,6 +374,10 @@ export default function WeekView({
                   {renderItems.map((item, itemIndex) => {
                     if (item.type === "stage") {
                       return <StageBadge key={`stage-${itemIndex}`} list={item.list} onGoToDay={() => onGoToDay(date)} />;
+                    }
+
+                    if (item.type === "repereScolaire") {
+                      return <RepereScolaireCard key={`school-${item.repere.id}`} repere={item.repere} compact />;
                     }
 
                     if (item.group.items.length > 1) {
