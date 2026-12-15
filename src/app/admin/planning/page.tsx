@@ -37,6 +37,8 @@ import BandeauVacances from "./BandeauVacances";
 import MonthView from "./MonthView";
 import TimelineView from "./TimelineView";
 import WeekView from "./WeekView";
+import RepereScolaireCard from "./RepereScolaireCard";
+import { reperesScolairesParDate } from "./reperes-scolaires";
 import { authFetch } from "@/lib/auth-fetch";
 
 // Calcule l'âge "X ans" à partir d'une date de naissance (string, Date ou Timestamp Firestore).
@@ -926,6 +928,8 @@ export default function PlanningPage() {
 
   const isToday = (d: Date) => fmtDate(d) === fmtDate(new Date());
   const dayCreneaux = creneaux.filter(c => c.date === fmtDate(currentDay)).sort(compareCreneaux);
+  const reperesScolaires = reperesScolairesParDate(rdvPros);
+  const reperesDuJour = reperesScolaires[fmtDate(currentDay)] ?? [];
 
   return (
     <div>
@@ -1122,6 +1126,7 @@ export default function PlanningPage() {
         <WeekView
           loading={loading}
           weekDates={weekDates}
+          reperesScolaires={reperesScolaires}
           creneaux={creneaux}
           payments={payments}
           families={families}
@@ -1176,8 +1181,13 @@ export default function PlanningPage() {
         </div>
         <BandeauVacances jours={[fmtDate(currentDay)]} />
         <MareesBandeau date={fmtDate(currentDay)} />
+        {!loading && reperesDuJour.length > 0 && (
+          <section aria-label="Repères scolaires internes" className="mb-3 space-y-2">
+            {reperesDuJour.map((repere) => <RepereScolaireCard key={repere.id} repere={repere} />)}
+          </section>
+        )}
         {loading?<div className="text-center py-16"><Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto"/></div>:
-        dayCreneaux.length===0?<Card padding="lg" className="text-center"><div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-3"><CalendarDays size={28} className="text-blue-300" /></div><p className="font-body text-sm text-slate-600">Aucun créneau.</p></Card>:
+        dayCreneaux.length===0&&reperesDuJour.length===0?<Card padding="lg" className="text-center"><div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-3"><CalendarDays size={28} className="text-blue-300" /></div><p className="font-body text-sm text-slate-600">Aucun créneau.</p></Card>:
         <div className="flex flex-col gap-3">{dayCreneaux.map(c=>{const en=c.enrolled||[];const fill=c.maxPlaces>0?en.length/c.maxPlaces:0;const col=(c as any).color||typeColors[c.activityType]||"#666";const ttc=(c as any).priceTTC||(c.priceHT||0)*(1+(c.tvaTaux ?? 5.5)/100);return(
           <Card key={c.id} padding="md" className="cursor-pointer hover:shadow-lg" hover>
             <div onClick={()=>setSelectedCreneau(c)}>
