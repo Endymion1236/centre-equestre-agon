@@ -34,6 +34,30 @@ export function configSuiviNominatif(env: Env = process.env) {
   return { ...config, revisionRegles: env.ASSISTANT_BUREAU_REVISION_REGLES };
 }
 
+/** Une référence explicitement ajoutée ne permet que la lecture.
+ * Sans référence, l'ancien suivi garde exactement son comportement. */
+export function configLectureSuiviNominatif(reference?: string, env: Env = process.env) {
+  const suivi = configSuiviNominatif(env);
+  if (!suivi) return null;
+  if (reference === undefined) return suivi;
+  if (!id(reference)) return null;
+  if (reference === suivi.dossier) return suivi;
+  return referencesSuiviLecture(env).includes(reference) ? { ...suivi, dossier: reference } : null;
+}
+
+function referencesSuiviLecture(env: Env): string[] {
+  const liste = env.ASSISTANT_BUREAU_SUIVIS_LECTURE ?? "";
+  if (liste.length > 1547) return [];
+  const dossiers = liste.split(",");
+  return dossiers.length <= 12 && dossiers.every(id) && new Set(dossiers).size === dossiers.length ? dossiers : [];
+}
+
+// Ne pas transmettre les références configurées au navigateur.
+export function suiviHistoriqueDisponible(env: Env = process.env): boolean {
+  const suivi = configSuiviNominatif(env);
+  return !!suivi && referencesSuiviLecture(env).some(reference => reference !== suivi.dossier);
+}
+
 export function configAdmissionNominative(env: Env = process.env) {
   const suivi = configSuiviNominatif(env);
   return suivi && suspensionMaintenanceReelle(env) && env.ASSISTANT_BUREAU_SORTIE_REEL==="1" && env.ASSISTANT_BUREAU_ADMISSION_REEL === "inscription_sans_encaissement"
