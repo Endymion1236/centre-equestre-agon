@@ -38,7 +38,8 @@ export function estCreneauScolaireAdmin(creneau: { activityTitle?: string; activ
   const titre = creneau.activityTitle?.trim().toLocaleLowerCase("fr-FR");
   return creneau.activityId === "It2MnLDLN8HTCgzYZ0eA" ||
     creneau.activityId === "oruWJpiC6UOsVDprmEa5" ||
-    titre === "scolaires" || titre === "jean paul ii" || titre === "rencontre des sections sportives";
+    titre === "jean paul ii" || titre === "rencontre des sections sportives" ||
+    (!!titre && /\bscolaires?\b/u.test(titre) && !/\bvacances\s+scolaires?\b/u.test(titre));
 }
 
 export const paletteScolaireAdmin = "border-amber-200 bg-amber-50 text-amber-950";
