@@ -573,10 +573,10 @@ export default function BoiteAssistantPage() {
       } else {
         const orderMsg = d.order
           ? d.order.merged
-            ? `Ajouté à la commande ${d.order.orderId} — total ${d.order.totalTTC} €`
-            : `Commande ${d.order.orderId} créée — ${d.order.totalTTC} €`
+            ? `Ajouté à la commande ${d.order.orderId} — total ${d.order.totalTTC} € · à régler dans Paiements (aucun lien envoyé)`
+            : `Commande ${d.order.orderId} créée — ${d.order.totalTTC} € · à régler dans Paiements (aucun lien envoyé)`
           : d.status === "already"
-          ? "Déjà inscrit — commande inchangée"
+          ? "Déjà inscrit · aucune nouvelle commande"
           : "";
         setEnrollState((prev) => ({ ...prev, [i]: { done: true, orderMsg, orderWarn: d.orderError || "" } }));
       }
@@ -1292,6 +1292,7 @@ export default function BoiteAssistantPage() {
                             {!s.childId && famChildren.length > 1 && !enrollState[i]?.done && (
                               <select
                                 value={chosenChild[i] || famChildren[0]?.id || ""}
+                                disabled={enrollState[i]?.busy}
                                 onChange={(e) => setChosenChild((prev) => ({ ...prev, [i]: e.target.value }))}
                                 className="rounded-md border border-blue-200 bg-white px-2 py-1 font-body text-[13px] sm:text-[11px]"
                               >
@@ -1324,14 +1325,14 @@ export default function BoiteAssistantPage() {
                               </button>
                             )}
                             {enrollState[i]?.error && (
-                              <span className="ml-2 font-body text-[13px] sm:text-[11px] font-semibold text-red-600">{enrollState[i]?.error}</span>
+                              <span role="alert" className="ml-2 font-body text-[13px] sm:text-[11px] font-semibold text-red-600">{enrollState[i]?.error}</span>
                             )}
                             {enrollState[i]?.done && enrollState[i]?.orderWarn && (
                               <span className="ml-2 font-body text-[13px] sm:text-[11px] font-semibold text-amber-600">{enrollState[i]?.orderWarn}</span>
                             )}
                             {enrollState[i]?.done && !enrollState[i]?.orderWarn && enrollState[i]?.orderMsg && (
                               <span className="ml-2 font-body text-[13px] sm:text-[11px] text-slate-500">
-                                {enrollState[i]?.orderMsg} · à régler dans Paiements (aucun lien envoyé)
+                                {enrollState[i]?.orderMsg}
                               </span>
                             )}
                           </div>
