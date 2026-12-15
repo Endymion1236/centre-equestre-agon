@@ -37,6 +37,8 @@ import CalendrierVacances from "./CalendrierVacances";
 import MonthView from "./MonthView";
 import TimelineView from "./TimelineView";
 import WeekView from "./WeekView";
+import RepereScolaireCard from "./RepereScolaireCard";
+import { estCreneauScolaireAdmin, paletteScolaireAdmin, reperesScolairesParDate } from "./reperes-scolaires";
 import { authFetch } from "@/lib/auth-fetch";
 
 // Calcule l'âge "X ans" à partir d'une date de naissance (string, Date ou Timestamp Firestore).
@@ -151,6 +153,7 @@ export default function PlanningPage() {
 
   // ─── RDV Pro ───
   const [rdvPros, setRdvPros] = useState<any[]>([]);
+  const [erreurLectureRdv, setErreurLectureRdv] = useState(false);
   const [showRdvForm, setShowRdvForm] = useState(false);
   const [rdvForm, setRdvForm] = useState({ title: "", date: "", startTime: "09:00", endTime: "10:00", category: "veterinaire", notes: "", reminderEmail: "", reminderDays: 1 });
 
@@ -238,7 +241,11 @@ export default function PlanningPage() {
       try {
         const rS = await getDocs(collection(db, "rdv_pro"));
         setRdvPros(rS.docs.map(d => ({ id: d.id, ...d.data() })));
-      } catch { setRdvPros([]); }
+        setErreurLectureRdv(false);
+      } catch {
+        setRdvPros([]);
+        setErreurLectureRdv(true);
+      }
     } catch(e) { console.error(e); }
     setLoading(false);
   };
@@ -926,6 +933,8 @@ export default function PlanningPage() {
 
   const isToday = (d: Date) => fmtDate(d) === fmtDate(new Date());
   const dayCreneaux = creneaux.filter(c => c.date === fmtDate(currentDay)).sort(compareCreneaux);
+  const reperesScolaires = reperesScolairesParDate(rdvPros);
+  const reperesDuJour = reperesScolaires[fmtDate(currentDay)] ?? [];
 
   return (
     <div>
@@ -1118,10 +1127,16 @@ export default function PlanningPage() {
         </div>
       )}
 
+      {!loading && erreurLectureRdv && (viewMode === "week" || viewMode === "day") && (
+        <p role="status" className="mb-3 rounded-lg bg-amber-50 px-3 py-2 font-body text-xs text-amber-950">
+          Les repères scolaires n’ont pas pu être chargés. Les autres créneaux restent affichés.
+        </p>
+      )}
       {viewMode === "week" && (
         <WeekView
           loading={loading}
           weekDates={weekDates}
+          reperesScolaires={reperesScolaires}
           creneaux={creneaux}
           payments={payments}
           families={families}
@@ -1172,12 +1187,17 @@ export default function PlanningPage() {
         </div>
         <BandeauVacances jours={[fmtDate(currentDay)]} />
         <MareesBandeau date={fmtDate(currentDay)} />
+        {!loading && reperesDuJour.length > 0 && (
+          <section aria-label="Repères scolaires internes" className="mb-3 space-y-2">
+            {reperesDuJour.map((repere) => <RepereScolaireCard key={repere.id} repere={repere} />)}
+          </section>
+        )}
         {loading?<div className="text-center py-16"><Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto"/></div>:
-        dayCreneaux.length===0?<Card padding="lg" className="text-center"><div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-3"><CalendarDays size={28} className="text-blue-300" /></div><p className="font-body text-sm text-slate-600">Aucun créneau.</p></Card>:
-        <div className="flex flex-col gap-3">{dayCreneaux.map(c=>{const en=c.enrolled||[];const fill=c.maxPlaces>0?en.length/c.maxPlaces:0;const col=(c as any).color||typeColors[c.activityType]||"#666";const ttc=(c as any).priceTTC||(c.priceHT||0)*(1+(c.tvaTaux ?? 5.5)/100);return(
-          <Card key={c.id} padding="md" className="cursor-pointer hover:shadow-lg" hover>
+        dayCreneaux.length===0&&reperesDuJour.length===0?<Card padding="lg" className="text-center"><div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-3"><CalendarDays size={28} className="text-blue-300" /></div><p className="font-body text-sm text-slate-600">Aucun créneau.</p></Card>:
+        <div className="flex flex-col gap-3">{dayCreneaux.map(c=>{const en=c.enrolled||[];const fill=c.maxPlaces>0?en.length/c.maxPlaces:0;const scolaire=estCreneauScolaireAdmin(c);const col=scolaire?"#92400e":((c as any).color||typeColors[c.activityType]||"#666");const ttc=(c as any).priceTTC||(c.priceHT||0)*(1+(c.tvaTaux ?? 5.5)/100);return(
+          <Card key={c.id} padding="md" className={`cursor-pointer hover:shadow-lg ${scolaire ? paletteScolaireAdmin : ""}`} hover>
             <div onClick={()=>setSelectedCreneau(c)}>
-              <div className="flex items-start justify-between mb-3"><div className="flex items-center gap-4"><div className="w-14 text-center"><div className="font-body text-lg font-bold" style={{color:col}}>{c.startTime}</div><div className="font-body text-[10px] text-slate-600">{c.endTime}</div></div><div style={{borderLeftWidth:3,borderLeftColor:col,paddingLeft:12}}><div className="font-body text-base font-semibold text-blue-800">{c.activityTitle}</div><div className="font-body text-xs text-slate-600">{c.monitor} · {c.maxPlaces} pl.{ttc>0?` · ${libellePrixCreneau(c as any)}`:""}{(c as any).allowDayBooking&&<span className="ml-1.5 inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 align-middle" title="Ce jour est réservable à l'unité par les familles">📅 journée{(c as any).priceTTCDay>0?` ${Number((c as any).priceTTCDay).toFixed(0)}€`:""}</span>}</div></div></div><div className="flex items-center gap-2">{(()=>{/* Impayé = rien d'encaissé. Une commande créée, même relancée par lien de paiement, en fait partie tant qu'aucun euro n'est arrivé. */
+              <div className="flex items-start justify-between mb-3"><div className="flex items-center gap-4"><div className="w-14 text-center"><div className="font-body text-lg font-bold" style={{color:col}}>{c.startTime}</div><div className="font-body text-[10px] text-slate-600">{c.endTime}</div></div><div style={{borderLeftWidth:3,borderLeftColor:col,paddingLeft:12}}><div className="font-body text-base font-semibold text-blue-800">{c.activityTitle}</div>{scolaire && <div className="font-body text-xs font-semibold text-amber-900">Scolaires · séance au planning</div>}<div className="font-body text-xs text-slate-600">{c.monitor} · {c.maxPlaces} pl.{ttc>0?` · ${libellePrixCreneau(c as any)}`:""}{(c as any).allowDayBooking&&<span className="ml-1.5 inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 align-middle" title="Ce jour est réservable à l'unité par les familles">📅 journée{(c as any).priceTTCDay>0?` ${Number((c as any).priceTTCDay).toFixed(0)}€`:""}</span>}</div></div></div><div className="flex items-center gap-2">{(()=>{/* Impayé = rien d'encaissé. Une commande créée, même relancée par lien de paiement, en fait partie tant qu'aucun euro n'est arrivé. */
                 const unpaid=en.filter((e:any)=>statutPaiementCavalier(e,payments,c).etat==="impaye").length;return unpaid>0?<span className="font-body text-xs font-semibold text-red-500 bg-red-50 px-2 py-1 rounded-lg">⚠️ {unpaid} impayé{unpaid>1?"s":""}</span>:null;})()}{waitCounts[c.id]>0&&<span className="font-body text-xs font-semibold text-orange-700 bg-orange-50 px-2 py-1 rounded-lg whitespace-nowrap" title="Enfants en liste d'attente sur ce créneau">🔔 {waitCounts[c.id]} en attente</span>}<Badge color={fill>=1?"red":fill>=0.7?"orange":"green"}>{en.length}/{c.maxPlaces}</Badge><button type="button" onClick={e=>{e.stopPropagation();setEditCreneau(c);setEditForm({date:c.date,activityId:(c as any).activityId||"",activityType:c.activityType,tvaTaux:(c as any).tvaTaux ?? 5.5,activityTitle:c.activityTitle,monitor:c.monitor||"",startTime:c.startTime,endTime:c.endTime,maxPlaces:c.maxPlaces,priceTTC:(c as any).priceTTC||0,color:(c as any).color||"",allowDayBooking:(c as any).allowDayBooking||false,priceTTCDay:(c as any).priceTTCDay||"",themeStage:(c as any).themeStage||"",tarifForfaitaire:!!(c as any).tarifForfaitaire,niveauADefinir:!!(c as any).niveauADefinir,niveauFixe:(c as any).niveauFixe||"",surDemande:!!(c as any).surDemande,formules:(c as any).formules||[],formuleForcee:(c as any).formuleForcee?((c as any).formuleChoisie||""):"",prixPassages:((c as any).prixPassages||[]).map((v:number)=>(v>0?v:""))});setEditApplyAll(false);}} className="text-blue-400 hover:text-blue-600 bg-blue-50 hover:bg-blue-100 w-8 h-8 rounded-lg border-none cursor-pointer flex items-center justify-center"><Settings size={15}/></button><button type="button" onClick={e=>{e.stopPropagation();openDelete(c);}} className="text-slate-400 hover:text-red-500 bg-transparent border-none cursor-pointer"><Trash2 size={16}/></button></div></div>
               {en.length>0&&offrePassages(c as any).length>0&&(()=>{const r=resumePassages(en.map((e:any)=>passagesDuCavalier(e,c.id,payments as any)));return <div className="ml-[68px] mb-2 font-body text-xs font-semibold text-orange-800 bg-orange-50 rounded-lg px-2.5 py-1.5 inline-block" title="Nombre de passages choisi par chaque cavalier">🏁 {[1,2,3].filter(n=>r.parNombre[n]).map(n=>`${r.parNombre[n]} × ${libellePassages(n)}`).join(" · ")}{r.total?` — ${r.total} tour${r.total>1?"s":""} en tout`:""}{r.inconnus?` · ${r.inconnus} sans nombre`:""}</div>;})()}
               {en.length>0&&<div className="ml-[68px] flex flex-wrap gap-2">{en.map((e:any)=>{
