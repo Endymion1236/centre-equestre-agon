@@ -11,6 +11,8 @@ import {
   type PublicPlanningSlot,
 } from "@/lib/public-planning";
 
+import { reperesScolairesPublics, RPI_DEBUT, RPI_FIN } from "@/lib/rpi-reperes-publics";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -63,6 +65,22 @@ export async function GET(request: NextRequest) {
         }
       } catch (e) {
         console.error("[api/public/planning] fiches activités non jointes :", e);
+      }
+    }
+
+    // Affichage à la demande du seul planning public, jamais du moteur de
+    // réservation ni des autres clients de cette API.
+    if (request.nextUrl.searchParams.get("reperesScolaires") === "1" && start <= RPI_FIN && end >= RPI_DEBUT) {
+      try {
+        const debut = start < RPI_DEBUT ? RPI_DEBUT : start;
+        const fin = end > RPI_FIN ? RPI_FIN : end;
+        const reperes = await adminDb.collection("rdv_pro")
+          .where("date", ">=", debut).where("date", "<=", fin).get();
+        slots.push(...reperesScolairesPublics(reperes.docs.map((d) => d.data()), debut, fin));
+        slots.sort(comparePublicPlanningSlots);
+      } catch {
+        // Indisponibilité des repères : garder le planning normal utilisable.
+        console.error("[api/public/planning] repères scolaires indisponibles");
       }
     }
 
