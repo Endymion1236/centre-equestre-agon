@@ -22,13 +22,17 @@ export async function GET(req:Request) {
   if(!configSuiviNominatif())return refuse("indisponible",404);
   const t=bearer(req);
   if(!t)return refuse("non_authentifie",401);
-  return traiter(()=>relireDossierNominatif(t));
+  const references=new URL(req.url).searchParams.getAll("dossier");
+  if(references.length>1)return refuse("parametre_invalide",400);
+  return traiter(()=>relireDossierNominatif(t,references[0]));
 }
 
 export async function POST(req:Request) {
   if(!configSuiviNominatif())return refuse("indisponible",404);
   const t=bearer(req);
   if(!t)return refuse("non_authentifie",401);
+  // Un lien de suivi ciblé ne doit jamais pouvoir agir sur le dossier par défaut.
+  if(new URL(req.url).searchParams.has("dossier"))return refuse("action_invalide",400);
   const b:unknown=await req.json().catch(()=>null);
   if(!b||typeof b!=="object"||!("action" in b))return refuse("action_invalide",400);
   const action=b.action;
