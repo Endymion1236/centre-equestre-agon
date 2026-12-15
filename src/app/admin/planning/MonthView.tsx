@@ -5,6 +5,8 @@ import { fmtDate } from "./types";
 import { RDV_CATEGORIES } from "./RdvModal";
 import type { Creneau } from "./types";
 
+import { estCreneauScolaireAdmin, paletteScolaireAdmin, reperesScolairesParDate } from "./reperes-scolaires";
+
 interface Props {
   loading: boolean;
   currentMonth: Date;
@@ -24,6 +26,7 @@ export default function MonthView({
 }: Props) {
   const monthStr = fmtDate(currentMonth).slice(0, 7);
   const rdvsDuMois = rdvPros.filter(r => r.date?.startsWith(monthStr));
+  const reperesParJour = reperesScolairesParDate(rdvsDuMois);
 
   return (
     <>
@@ -78,7 +81,17 @@ export default function MonthView({
                         {dc.length} cours · {totalInscrits} inscr.
                       </div>
                     )}
-                    {dr.map(r => (
+                    {dc.filter(estCreneauScolaireAdmin).map(c => (
+                      <div key={`groupe-${c.id}`} className={`mb-0.5 truncate rounded border px-1 py-0.5 font-body text-[9px] ${paletteScolaireAdmin}`}>
+                        {c.startTime} {c.activityTitle}
+                      </div>
+                    ))}
+                    {(reperesParJour[ds] ?? []).map(r => (
+                      <div key={`repere-${r.id}`} className={`mb-0.5 truncate rounded border px-1 py-0.5 font-body text-[9px] ${paletteScolaireAdmin}`}>
+                        {r.startTime} RPI Cambernon · {r.classe}
+                      </div>
+                    ))}
+                    {dr.filter(r => !(reperesParJour[ds] ?? []).some(rep => rep.id === r.id)).map(r => (
                       <div key={r.id} className="font-body text-[9px] rounded px-1 py-0.5 mb-0.5 truncate"
                         style={{ backgroundColor: `${RDV_CATEGORIES[r.category]?.color || "#95a5a6"}20`, color: RDV_CATEGORIES[r.category]?.color || "#95a5a6" }}>
                         {r.startTime} {r.title}

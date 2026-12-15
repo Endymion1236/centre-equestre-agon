@@ -32,3 +32,13 @@ export function reperesScolairesParDate(rdvs: ReadonlyArray<Record<string, unkno
   }
   return parDate;
 }
+
+/** Famille visuelle du planning admin ; ne transforme pas le créneau ni son inscription. */
+export function estCreneauScolaireAdmin(creneau: { activityTitle?: string; activityId?: string }): boolean {
+  const titre = creneau.activityTitle?.trim().toLocaleLowerCase("fr-FR");
+  return creneau.activityId === "It2MnLDLN8HTCgzYZ0eA" ||
+    creneau.activityId === "oruWJpiC6UOsVDprmEa5" ||
+    titre === "scolaires" || titre === "jean paul ii" || titre === "rencontre des sections sportives";
+}
+
+export const paletteScolaireAdmin = "border-amber-200 bg-amber-50 text-amber-950";
