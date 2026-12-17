@@ -195,6 +195,14 @@ export interface EntreesEstimation {
   referenceMensuelleN2?: ReferenceMois[];
   /** Amortissements et intérêts prévus pour CET exercice (sinon ceux du dernier bilan). */
   previsions?: { libelle: string; amortissements: number; interets: number };
+  /**
+   * Stages d'été payés d'avance (produits constatés d'avance), comme le
+   * cabinet : repris en juillet (constatés au 30 juin précédent) et retirés au
+   * 30 juin de cet exercice. Sans estimation fournie : les reprises × la
+   * tendance des ventes. Demande du 17/12/2026 (« ça prend en compte les
+   * avances d'avril à juin ? »).
+   */
+  avancesEte?: { reprisesEnJuillet: number; estimeesFinExercice?: number };
 }
 
 export type Statut = "realise" | "estime";
@@ -305,9 +313,16 @@ export function estimerExercice(e: EntreesEstimation) {
   // ── Compte de résultat estimé ─────────────────────────────────────────
   const somme = (k: "ca" | "depenses" | "personnel") => mois.reduce((s, x) => s + x[k], 0);
   const cotisations = e.cotisationsExploitant ?? ref.cotisationsExploitant;
+  const avances = e.avancesEte && e.avancesEte.reprisesEnJuillet > 0 ? (() => {
+    const reprises = r0(e.avancesEte!.reprisesEnJuillet);
+    const saisie = e.avancesEte!.estimeesFinExercice;
+    const finExercice = r0(saisie !== undefined && Number.isFinite(saisie) && saisie >= 0 ? saisie : reprises * (tendance ?? 1));
+    return { reprises, finExercice, saisie: saisie !== undefined && Number.isFinite(saisie) && saisie >= 0, net: reprises - finExercice };
+  })() : null;
   const aides = e.aidesEmploi ?? 0;
   const lignes = [
     { libelle: "Chiffre d'affaires HT", montant: somme("ca") },
+    ...(avances ? [{ libelle: "Avances de l'été : reprises en juillet − estimées au 30 juin", montant: avances.net, source: "produits constatés d'avance" }] : []),
     { libelle: "Autres produits et produits financiers", montant: ref.autresProduits + ref.produitsFinanciers, source: "bilan" },
     { libelle: "Aides à l'emploi (apprentissage)", montant: aides, source: "saisie" },
     { libelle: "Achats, charges externes, impôts et taxes", montant: -somme("depenses") },
@@ -323,5 +338,6 @@ export function estimerExercice(e: EntreesEstimation) {
 
   return { mois, trimestres, tendance: tendance === null ? null : Math.round(tendance * 1000) / 1000, source: avecReference ? "grand-livre" as const : tendance !== null ? "celeris" as const : null,
     ratioDepenses: Math.round(ratioDepenses * 1000) / 1000, caRealise: r0(caRealise), caAnnuel: r0(caAnnuel),
-    lignes, resultatComptable, resultatFiscal: r0(resultatFiscal), partRealisee, avertissements };
+    lignes, resultatComptable, resultatFiscal: r0(resultatFiscal), partRealisee, avertissements,
+    avancesEte: avances };
 }

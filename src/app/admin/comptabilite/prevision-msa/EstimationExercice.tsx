@@ -120,6 +120,10 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
   const [encaisseN1, setEncaisseN1] = useState<{ mois: string; encaisseTTC: number }[]>([]);
   const [erreur, setErreur] = useState("");
   const [aides, setAides] = useState("0");
+  // Avances de l'été au 30/06 de cet exercice ; vide = calcul automatique.
+  const [avancesFin, setAvancesFin] = useState("");
+  // Avances reprises en juillet : celles constatées au 30 juin précédent (connues pour 2026-2027).
+  const reprisesConnues = exercice === "2026-2027" ? ETES_PRECEDENTS[1].pcaConstateAuJuin : null;
 
   useEffect(() => {
     chargerDonneesExercice(anneeFin, dernierMoisClos).then((d) => {
@@ -132,7 +136,8 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
     exercice, dernierMoisClos, donnees, encaisseN1, reference: BILAN_2025_2026, depensesDepuis: DEBUT_DEPENSES_APPLICATION,
     cotisationsExploitant, aidesEmploi: Math.max(0, Number(aides) || 0), referenceMensuelle: REFERENCE_MENSUELLE_2025_2026, referenceMensuelleN2: REFERENCE_MENSUELLE_2024_2025,
     previsions: exercice === "2026-2027" ? PREVISIONS_2026_2027 : undefined,
-  }), [donnees, encaisseN1, exercice, dernierMoisClos, cotisationsExploitant, aides]);
+    ...(reprisesConnues !== null ? { avancesEte: { reprisesEnJuillet: reprisesConnues, ...(avancesFin.trim() !== "" && Number(avancesFin) >= 0 ? { estimeesFinExercice: Number(avancesFin) } : {}) } } : {}),
+  }), [donnees, encaisseN1, exercice, dernierMoisClos, cotisationsExploitant, aides, avancesFin, reprisesConnues]);
 
   const reporter = () => {
     if (!estimation) return;
@@ -187,6 +192,21 @@ export function EstimationExercice({ parametres, setParametres, cotisationsExplo
               </tbody>
             </table>
           </div>
+
+          {estimation.avancesEte && (
+            <label className="block text-sm">Stages d&apos;été payés d&apos;avance au 30/06/{anneeFin} (€)
+              <input type="number" min={0} className="mt-1 w-40 rounded-lg border border-gray-200 px-2 py-1.5 text-sm" value={avancesFin}
+                placeholder={String(estimation.avancesEte.finExercice)} onChange={(e) => setAvancesFin(e.target.value)} />
+              <span className="block text-xs text-gray-500">
+                Comme le cabinet : les avances reçues avant le 30/06/{anneeFin - 1} ({euros(estimation.avancesEte.reprises)}) sont reprises en juillet dans cet exercice,
+                et celles reçues avant le 30/06/{anneeFin} pour l&apos;été suivant en sont retirées.
+                {estimation.avancesEte.saisie
+                  ? <> Montant saisi : {euros(estimation.avancesEte.finExercice)}.</>
+                  : <> Vide = estimation automatique : même montant que l&apos;an dernier, corrigé de la tendance des ventes ({euros(estimation.avancesEte.finExercice)}).</>}
+                {" "}Correction dans le résultat : {estimation.avancesEte.net >= 0 ? "+" : ""}{euros(estimation.avancesEte.net)}. Plus l&apos;été suivant se remplit tôt, plus ce chiffre est élevé : à ajuster au printemps.
+              </span>
+            </label>
+          )}
 
           <label className="block text-sm">Aide à l&apos;apprentissage attendue sur l&apos;exercice (€)
             <input type="number" className="mt-1 w-40 rounded-lg border border-gray-200 px-2 py-1.5 text-sm" value={aides} onChange={(e) => setAides(e.target.value)} />

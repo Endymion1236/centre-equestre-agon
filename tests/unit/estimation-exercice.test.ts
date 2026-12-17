@@ -138,4 +138,20 @@ test("deux ans : 2024-2025 retombe sur le bilan 2025 (ventes + payé d'avance re
   assert.equal(r.trimestres[0].n2?.ca, REFERENCE_MENSUELLE_2024_2025.slice(0, 3).reduce((s, m) => s + m.ca, 0));
 });
 
+
+test("avances de l'été (17/12/2026) : reprises en juillet − estimées au 30 juin, dans le résultat", () => {
+  const sans = estimerExercice(base());
+  const saisie = estimerExercice(base({ avancesEte: { reprisesEnJuillet: 40_442, estimeesFinExercice: 30_000 } }));
+  const l = saisie.lignes.find(x => /Avances de l'été/.test(x.libelle))!;
+  assert.equal(l.montant, 10_442);
+  assert.equal(saisie.resultatComptable - sans.resultatComptable, 10_442);
+  assert.equal(saisie.resultatFiscal - sans.resultatFiscal, 10_442);
+  assert.deepEqual(saisie.avancesEte, { reprises: 40_442, finExercice: 30_000, saisie: true, net: 10_442 });
+  assert.equal(sans.lignes.some(x => /Avances de l'été/.test(x.libelle)), false, "sans reprise connue : pas de ligne");
+  // Sans estimation saisie : reprises × tendance des ventes.
+  const auto = estimerExercice(base({ avancesEte: { reprisesEnJuillet: 40_442 } }));
+  assert.equal(auto.avancesEte!.saisie, false);
+  assert.equal(auto.avancesEte!.finExercice, Math.round(40_442 * (auto.tendance ?? 1)));
+});
+
 console.log(`\n✅ ${passes} tests passés`);
