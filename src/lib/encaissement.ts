@@ -31,6 +31,7 @@ import { createEncaissement } from "@/lib/compta-encaissement";
 import { authFetch } from "@/lib/auth-fetch";
 import { paymentModes } from "@/app/admin/paiements/types";
 import { refusDateEncaissement } from "@/lib/date-encaissement";
+import { refusDepassement } from "@/lib/encaissement-plafond";
 
 export interface ResultatEncaissement {
   paidAmount: number;
@@ -54,6 +55,19 @@ export async function enregistrerEncaissement(
   }
   const refus = refusDateEncaissement(customDate);
   if (refus) throw new Error(refus);
+
+  // Jamais plus que le reste dû (470 € sur une facture de 349 €, 12/2026),
+  // sauf un virement lu sur le relevé : cet argent est arrivé, il s'encaisse.
+  if (montant > 0 && !extra.bankLineKey) {
+    const [cmd, deja] = await Promise.all([
+      getDoc(doc(db, "payments", paymentId)),
+      getDocs(query(collection(db, "encaissements"), where("paymentId", "==", paymentId))),
+    ]);
+    const totalTTC = cmd.exists() ? safeNumber(cmd.data().totalTTC) : safeNumber(paymentData?.totalTTC);
+    const dejaEncaisse = deja.docs.reduce((s, d) => s + safeNumber(d.data().montant), 0);
+    const depasse = refusDepassement(totalTTC, dejaEncaisse, montant);
+    if (depasse) throw new Error(depasse);
+  }
 
   // 1. Créer le doc encaissement (journal) — avec hash SHA-256 chaîné
   const explicitDate = customDate ? new Date(customDate + "T12:00:00") : undefined;
