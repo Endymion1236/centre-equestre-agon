@@ -128,7 +128,7 @@ export default function CreateFamilyModal({ onClose, onDone }: Props) {
           ? `${newFamily.structureParente.trim()} — ${newFamily.raisonSociale.trim()}`
           : newFamily.raisonSociale.trim() || newFamily.parentName.trim();
 
-      await addDoc(collection(db, "families"), {
+      const famRef = await addDoc(collection(db, "families"), {
         civilite: newFamily.civilite || null,
         parentName: computedName,
         lastName: lastName || null,
@@ -165,6 +165,9 @@ export default function CreateFamilyModal({ onClose, onDone }: Props) {
             ...emailData,
             context: "admin_bienvenue_famille",
             template: "bienvenueNouvelleFamille",
+            // La fiche : c'est d'après elle que le serveur écrit la bienvenue
+            // quand c'est un enseignant qui la crée (lib/email-enseignant).
+            familyId: famRef.id,
           }),
         }).catch(() => {});
       }

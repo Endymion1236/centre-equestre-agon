@@ -30,6 +30,7 @@ import type { Activity, Family } from "@/types";
 import { Creneau, EnrolledChild, payModes, typeColors, fmtDate, statutPaiementCavalier, sameStage, ageCavalier } from "./types";
 import { MOTIFS_OFFERT } from "@/lib/offerts";
 import { useAuth } from "@/lib/auth-context";
+import { CONSIGNE_ENSEIGNANT, estEnseignantSeul } from "./inscription-enseignant";
 import PanneauPedagogie from "./PanneauPedagogie";
 import FormulaireEmailCreneau from "./FormulaireEmailCreneau";
 import PanneauListeAttente from "./PanneauListeAttente";
@@ -293,11 +294,26 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
   // lot de création : ils ressemblent à ce stage sans en faire partie.
   const [stageJoursAutreLot, setStageJoursAutreLot] = useState<string[]>([]);
   const [stagePayChoice, setStagePayChoice] = useState<"acompte" | "total">("total");
+  // Enseignant (moniteur, pas administrateur) : il inscrit, le bureau encaisse.
+  // Les choix de règlement lui sont cachés plus bas ; ce garde-fou les remet à
+  // zéro s'ils étaient restés cochés, et l'inscription les ignore de toute
+  // façon (inscription-enseignant.ts).
+  const enseignantSeul = estEnseignantSeul({ isAdmin, isMoniteur });
   // Acompte : par lien de paiement (la famille règle en ligne) ou encaissé au
   // comptoir tout de suite. Dans le second cas l'écriture comptable est faite
   // ici même, par la fonction d'encaissement partagée avec la caisse.
   const [acompteReglement, setAcompteReglement] = useState<"lien" | "sur_place">("lien");
   const [acompteMode, setAcompteMode] = useState("cb_terminal");
+  useEffect(() => {
+    if (!enseignantSeul) return;
+    if (showPay) setShowPay(false);
+    if (freeEnroll) setFreeEnroll(false);
+    if (preinscription) setPreinscription(false);
+    if (prevenirFamille) setPrevenirFamille(false);
+    if (inscriptionMode === "annuel") setInscriptionMode("ponctuel");
+    if (stagePayChoice !== "total") setStagePayChoice("total");
+    if (acompteReglement !== "lien") setAcompteReglement("lien");
+  });
   const [acompteRef, setAcompteRef] = useState("");
   const [showAddDays, setShowAddDays] = useState<{ familyId: string; enfants: { childId: string; childName: string }[]; joursRestants: { id: string; date: string; label: string }[]; totalJoursStage: number; joursInscrits: number; stageTitle: string; creneauRef: any } | null>(null);
   const isStage = creneau.activityType === "stage" || creneau.activityType === "stage_journee";
@@ -844,6 +860,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
       prixForfait, prixForfaitAnnuel, prixForfaitBrut, prixLicence, prorata, quinzaine,
       rangEnfantFamille, remiseBaremePercent, remiseHorsBareme, remiseMotif, selChild,
       selectedChildren, semainePaire, sessionsRestantes, showAcompte, showPay,
+      enseignantSeul,
       stageAcompte, stageLines, stageMode, stageSolde, stageTotalTTC,
       status, totalAnnuel, totalSessionsSaison, useRattrapage, weekCreneaux,
       setAnnualPayMode, setConfirmationEnAttente, setPrenotificationEnAttente, setEditRemise, setEnrolling, setEnvoiConfirmation,
@@ -1177,6 +1194,11 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
             <ChoixFormuleSurDemande creneau={creneau}
               onChoisir={(id) => actions.choisirFormuleSurDemande(ctxActions(), rappelsActions(), id)}
               onRendre={() => actions.rendreFormuleAuChoix(ctxActions(), rappelsActions())} />
+            {enseignantSeul && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 font-body text-xs text-blue-800">
+                {CONSIGNE_ENSEIGNANT}
+              </div>
+            )}
             {/* Recherche famille */}
             <div className="relative"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={search} onChange={e=>{setSearch(e.target.value);setSelFam("");setSelChild("");setInscriptionFaite(false);}} placeholder="Nom parent, prénom enfant, email..." className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-blue-500/8 font-body text-sm bg-cream focus:border-blue-500 focus:outline-none"/></div>
             <select value={selFam} onChange={e=>{setSelFam(e.target.value);setSelChild("");}} className="w-full px-3 py-2.5 rounded-lg border border-blue-500/8 font-body text-sm bg-cream"><option value="">Famille ({filteredFamilies.length})</option>{filteredFamilies.map(f=>{const n=(f.children||[]).map((c:any)=>c.firstName).join(", ");return<option key={f.firestoreId} value={f.firestoreId}>{f.parentName} {n?`(${n})`:""}</option>})}</select>
@@ -1330,7 +1352,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
 
                 {/* Pré-inscription : retenir les places d'un stage à venir
                     (Toussaint, vacances) avant d'ouvrir les paiements. */}
-                <label className={`flex items-start gap-2 mt-3 p-2.5 rounded-lg border cursor-pointer ${
+                {!enseignantSeul && <label className={`flex items-start gap-2 mt-3 p-2.5 rounded-lg border cursor-pointer ${
                   preinscription ? "bg-indigo-50 border-indigo-300" : "bg-white border-gray-200"}`}>
                   <input type="checkbox" checked={preinscription}
                     onChange={e => setPreinscription(e.target.checked)}
@@ -1339,7 +1361,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                     <strong>Pré-inscription</strong> — retenir la place sans créer
                     de paiement, de facture ni d'email.
                   </span>
-                </label>
+                </label>}
 
                 {/* Récap stage */}
                 {selectedChildren.length > 0 && (() => {
@@ -1449,7 +1471,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                         </div>
                       )}
                     </div>
-                    {stageMode === "semaine" && stageTotalTTC > ACOMPTE_PAR_ENFANT * stageLines.length && (
+                    {!enseignantSeul && stageMode === "semaine" && stageTotalTTC > ACOMPTE_PAR_ENFANT * stageLines.length && (
                       <div className="mt-1">
                         <div className="font-body text-xs font-semibold text-slate-600 mb-1.5">Mode de paiement :</div>
                         <div className="flex gap-2">
@@ -1526,7 +1548,9 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                           ? acompteReglement === "sur_place"
                             ? <>L&apos;acompte de {stageAcompte.toFixed(2)}€ sera encaissé maintenant ({libelleModeAcompte(acompteMode)}) et écrit au journal.<br/>Le solde de {stageSolde.toFixed(2)}€ sera demandé automatiquement 7 jours avant le stage.</>
                             : <>Un email avec le lien de paiement pour l&apos;acompte sera envoyé à la famille.<br/>Le solde sera demandé automatiquement 7 jours avant le stage.</>
-                          : <>La commande sera ajoutée aux impayés.<br/>Encaissement possible depuis <strong>Paiements → Encaisser</strong>.</>
+                          : enseignantSeul
+                            ? <>La commande sera ajoutée aux impayés de la famille.<br/>Le bureau s&apos;occupe du règlement.</>
+                            : <>La commande sera ajoutée aux impayés.<br/>Encaissement possible depuis <strong>Paiements → Encaisser</strong>.</>
                         }
                       </div>
                     </div>
@@ -1602,10 +1626,10 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                     </div>
                   </div>
                 )}
-                <label className="flex items-center gap-2 cursor-pointer">
+                {!enseignantSeul && <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={showPay} onChange={e => setShowPay(e.target.checked)} className="accent-orange-500 w-4 h-4" />
                   <span className="font-body text-sm text-orange-800 font-semibold">Encaisser maintenant</span>
-                </label>
+                </label>}
                 {!showPay && <div className="font-body text-[11px] text-orange-700">Non coché : l'engagement part dans les impayés, à régler plus tard.</div>}
                 {showPay && <div className="flex flex-wrap gap-1.5">{payModes.filter(m => m.id !== "carte" && m.id !== "avoir").map(m =>
                   <button key={m.id} onClick={() => setPayMode(m.id)}
@@ -1663,7 +1687,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                   </div>
                 )}
 
-                <div className={`grid gap-2 ${estSurDemande(creneau) ? "grid-cols-1" : "grid-cols-2"}`}>
+                <div className={`grid gap-2 ${estSurDemande(creneau) || enseignantSeul ? "grid-cols-1" : "grid-cols-2"}`}>
                   <button onClick={() => setInscriptionMode("ponctuel")}
                     className={`p-3 rounded-lg border-2 text-left cursor-pointer transition-all ${inscriptionMode === "ponctuel" ? "border-gold-400 bg-gold-50" : "border-gray-200 bg-white"}`}>
                     <div className="font-body text-sm font-semibold text-blue-800">Séance ponctuelle</div>
@@ -1680,7 +1704,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                     )}
                   </button>
                   {/* Pas de forfait à l'année sur un créneau sur demande */}
-                  {!estSurDemande(creneau) && <button onClick={() => {
+                  {!estSurDemande(creneau) && !enseignantSeul && <button onClick={() => {
                     setInscriptionMode("annuel");
                     // Le mode annuel ne supporte qu'un enfant à la fois : on garde le premier sélectionné
                     if (selectedChildren.length > 1) {
@@ -1706,7 +1730,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                 {/* Inscription Établissement : disponible même sans prix de séance.
                     L'enfant est inscrit au suivi péda, l'établissement est facturé
                     à part (forfait). Ne compte PAS comme séance offerte. */}
-                {inscriptionMode === "ponctuel" && !showPay && !useRattrapage && (
+                {!enseignantSeul && inscriptionMode === "ponctuel" && !showPay && !useRattrapage && (
                   <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 mb-2">
                     {freeEnroll && freeReason === "Établissement" ? (
                       <div className="flex flex-col gap-2">
@@ -1754,7 +1778,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                 {/* Pre-inscription : poser le cavalier sans rien declencher.
                     Presentee AVANT le bloc paiement, qu'elle escamote — sinon
                     on propose d'encaisser quelque chose qui n'existe pas. */}
-                <label className={`flex items-start gap-2 mb-3 p-2.5 rounded-lg border cursor-pointer ${
+                {!enseignantSeul && <label className={`flex items-start gap-2 mb-3 p-2.5 rounded-lg border cursor-pointer ${
                   preinscription ? "bg-indigo-50 border-indigo-300" : "bg-white border-gray-200"}`}>
                   <input type="checkbox" checked={preinscription}
                     onChange={e => setPreinscription(e.target.checked)}
@@ -1764,7 +1788,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                     de paiement, de facture ni d&apos;email. À transformer en
                     inscription définitive plus tard.
                   </span>
-                </label>
+                </label>}
 
                 {!preinscription && inscriptionMode === "ponctuel" && priceTTC > 0 && !(freeEnroll && freeReason === "Établissement") && (
                   <div className="bg-white rounded-lg p-3">
@@ -1789,7 +1813,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                       </div>
                     ) : (
                       <>
-                        <label className="flex items-center gap-2 cursor-pointer">
+                        <label className={enseignantSeul ? "hidden" : "flex items-center gap-2 cursor-pointer"}>
                           <input type="checkbox" checked={showPay} onChange={e => { setShowPay(e.target.checked); setFreeEnroll(false); }} className="accent-blue-500 w-4 h-4"/>
                           {/* Le montant annoncé est celui qui sera réellement encaissé :
                               une seule ligne au journal pour tous les cavaliers cochés.
@@ -1821,7 +1845,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                                 dès qu'il existe. Le clic active automatiquement le
                                 mode encaissement + sélectionne 'avoir', réutilisant
                                 toute la mécanique existante. */}
-                            {(avoirSolde[selFam] || 0) > 0 && !useRattrapage && (
+                            {!enseignantSeul && (avoirSolde[selFam] || 0) > 0 && !useRattrapage && (
                               <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
                                 <div className="font-body text-xs font-semibold text-blue-700">💰 Avoir disponible : {(avoirSolde[selFam] || 0).toFixed(2)}€</div>
                                 <button
@@ -1857,7 +1881,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                                 <button onClick={() => setUseRattrapage(null)} className="font-body text-[10px] text-slate-500 mt-1 bg-transparent border-none cursor-pointer underline">Annuler</button>
                               </div>
                             )}
-                            {!useRattrapage && (
+                            {!useRattrapage && !enseignantSeul && (
                               <button onClick={() => { setFreeEnroll(true); setShowPay(false); }}
                                 className="flex items-center justify-center gap-1.5 font-body text-xs font-semibold text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2 cursor-pointer hover:bg-green-100">
                                 🎁 Inscrire sans facturation (offert / établissement)
@@ -2191,7 +2215,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                 {/* Inscription établissement aussi pour une animation ou une balade
                     (écoles, centres de loisirs : 25/11/2026). Même règle que pour un cours :
                     paiement à 0 € motif « Établissement », l'établissement est facturé à part. */}
-                {!useRattrapage && !isCompetition && (
+                {!enseignantSeul && !useRattrapage && !isCompetition && (
                   freeEnroll && freeReason === "Établissement" ? (
                     <div className="flex items-center justify-between gap-2 bg-purple-50 border border-purple-200 rounded-lg p-3">
                       <span className="font-body text-xs font-semibold text-purple-700">🏫 Inscription établissement — aucune facture à cette séance (établissement facturé à part)</span>
@@ -2218,15 +2242,15 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                         </span>
                       )}
                     </div>
-                    <label className="flex items-center gap-2 cursor-pointer">
+                    {!enseignantSeul && <label className="flex items-center gap-2 cursor-pointer">
                       <input type="checkbox" checked={showPay} onChange={e => setShowPay(e.target.checked)} className="accent-blue-500 w-4 h-4"/>
                       <span className="font-body text-sm text-blue-800 font-semibold">Encaisser maintenant</span>
-                    </label>
+                    </label>}
                     <div className="font-body text-[10px] text-slate-500 mt-1 ml-6">
                       {showPay ? "Le paiement sera enregistré immédiatement." : "Ajouté aux impayés de la famille."}
                     </div>
                     {/* Raccourci avoir disponible (visible aussi quand encaissement non coché) */}
-                    {!showPay && (avoirSolde[selFam] || 0) > 0 && (
+                    {!enseignantSeul && !showPay && (avoirSolde[selFam] || 0) > 0 && (
                       <div className="mt-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
                         <div className="font-body text-xs font-semibold text-blue-700">💰 Avoir disponible : {(avoirSolde[selFam] || 0).toFixed(2)}€</div>
                         <button
@@ -2283,7 +2307,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
                     </button>
                   </div>
                 )}
-                {!preinscription && (
+                {!preinscription && !enseignantSeul && (
                   <CasePrevenirFamille coche={prevenirFamille} onChange={setPrevenirFamille}
                     detail={showAcompte && acompteReglement === "lien"
                       ? "la lettre de stage et le lien de paiement de l'acompte"
@@ -2297,7 +2321,7 @@ function EnrollPanel({ creneau, families, allCreneaux, payments, allCartes, allF
             )}
 
             {/* Email de confirmation : un choix, décoché par défaut. */}
-            {!isStage && selChild && inscriptionMode !== "annuel" && !preinscription && (
+            {!isStage && selChild && inscriptionMode !== "annuel" && !preinscription && !enseignantSeul && (
               <CasePrevenirFamille coche={prevenirFamille} onChange={setPrevenirFamille} detail="la confirmation de la réservation avec le montant" />
             )}
             {/* Bouton Cours / Activité ponctuelle */}

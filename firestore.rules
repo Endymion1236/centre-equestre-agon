@@ -129,7 +129,25 @@ service cloud.firestore {
       // permet a l'espace client de completer le paiement avant le checkout CAWL
       // sans necessiter un appel API admin. Empeche toute modification de
       // amount/familyId/status/etc.
+      // L'ENSEIGNANT (moniteur) inscrit un cavalier au planning sans encaisser
+      // (demande du 23/12/2026). Quand la famille a déjà une commande « à
+      // régler » récente, l'inscription y AJOUTE sa ligne au lieu d'ouvrir une
+      // seconde commande : c'est la seule modification qui lui est permise.
+      //  - commande en attente, sans numéro de facture (une facture émise ne
+      //    se modifie pas) ;
+      //  - seuls les lignes, le total et les repères de stage changent : ni
+      //    statut, ni montant payé, ni famille, ni mode de règlement ;
+      //  - il ajoute, il ne retire pas : le nombre de lignes et le total ne
+      //    peuvent pas baisser.
       allow update: if isAdmin()
+        || (isMoniteur()
+            && resource.data.status == "pending"
+            && (resource.data.get('invoiceNumber', '') == '' || resource.data.get('invoiceNumber', '') == null)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['items', 'totalTTC', 'stageDate', 'stageTitle', 'familyEmail',
+                          'acompteAmount', 'soldeAmount', 'updatedAt'])
+            && request.resource.data.items.size() >= resource.data.get('items', []).size()
+            && request.resource.data.totalTTC >= resource.data.get('totalTTC', 0))
         || (isAuth()
             && resource.data.familyId == request.auth.uid
             && resource.data.status == "pending"
@@ -691,7 +709,10 @@ service cloud.firestore {
       allow create: if isAuth();
       // La famille peut modifier (confirmer) ou supprimer (annuler) SES propres
       // entrées de liste d'attente ; l'admin garde la main sur tout.
-      allow update, delete: if isAdmin() || (isAuth() && resource.data.familyId == request.auth.uid);
+      // Le staff aussi (enseignant compris) : inscrire une famille depuis le
+      // planning solde sa demande d'attente sur ce créneau. Sans ce droit,
+      // l'enseignant inscrivait et la famille restait affichée « en attente ».
+      allow update, delete: if isStaff() || (isAuth() && resource.data.familyId == request.auth.uid);
     }
 
     // ── Sessions CAWL (RETURNMAC + metadata checkout) ─────────────────────

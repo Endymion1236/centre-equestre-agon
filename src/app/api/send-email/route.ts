@@ -2,7 +2,9 @@ import { referenceCommandeBureauSansEncaissement } from "@/lib/assistant-bureau-
 import { URL_APP } from "@/lib/url-app";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
-import { verifyAuth } from "@/lib/api-auth";
+import { isAdminToken, verifyAuth } from "@/lib/api-auth";
+import { GABARIT_BIENVENUE, destinataireBienvenue, envoiPermisEnseignant } from "@/lib/email-enseignant";
+import { emailTemplates } from "@/lib/email-templates";
 import { logEmail } from "@/lib/email-log";
 import { isRecipientAllowed, isEmailRestricted, blockedLog, refreshEmailMode } from "@/lib/email-guard";
 import { adminDb } from "@/lib/firebase-admin";
@@ -59,9 +61,12 @@ function enTete(document: string, bloc: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  // 🔒 Auth obligatoire — route admin
-  const auth = await verifyAuth(request, { adminOnly: true });
+  // 🔒 Auth obligatoire — route admin. Un enseignant y entre pour UN seul
+  // envoi : la bienvenue d'une fiche qu'il vient de créer, réécrite ici même
+  // d'après la fiche (lib/email-enseignant). Tout le reste lui est refusé.
+  const auth = await verifyAuth(request, { staffOnly: true });
   if (auth instanceof NextResponse) return auth;
+  const enseignant = !isAdminToken(auth);
 
   // Champs utilisés aussi en cas d'erreur pour le log
   let logTo: string | string[] = "";
@@ -72,7 +77,24 @@ export async function POST(request: NextRequest) {
   const sentBy = (auth as any)?.uid || "admin";
 
   try {
-    const body = await request.json();
+    let body = await request.json();
+    if (enseignant) {
+      if (!envoiPermisEnseignant(body)) {
+        return NextResponse.json({ error: "Accès réservé aux administrateurs" }, { status: 403 });
+      }
+      const ficheSnap = await adminDb.collection("families").doc(String(body.familyId)).get();
+      const dest = destinataireBienvenue(ficheSnap.exists ? (ficheSnap.data() as any) : null);
+      if (!dest) {
+        return NextResponse.json({ error: "Fiche introuvable ou sans adresse email." }, { status: 400 });
+      }
+      body = {
+        to: dest.to,
+        ...emailTemplates.bienvenueNouvelleFamille({ parentName: dest.parentName }),
+        context: "admin_bienvenue_famille",
+        template: GABARIT_BIENVENUE,
+        familyId: String(body.familyId),
+      };
+    }
     const { to, subject, html, replyTo, bcc, context, template, familyId, paymentId, creneauId, attachments } = body;
     if (referenceCommandeBureauSansEncaissement(paymentId)) {
       return NextResponse.json({ error: "Envoi indisponible depuis cette commande bureau.", code: "BUREAU_SANS_ENCAISSEMENT" }, { status: 409 });

@@ -27,6 +27,7 @@ import { Card } from "@/components/ui";
 import StagesImpayesAlert from "@/components/admin/StagesImpayesAlert";
 import { useAgentContext } from "@/hooks/useAgentContext";
 import { useAuth } from "@/lib/auth-context";
+import CreateFamilyModal from "@/app/admin/cavaliers/components/CreateFamilyModal";
 import { authFetch } from "@/lib/auth-fetch";
 import { addDaysLocal, toLocalDateString } from "@/lib/date-local";
 import { db } from "@/lib/firebase";
@@ -112,6 +113,9 @@ function DashboardSkeleton() {
 
 export default function AdminDashboard() {
   const { isAdmin, user } = useAuth();
+  // Enseignant : pas d'accès à l'écran Cavaliers, mais il crée une fiche
+  // client d'ici (ou depuis « Inscrire » sur le planning).
+  const [nouvelleFiche, setNouvelleFiche] = useState(false);
   const { setAgentContext } = useAgentContext("dashboard");
 
   const [familyCount, setFamilyCount] = useState(0);
@@ -420,6 +424,22 @@ export default function AdminDashboard() {
             <p className="mt-0.5 font-body text-xs text-gray-500">Les chemins les plus utiles au quotidien.</p>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-1">
+            {!isAdmin && (
+              <button type="button" onClick={() => setNouvelleFiche(true)} className="group cursor-pointer border-none bg-transparent p-0 text-left">
+                <Card hover padding="sm" className="!rounded-2xl">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-green-50">
+                      <Plus size={20} className="text-green-600" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-body text-sm font-bold text-blue-900">Nouvelle fiche client</div>
+                      <div className="mt-0.5 truncate font-body text-xs text-gray-500">Créer une famille et ses cavaliers</div>
+                    </div>
+                    <ArrowRight size={16} className="flex-shrink-0 text-gray-300 transition-transform group-hover:translate-x-1 group-hover:text-blue-500" />
+                  </div>
+                </Card>
+              </button>
+            )}
             {primaryActions.map((action, index) => {
               const Icon = action.icon;
               const [iconColor, backgroundColor] = action.tint.split(" ");
@@ -536,6 +556,7 @@ export default function AdminDashboard() {
           )}
         </section>
       )}
+      {nouvelleFiche && <CreateFamilyModal onClose={() => setNouvelleFiche(false)} onDone={() => {}} />}
     </div>
   );
 }

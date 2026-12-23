@@ -24,6 +24,7 @@
  */
 import { commandeReserveeAuBureau } from "@/lib/assistant-bureau-isolation";
 import { optionsSelonPrevenir } from "./enroll-panel-utils";
+import { choixPourEnseignant, fusionRefuseeParLaBase, refusInscriptionEnseignant } from "./inscription-enseignant";
 import { estSurDemande, formuleDuCreneau } from "@/lib/creneau-sur-demande";
 import {
   collection, addDoc, updateDoc, doc, getDoc, getDocs, query, where, serverTimestamp,
@@ -88,6 +89,11 @@ export interface ContexteInscriptionPanneau {
    * lettre de stage et son lien d'acompte.
    */
   prevenirFamille: boolean;
+  /**
+   * Compte enseignant (moniteur, pas administrateur) : il inscrit sans
+   * encaisser, sans offrir, sans email — voir inscription-enseignant.ts.
+   */
+  enseignantSeul?: boolean;
   priceTTC: any;
   prixAdhesionDegressif: any;
   prixForfait: any;
@@ -142,7 +148,15 @@ export interface ContexteInscriptionPanneau {
   setUseRattrapage: any;
 }
 
-export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
+export async function inscrireDepuisPanneau(ctxRecu: ContexteInscriptionPanneau) {
+  // Un enseignant inscrit, le bureau encaisse : quoi que l'écran ait laissé
+  // coché, ses choix de règlement sont ramenés ici à « rien d'encaissé, rien
+  // d'offert, rien d'envoyé », et l'inscription à l'année lui est refusée.
+  if (ctxRecu.enseignantSeul) {
+    const refus = refusInscriptionEnseignant(ctxRecu);
+    if (refus) { ctxRecu.panelToast(refus, "error"); return; }
+  }
+  const ctx: ContexteInscriptionPanneau = ctxRecu.enseignantSeul ? choixPourEnseignant(ctxRecu) : ctxRecu;
   const {
     children,
     panelToast,
@@ -556,6 +570,7 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
       // groupée la relit au moment de l'envoi pour savoir ce qui a déjà été
       // encaissé entre-temps.
       let commandeId = "";
+      let fusionRefusee = false;
 
       if (openOrder) {
         // Fusionner avec la commande existante
@@ -572,6 +587,7 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
         const acompteTotal = Math.min(ACOMPTE_PAR_ENFANT * nbEnfantsStage, mergedTotal);
         const soldeTotal = Math.round((mergedTotal - acompteTotal) * 100) / 100;
 
+        try {
         await updateDoc(doc(db, "payments", openOrder.id), {
           items: mergedItems,
           totalTTC: mergedTotal,
@@ -582,6 +598,14 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
           soldeAmount: soldeTotal,
           updatedAt: serverTimestamp(),
         });
+        } catch (e) {
+          // Un enseignant n'a le droit que d'AJOUTER à une commande en attente
+          // (firestore.rules). Si la base refuse la fusion, le stage part sur
+          // une commande à part plutôt que de laisser les cavaliers inscrits
+          // sans rien à régler.
+          if (!fusionRefuseeParLaBase(e)) throw e;
+          fusionRefusee = true;
+        }
 
         // Le lien de paiement de l'acompte ne part plus d'ici. Il partait à
         // chaque passage — 30 € pour le premier enfant, puis 60 € « qui
@@ -592,7 +616,7 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
 
         // Acompte réglé au comptoir : même écriture comptable que la caisse,
         // et même confirmation d'acompte que lorsqu'il est payé en ligne.
-        if (showAcompte && acompteReglement === "sur_place") {
+        if (!fusionRefusee && showAcompte && acompteReglement === "sur_place") {
           await encaisserAcompte(
             openOrder.id,
             { ...existingData, items: mergedItems, totalTTC: Math.round(mergedTotal * 100) / 100 },
@@ -603,7 +627,8 @@ export async function inscrireDepuisPanneau(ctx: ContexteInscriptionPanneau) {
             body: JSON.stringify({ paymentId: openOrder.id, montant: stageAcompte, mode: acompteMode }),
           }).catch(e => console.warn("Confirmation acompte:", e));
         }
-      } else {
+      }
+      if (!openOrder || fusionRefusee) {
         // Créer une nouvelle commande stage avec infos acompte
         const newPayRef = await addDoc(collection(db, "payments"), { orderId: generateOrderId(),
           familyId: fam.firestoreId,

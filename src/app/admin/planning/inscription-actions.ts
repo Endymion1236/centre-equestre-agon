@@ -36,6 +36,7 @@ import {
 } from "@/lib/email-templates";
 import { prixInscriptionCavalier } from "@/lib/tarif-forfaitaire";
 import type { Creneau, EnrolledChild } from "./types";
+import { fusionRefuseeParLaBase } from "./inscription-enseignant";
 import {
   enrollChildInCreneau, removeChildFromCreneau, createReservation, deleteReservations,
   findStageCreneaux, findLinkedPayment, computeTropPercu, createAvoir, creneauxEnConflitEnBase,
@@ -593,17 +594,27 @@ export async function inscrireCavalier(ctx: ContexteInscription, cid: string, ch
       }
       const openOrder = pendingDocs.length > 0 ? pendingDocs[0] : null;
 
+      // Un enseignant n'a le droit que d'AJOUTER à une commande en attente
+      // (firestore.rules). Si la base refuse la fusion, la séance part sur une
+      // commande à part plutôt que d'annuler l'inscription.
+      let fusionRefusee = false;
       if (openOrder) {
         const existData = openOrder.data();
         const mergedItems = [...(existData.items || []), newItem];
         const mergedTotal = Math.round(mergedItems.reduce((s: number, i: any) => s + (i.priceTTC || 0), 0) * 100) / 100;
-        await updateDoc(doc(db, "payments", openOrder.id), {
-          items: mergedItems,
-          totalTTC: mergedTotal,
-          updatedAt: serverTimestamp(),
-        });
-        payRefId = openOrder.id;
-      } else {
+        try {
+          await updateDoc(doc(db, "payments", openOrder.id), {
+            items: mergedItems,
+            totalTTC: mergedTotal,
+            updatedAt: serverTimestamp(),
+          });
+          payRefId = openOrder.id;
+        } catch (e) {
+          if (!fusionRefuseeParLaBase(e)) throw e;
+          fusionRefusee = true;
+        }
+      }
+      if (!openOrder || fusionRefusee) {
         const payRef = await addDoc(collection(db, "payments"), { orderId: generateOrderId(),
           familyId: child.familyId, familyName: child.familyName,
           items: [newItem],

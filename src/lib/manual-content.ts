@@ -63,8 +63,9 @@ export const MANUAL: ManualChapter[] = [
           <p>Deux niveaux d'accès :</p>
           <ul>
             <li><strong>Admin</strong> — accès complet à toutes les sections</li>
-            <li><strong>Moniteur</strong> — accès limité aux pages Terrain (Planning consultation, Montoir, Suivi pédagogique)</li>
+            <li><strong>Moniteur</strong> — accès limité aux pages Terrain (Planning, Montoir, Suivi pédagogique)</li>
           </ul>
+          <p><strong>Ce qu'un enseignant peut faire côté clients</strong> (depuis le 23/12/2026) : inscrire un cavalier à un créneau du planning (cours, stage, balade) et créer une fiche client — bouton « Nouvelle famille » dans « Inscrire », ou « Nouvelle fiche client » sur sa page d'accueil. <strong>Il n'encaisse jamais</strong> : la séance part « à régler » sur le compte de la famille, et c'est le bureau qui encaisse depuis Paiements. Restent au bureau : l'inscription à l'année (forfait, échéancier, prélèvement), les inscriptions offertes, les pré-inscriptions, les acomptes et les emails aux familles (seul l'email de bienvenue part à la création d'une fiche).</p>
           <p>Tu gères les moniteurs (leur fiche <em>et</em> leur compte de connexion) dans <strong>Paramètres → Moniteurs</strong> : chaque moniteur a une fiche, et juste en dessous le bouton <strong>« Créer l'accès »</strong> pour lui ouvrir un compte. Le compte et la fiche sont reliés par l'email.</p>
         `,
         href: "/admin/parametres?section=moniteurs",
