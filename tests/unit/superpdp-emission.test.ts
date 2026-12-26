@@ -39,6 +39,10 @@ test("validation : forme réelle de la réponse (subreports / failures)", () => 
   assert.match(m, /\[BR-25\]-Each Invoice line/);
   assert.match(m, /BR-FR-08_BT-23 : BR-FR-08\/BT-23 : La valeur du mode de facturation est absente|BR-FR-08\/BT-23 : La valeur du mode de facturation est absente/);
 });
+test("validation : erreur générale du fichier citée telle quelle (26/12/2026)", () => {
+  const m = lireValidation({ data: [{ is_valid: false, error: "Erreur lors de l’extraction du fichier factur-x.xml", subreports: [] }] })!;
+  assert.match(m, /extraction du fichier factur-x\.xml/);
+});
 test("réponse d'envoi : id et dernier statut", () => {
   assert.deepEqual(suiviEnvoi({ id: 77, events: [{ id: 2, status_text: "Déposée" }, { id: 1, status_text: "Reçue" }] }), { superpdpId: 77, superpdpStatut: "Déposée" });
   assert.deepEqual(suiviEnvoi({}), { superpdpId: null, superpdpStatut: "reçue par la plateforme" });

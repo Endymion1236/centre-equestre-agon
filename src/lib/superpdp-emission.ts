@@ -72,6 +72,9 @@ export function lireValidation(rapport: any): string | null {
       if (texte) erreurs.push(String(texte).slice(0, 200));
     }
   }
+  // Erreur générale du fichier (ex. « Erreur lors de l'extraction du fichier
+  // factur-x.xml », 26/12/2026) : citée telle quelle, sinon le message restait vague.
+  if (!erreurs.length && r.error) erreurs.push(String(r.error).replace(/\s+/g, " ").slice(0, 300));
   return `La plateforme refuse ce Factur-X${erreurs.length ? " : " + erreurs.join(" · ") : " (contrôle EN 16931 non passé)"}.`;
 }
 

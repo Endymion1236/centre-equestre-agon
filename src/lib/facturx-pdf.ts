@@ -14,7 +14,10 @@
  * veraPDF pourra signaler le conteneur. À durcir si la PA l'exige.
  */
 
-import { PDFDocument, PDFName, PDFHexString, AFRelationship } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
+
+/** Nom imposé de la pièce jointe XML d'un Factur-X. */
+export const NOM_PIECE_FACTURX = "factur-x.xml";
 
 function xmpFacturX(title: string): string {
   const now = new Date().toISOString();
@@ -88,17 +91,37 @@ export async function embedFacturX(pdfBytes: Uint8Array | ArrayBuffer, xml: stri
   const doc = await PDFDocument.load(pdfBytes);
 
   // ── 1. Pièce jointe factur-x.xml (AFRelationship Data) ──
-  await doc.attach(new TextEncoder().encode(xml), "factur-x.xml", {
-    mimeType: "text/xml",
-    description: "Factur-X invoice data (EN 16931)",
-    creationDate: new Date(),
-    modificationDate: new Date(),
-    afRelationship: AFRelationship.Data,
+  // Écrite à la main plutôt qu'avec doc.attach() (qui range le nom en UTF-16
+  // dans l'arbre /EmbeddedFiles) : nom « factur-x.xml » en clair partout,
+  // comme le font les outils de référence.
+  const octets = new TextEncoder().encode(xml);
+  const maintenant = PDFString.fromDate(new Date());
+  const fichier = doc.context.flateStream(octets, {
+    Type: "EmbeddedFile",
+    Subtype: "text/xml",
+    Params: { Size: octets.length, CreationDate: maintenant, ModDate: maintenant },
   });
+  const fichierRef = doc.context.register(fichier);
+  const spec = doc.context.obj({
+    Type: "Filespec",
+    F: PDFString.of(NOM_PIECE_FACTURX),
+    UF: PDFString.of(NOM_PIECE_FACTURX),
+    EF: { F: fichierRef, UF: fichierRef },
+    Desc: PDFString.of("Factur-X invoice data (EN 16931)"),
+    AFRelationship: "Data",
+  });
+  const specRef = doc.context.register(spec);
+  doc.catalog.set(PDFName.of("Names"), doc.context.obj({
+    EmbeddedFiles: { Names: [PDFString.of(NOM_PIECE_FACTURX), specRef] },
+  }));
+  doc.catalog.set(PDFName.of("AF"), doc.context.obj([specRef]));
 
   // ── 2. Métadonnées XMP Factur-X / PDF-A ──
   const xmp = xmpFacturX(`Facture ${invoiceNumber}`);
-  const metadataStream = doc.context.stream(xmp, {
+  // En octets UTF-8 : passé en texte, pdf-lib tronquait chaque caractère à un
+  // octet (« É » de Équestre, marque U+FEFF de l'en-tête xpacket) et le XMP
+  // devenait illisible — Super PDP refusait le fichier (26/12/2026).
+  const metadataStream = doc.context.stream(new TextEncoder().encode(xmp), {
     Type: "Metadata",
     Subtype: "XML",
   });
