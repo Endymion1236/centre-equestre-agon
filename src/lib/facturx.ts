@@ -237,11 +237,10 @@ export function buildFacturXXml(inv: FacturXInput, club: ClubInfo): string {
         ${inv.buyer.siren ? `<ram:GlobalID schemeID="0002">${esc(inv.buyer.siren)}</ram:GlobalID>` : ""}
         <ram:Name>${esc(inv.buyer.name)}</ram:Name><!-- BT-44 -->
         ${inv.buyer.siren ? `<ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${esc(inv.buyer.siren)}</ram:ID></ram:SpecifiedLegalOrganization><!-- BT-47 -->` : ""}
-        ${
-          bAddr
-            ? `<ram:PostalTradeAddress><ram:PostcodeCode>${esc(bAddr.cp)}</ram:PostcodeCode><ram:LineOne>${esc(bAddr.ligne)}</ram:LineOne><ram:CityName>${esc(bAddr.ville)}</ram:CityName><ram:CountryID>FR</ram:CountryID></ram:PostalTradeAddress>`
-            : ""
-        }
+        ${/* BG-8 toujours présent, au moins le pays (BR-10, BR-11) : une fiche
+             client sans adresse faisait refuser la facture par Super PDP
+             (26/12/2026). Les parties vides ne sont pas écrites. */ ""}
+        <ram:PostalTradeAddress>${bAddr?.cp ? `<ram:PostcodeCode>${esc(bAddr.cp)}</ram:PostcodeCode>` : ""}${bAddr?.ligne ? `<ram:LineOne>${esc(bAddr.ligne)}</ram:LineOne>` : ""}${bAddr?.ville ? `<ram:CityName>${esc(bAddr.ville)}</ram:CityName>` : ""}<ram:CountryID>FR</ram:CountryID></ram:PostalTradeAddress>
         ${
           inv.buyer.siren
             ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0002">${esc(inv.buyer.siren)}</ram:URIID></ram:URIUniversalCommunication><!-- BT-49 routage acheteur (SIREN) -->`
