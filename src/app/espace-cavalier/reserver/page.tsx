@@ -731,7 +731,7 @@ export default function ReserverPage() {
                   <div className="font-body text-base font-bold text-blue-800">
                     {Object.keys(stageGroups).length} stage{Object.keys(stageGroups).length > 1 ? "s" : ""} disponible{Object.keys(stageGroups).length > 1 ? "s" : ""}
                   </div>
-                  <div className="font-body text-xs text-gray-600 mt-0.5">Inscriptions à la semaine ou à la journée</div>
+                  <div className="font-body text-xs text-gray-600 mt-0.5">Inscriptions à la semaine ou à la séance</div>
                 </div>
               </div>
               <div className="flex items-center gap-1 bg-blue-50 text-blue-500 font-body text-sm font-bold px-4 py-2 rounded-lg flex-shrink-0">
@@ -1163,7 +1163,7 @@ export default function ReserverPage() {
                                 </button>
                                 <button onClick={(e) => { e.stopPropagation(); setStageBookingMode("jour"); }}
                                   className={`flex-1 py-2 rounded-lg font-body text-sm font-semibold border cursor-pointer ${stageBookingMode === "jour" ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-200"}`}>
-                                  À la journée ({prixJour.toFixed(0)}€/j)
+                                  À la séance ({prixJour.toFixed(0)}€)
                                 </button>
                               </div>
                             </div>

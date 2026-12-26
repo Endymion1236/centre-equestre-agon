@@ -1,5 +1,6 @@
 "use client";
 
+import { laSeance } from "@/lib/libelle-seance";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/layout/Navbar";
@@ -278,7 +279,7 @@ export default function PlanningPublic() {
                                   reellement ouverte ET tarifee sur ce creneau. */}
                               {prixJour !== null && (
                                 <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 font-body text-xs font-semibold text-amber-700">
-                                  Inscription à la journée possible · {prixJour}€ la journée
+                                  Inscription à la séance possible · {prixJour}€ {laSeance(slot.startTime, slot.endTime)}
                                 </div>
                               )}
                               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 font-body text-xs text-slate-500">

@@ -127,7 +127,7 @@ export async function chercherCreneauxBorneDetaille(input: {
     const dispo = restantes === 0 ? "COMPLET" : `${restantes} place${restantes > 1 ? "s" : ""} restante${restantes > 1 ? "s" : ""}`;
     const prix = typeof s.priceTTC === "number" && s.priceTTC > 0 ? `${s.priceTTC}€` : "prix à confirmer à l'accueil";
     const jour = tarifJournee(s);
-    const prixJour = jour ? ` (journée possible : ${jour}€)` : "";
+    const prixJour = jour ? ` (une séance seule possible : ${jour}€)` : "";
     return `[date_iso:${s.date}] [type:${s.activityType}] ${s.activityTitle} ${s.startTime}-${s.endTime} — ${prix}${prixJour} — ${dispo}`;
   });
 
