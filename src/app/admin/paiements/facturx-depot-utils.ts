@@ -1,7 +1,7 @@
 /**
  * src/app/admin/paiements/facturx-depot-utils.ts
  *
- * Quelles factures doivent partir sur la Plateforme Agréée (Cecurity) ?
+ * Quelles factures doivent partir sur la Plateforme Agréée (Super PDP depuis le 10/11/2026) ?
  *
  * Tant que l'envoi n'est pas branché sur l'API de la plateforme, le dépôt
  * se fait à la main : on télécharge le PDF Factur-X et on le dépose sur le

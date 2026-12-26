@@ -7,6 +7,8 @@ import { adminDb } from "@/lib/firebase-admin";
 import { compteDeProductionDuClub } from "@/lib/superpdp-reception";
 import { importerFacturesRecues } from "@/lib/superpdp-import";
 import { etatRegion } from "@/lib/superpdp-region";
+import { refusEnvoi, referenceExterne, lireValidation, suiviEnvoi, PAR_SUPERPDP } from "@/lib/superpdp-emission";
+import { FieldValue } from "firebase-admin/firestore";
 
 // ═══════════════════════════════════════════════════════════════════
 // /api/admin/superpdp — essai de la plateforme agréée Super PDP
@@ -21,6 +23,8 @@ import { etatRegion } from "@/lib/superpdp-region";
 // POST { action: "envoyer-test", de }     → facture d'essai générée par
 //      Super PDP, envoyée par « de » (club ou fournisseur) à l'autre
 //      (bac à sable seulement)
+// POST { action: "emettre", paymentId }  → le Factur-X d'une facture client
+//      pro part sur le compte de PRODUCTION du club (lib/superpdp-emission)
 // POST { action: "importer" }             → factures reçues sur le compte de
 //      PRODUCTION du club → pièces de Dépenses (lib/superpdp-import)
 // ═══════════════════════════════════════════════════════════════════
@@ -95,6 +99,9 @@ export async function POST(req: NextRequest) {
       const bilan = await importerFacturesRecues(auth.uid || "admin");
       return NextResponse.json(bilan, { status: bilan.ok ? 200 : 409 });
     }
+    if (body.action === "emettre") {
+      return await emettreFacture(req, String(body.paymentId || ""), auth.email || auth.uid || "admin");
+    }
     if (body.action === "envoyer-test") {
       const de: RoleSuperPdp = estRole(body.de) ? body.de : "club";
       // Jamais de facture d'essai depuis le compte réel du club.
@@ -112,6 +119,68 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: "Action inconnue" }, { status: 400 });
   } catch (e: any) {
+    return NextResponse.json({ error: e?.message || String(e) }, { status: 502 });
+  }
+}
+
+/**
+ * Envoi d'une facture client sur Super PDP (26/12/2026, la plateforme retenue
+ * à la place de Cecurity). Compte de production du club exigé ; le PDF
+ * Factur-X est celui de /api/admin/facturx-pdf, contrôlé par le validateur de
+ * la plateforme avant l'envoi ; la facture est marquée déposée seulement si la
+ * plateforme l'a acceptée.
+ */
+async function emettreFacture(req: NextRequest, paymentId: string, par: string) {
+  if (!paymentId) return NextResponse.json({ error: "paymentId requis." }, { status: 400 });
+  const compte = compteDeProductionDuClub(await (await appelSuperPdp("club", "/v1.beta/companies/me")).json());
+  if (!compte.ok) return NextResponse.json({ error: compte.raison }, { status: 409 });
+
+  const ref = adminDb.collection("payments").doc(paymentId);
+  // Lecture et verrou dans une transaction : deux clics ne font pas deux envois.
+  let refus: string | null = null, numero = "";
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const p = snap.exists ? (snap.data() as any) : null;
+    const fam = p?.familyId ? (await tx.get(adminDb.collection("families").doc(p.familyId))).data() : null;
+    refus = refusEnvoi(p, fam || null);
+    if (refus) return;
+    numero = referenceExterne(p.invoiceNumber);
+    tx.update(ref, { superpdpEnvoiEnCours: FieldValue.serverTimestamp() });
+  });
+  if (refus) return NextResponse.json({ error: refus }, { status: 409 });
+
+  const liberer = () => ref.update({ superpdpEnvoiEnCours: FieldValue.delete() }).catch(() => {});
+  try {
+    const pdfRes = await fetch(`${req.nextUrl.origin}/api/admin/facturx-pdf?paymentId=${encodeURIComponent(paymentId)}`, {
+      headers: { Authorization: req.headers.get("authorization") || "" },
+    });
+    if (!pdfRes.ok) {
+      const t = await pdfRes.text().catch(() => "");
+      await liberer();
+      return NextResponse.json({ error: `PDF Factur-X impossible à produire (${pdfRes.status}) ${t.slice(0, 200)}` }, { status: 502 });
+    }
+    const pdf = new Uint8Array(await pdfRes.arrayBuffer());
+
+    // Contrôle EN 16931 + règles françaises par la plateforme, avant l'envoi.
+    const form = new FormData();
+    form.append("file", new Blob([pdf], { type: "application/pdf" }), `${numero}.pdf`);
+    const val = await fetch(`${process.env.SUPERPDP_ENDPOINT || "https://api.superpdp.tech"}/v1.beta/validation_reports`, { method: "POST", body: form });
+    if (val.ok) {
+      const motif = lireValidation(await val.json().catch(() => null));
+      if (motif) { await liberer(); return NextResponse.json({ error: motif }, { status: 422 }); }
+    }
+
+    const envoi = await (await appelSuperPdp("club", `/v1.beta/invoices?external_id=${encodeURIComponent(numero)}`, {
+      method: "POST", headers: { "Content-Type": "application/pdf" }, body: pdf,
+    })).json();
+    const suivi = suiviEnvoi(envoi);
+    await ref.update({
+      facturxDeposeLe: FieldValue.serverTimestamp(), facturxDeposePar: `${PAR_SUPERPDP} (${par})`,
+      ...suivi, superpdpEnvoiEnCours: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(),
+    });
+    return NextResponse.json({ ok: true, numero, ...suivi });
+  } catch (e: any) {
+    await liberer();
     return NextResponse.json({ error: e?.message || String(e) }, { status: 502 });
   }
 }

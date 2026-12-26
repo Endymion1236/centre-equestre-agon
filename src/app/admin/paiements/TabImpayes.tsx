@@ -103,7 +103,7 @@ export function TabImpayes({
       details: [
         "Un numéro séquentiel définitif sera attribué (F-AAAA-NNNN) sans attendre le règlement.",
         `Échéance de paiement portée sur la facture : ${new Date(dueDate).toLocaleDateString("fr-FR")}.`,
-        "Les lignes de la commande seront figées. La facture apparaîtra dans l'onglet Factur-X, à déposer sur Cecurity.",
+        "Les lignes de la commande seront figées. La facture apparaîtra dans l'onglet Factur-X, à envoyer sur Super PDP.",
       ],
       libelleConfirmer: "Émettre",
       danger: true,
@@ -118,7 +118,7 @@ export function TabImpayes({
       if (!res.ok) throw new Error(d?.error || `HTTP ${res.status}`);
       if (!d?.invoiceNumber) throw new Error("numéro absent de la réponse");
       setPayments(prev => prev.map(x => x.id === p.id ? { ...x, invoiceNumber: d.invoiceNumber, invoiceDate: new Date(), dueDate } as any : x));
-      toast(`Facture ${d.invoiceNumber} émise pour ${p.familyName} — à déposer sur Cecurity (onglet Factur-X)`, "success", 6000);
+      toast(`Facture ${d.invoiceNumber} émise pour ${p.familyName} — à envoyer sur Super PDP (onglet Factur-X)`, "success", 6000);
     } catch (e: any) {
       console.error(e);
       toast(e?.message || "Erreur à l'émission", "error", 6000);
@@ -568,7 +568,7 @@ export function TabImpayes({
                                   onChange={e => setEcheances(prev => ({ ...prev, [p.id]: e.target.value }))}
                                   className="font-body text-[10px] text-slate-600 bg-white border border-gray-200 rounded px-1.5 py-0.5"/>
                                 <button type="button" onClick={() => emettreFacturePro(p)}
-                                  title="Client professionnel : facture émise avant règlement, à déposer sur Cecurity"
+                                  title="Client professionnel : facture émise avant règlement, à envoyer sur Super PDP"
                                   className="font-body text-[10px] font-semibold text-white bg-indigo-500 px-2.5 py-1 rounded border-none cursor-pointer hover:bg-indigo-600 flex items-center gap-1"><FileText size={10}/> Émettre la facture</button>
                               </span>
                             )}

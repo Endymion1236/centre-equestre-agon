@@ -353,7 +353,7 @@ export function TabHistorique({
                                 F-X
                               </button>
                               {facturxEnAttente(payment, families.find((f) => f.firestoreId === payment.familyId)) && (
-                                <span title="Client pro : Factur-X à déposer sur Cecurity (onglet Factur-X)"
+                                <span title="Client pro : Factur-X à envoyer sur Super PDP (onglet Factur-X)"
                                   className="font-body text-[9px] font-semibold text-orange-600 bg-orange-50 px-1.5 py-1 rounded whitespace-nowrap leading-none cursor-default">
                                   à déposer
                                 </span>

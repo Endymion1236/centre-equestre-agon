@@ -1049,7 +1049,7 @@ export default function PaiementsPage() {
     }));
   };
 
-  // Factures pros pas encore déposées sur la Plateforme Agréée (Cecurity) :
+  // Factures pros pas encore déposées sur la Plateforme Agréée (Super PDP) :
   // le badge de l'onglet Factur-X est le rappel, tant que l'envoi est manuel.
   const facturxADeposer = resumerDepots(payments as any[], families as any[]).aDeposer.length;
 
@@ -1101,7 +1101,7 @@ export default function PaiementsPage() {
               <span className="bg-orange-500 text-white text-[10px] w-5 h-5 rounded-full flex items-center justify-center">{declarations.length}</span>
             )}
             {id === "facturx" && facturxADeposer > 0 && (
-              <span className="bg-indigo-500 text-white text-[10px] w-5 h-5 rounded-full flex items-center justify-center" title={`${facturxADeposer} facture(s) pro à déposer sur Cecurity`}>{facturxADeposer}</span>
+              <span className="bg-indigo-500 text-white text-[10px] w-5 h-5 rounded-full flex items-center justify-center" title={`${facturxADeposer} facture(s) pro à envoyer sur Super PDP`}>{facturxADeposer}</span>
             )}
           </button>
         ))}

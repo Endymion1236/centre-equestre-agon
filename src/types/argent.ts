@@ -91,11 +91,16 @@ export interface Paiement {
   /** Échéance de règlement (AAAA-MM-JJ) d'une facture émise AVANT
    *  encaissement à un client professionnel. BT-9 du Factur-X. */
   dueDate?: string;
-  /** Dépôt du Factur-X sur la Plateforme Agréée (Cecurity). Absent = à
-   *  déposer, si le client est professionnel. Posé/retiré à la main depuis
-   *  l'onglet Factur-X tant que l'envoi n'est pas automatisé. */
+  /** Dépôt du Factur-X sur la Plateforme Agréée (Super PDP depuis le
+   *  10/11/2026). Absent = à envoyer, si le client est professionnel. Posé par
+   *  l'envoi API (onglet Factur-X, lib/superpdp-emission) ou à la main. */
   facturxDeposeLe?: unknown;
   facturxDeposePar?: string;
+  /** Identifiant et dernier statut de la facture chez Super PDP. */
+  superpdpId?: number | null;
+  superpdpStatut?: string;
+  /** Verrou pendant l'envoi (deux clics = un seul envoi). */
+  superpdpEnvoiEnCours?: unknown;
 
   // ── CAWL ──────────────────────────────────────────────────────────────
   cawlRef?: string;
