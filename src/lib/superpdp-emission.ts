@@ -84,3 +84,15 @@ export function suiviEnvoi(reponse: any): { superpdpId: number | null; superpdpS
   const ev = Array.isArray(reponse?.events) ? [...reponse.events].sort((a, b) => (a?.id || 0) - (b?.id || 0)).pop() : null;
   return { superpdpId: Number.isFinite(id) && id > 0 ? id : null, superpdpStatut: String(ev?.status_text || ev?.status_code || "reçue par la plateforme") };
 }
+
+/**
+ * Refus d'envoi de la plateforme, en clair. Cas vu le 26/12/2026 : « pre-check:
+ * receiver address <…> does not exist in peppol directory » = le client n'a
+ * pas (encore) de plateforme pour recevoir des factures électroniques.
+ */
+export function messageEnvoiRefuse(brut: string): string {
+  const t = String(brut || "");
+  const m = /receiver address <([^>]+)> does not exist/i.exec(t);
+  if (m) return `Ce client (${m[1]}) n'est pas inscrit dans l'annuaire de la facturation électronique : il n'a pas encore de plateforme pour recevoir ses factures. Rien n'est parti. Envoyez-lui la facture en PDF par email comme d'habitude (l'envoi électronique n'est obligatoire pour le club qu'à partir du 01/09/2027), puis réessayez plus tard.`;
+  return t;
+}

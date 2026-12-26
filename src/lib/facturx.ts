@@ -223,7 +223,7 @@ export function buildFacturXXml(inv: FacturXInput, club: ClubInfo): string {
           <ram:CountryID>FR</ram:CountryID><!-- BT-40 -->
         </ram:PostalTradeAddress>
         <ram:URIUniversalCommunication>
-          <ram:URIID schemeID="0009">${esc(siret)}</ram:URIID><!-- BT-34 adresse électronique de routage (SIRET) -->
+          <ram:URIID schemeID="0225">${esc(siren)}</ram:URIID><!-- BT-34 adresse de facturation électronique : annuaire français, schéma 0225 + SIREN (Super PDP, 26/12/2026) -->
         </ram:URIUniversalCommunication>
         ${
           (club.tvaIntra || "").trim()
@@ -243,7 +243,7 @@ export function buildFacturXXml(inv: FacturXInput, club: ClubInfo): string {
         <ram:PostalTradeAddress>${bAddr?.cp ? `<ram:PostcodeCode>${esc(bAddr.cp)}</ram:PostcodeCode>` : ""}${bAddr?.ligne ? `<ram:LineOne>${esc(bAddr.ligne)}</ram:LineOne>` : ""}${bAddr?.ville ? `<ram:CityName>${esc(bAddr.ville)}</ram:CityName>` : ""}<ram:CountryID>FR</ram:CountryID></ram:PostalTradeAddress>
         ${
           inv.buyer.siren
-            ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0002">${esc(inv.buyer.siren)}</ram:URIID></ram:URIUniversalCommunication><!-- BT-49 routage acheteur (SIREN) -->`
+            ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0225">${esc(inv.buyer.siren)}</ram:URIID></ram:URIUniversalCommunication><!-- BT-49 routage acheteur : annuaire français 0225 + SIREN (en 0002, Super PDP ne trouvait pas le client, 26/12/2026) -->`
             : inv.buyer.email
             ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${esc(inv.buyer.email)}</ram:URIID></ram:URIUniversalCommunication><!-- BT-49 routage acheteur (email, schéma EM) -->`
             : ""

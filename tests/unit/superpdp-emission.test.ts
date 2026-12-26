@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { refusEnvoi, lireValidation, suiviEnvoi, referenceExterne } from "../../src/lib/superpdp-emission";
+import { refusEnvoi, lireValidation, suiviEnvoi, referenceExterne, messageEnvoiRefuse } from "../../src/lib/superpdp-emission";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -42,6 +42,12 @@ test("validation : forme réelle de la réponse (subreports / failures)", () => 
 test("validation : erreur générale du fichier citée telle quelle (26/12/2026)", () => {
   const m = lireValidation({ data: [{ is_valid: false, error: "Erreur lors de l’extraction du fichier factur-x.xml", subreports: [] }] })!;
   assert.match(m, /extraction du fichier factur-x\.xml/);
+});
+test("client absent de l'annuaire : message clair (26/12/2026)", () => {
+  const m = messageEnvoiRefuse('Super PDP /v1.beta/invoices?external_id=F-2026-0468 : 400 {"http_status_code":400,"message":"pre-check: receiver address <0225:780901559> does not exist in peppol directory"}');
+  assert.match(m, /n'est pas inscrit dans l'annuaire/);
+  assert.match(m, /0225:780901559/);
+  assert.equal(messageEnvoiRefuse("autre erreur"), "autre erreur");
 });
 test("réponse d'envoi : id et dernier statut", () => {
   assert.deepEqual(suiviEnvoi({ id: 77, events: [{ id: 2, status_text: "Déposée" }, { id: 1, status_text: "Reçue" }] }), { superpdpId: 77, superpdpStatut: "Déposée" });

@@ -7,7 +7,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { compteDeProductionDuClub } from "@/lib/superpdp-reception";
 import { importerFacturesRecues } from "@/lib/superpdp-import";
 import { etatRegion } from "@/lib/superpdp-region";
-import { refusEnvoi, referenceExterne, lireValidation, suiviEnvoi, PAR_SUPERPDP } from "@/lib/superpdp-emission";
+import { refusEnvoi, referenceExterne, lireValidation, suiviEnvoi, messageEnvoiRefuse, PAR_SUPERPDP } from "@/lib/superpdp-emission";
 import { FieldValue } from "firebase-admin/firestore";
 
 // ═══════════════════════════════════════════════════════════════════
@@ -181,6 +181,6 @@ async function emettreFacture(req: NextRequest, paymentId: string, par: string) 
     return NextResponse.json({ ok: true, numero, ...suivi });
   } catch (e: any) {
     await liberer();
-    return NextResponse.json({ error: e?.message || String(e) }, { status: 502 });
+    return NextResponse.json({ error: messageEnvoiRefuse(e?.message || String(e)) }, { status: 502 });
   }
 }

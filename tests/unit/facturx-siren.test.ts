@@ -52,6 +52,9 @@ test("adresse de l'acheteur toujours présente, au moins le pays (BR-10/BR-11, r
   const complet = acheteur(xml("12 rue de la Mer, 50230 Agon-Coutainville"));
   assert.match(complet, /<ram:PostcodeCode>50230<\/ram:PostcodeCode><ram:LineOne>12 rue de la Mer<\/ram:LineOne><ram:CityName>Agon-Coutainville<\/ram:CityName><ram:CountryID>FR/);
   assert.ok(!acheteur(xml("Lieu-dit Le Pont")).includes("<ram:PostcodeCode></ram:PostcodeCode>"), "pas de code postal vide");
+  // Adresse de facturation électronique : annuaire français 0225 + SIREN (0002 introuvable, 26/12/2026).
+  assert.match(acheteur(xml()), /<ram:URIID schemeID="0225">853322915<\/ram:URIID>/);
+  assert.match(xml(), /<ram:SellerTradeParty>[\s\S]*<ram:URIID schemeID="0225">\d{9}<\/ram:URIID>/);
 });
 
 console.log(`\n${passes} test(s) OK`);
