@@ -66,6 +66,10 @@ export default function SectionMaintenance() {
             className="font-body text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg no-underline hover:bg-amber-100">
             ↩️ Restaurer des créneaux
           </a>
+          <a href="/admin/forfaits-semaine-manquante"
+            className="font-body text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg no-underline hover:bg-emerald-100">
+            📅 Remettre les forfaits sur une semaine
+          </a>
           <a href="/admin/comptabilite/diag-especes"
             className="font-body text-xs font-semibold text-green-700 bg-green-50 border border-green-200 px-3 py-2 rounded-lg no-underline hover:bg-green-100">
             🔍 Diagnostic espèces
