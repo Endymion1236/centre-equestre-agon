@@ -17,7 +17,7 @@ export async function calculerVeille(maintenant = new Date()): Promise<{ aujourd
   // Une collection illisible (absente, index manquant) ne doit pas priver
   // Nicolas des autres points : elle compte pour vide.
   const sur = (p: Promise<FirebaseFirestore.QuerySnapshot>) => p.catch((e) => { console.warn("[veille]", e?.message || e); return null; });
-  const [pay, sepa, enc, cr, resa, cartes, forfaits, fam, chq, wait, msg, avis, clot, envois, tvaCabinet] = await Promise.all([
+  const [pay, sepa, enc, cr, resa, cartes, forfaits, fam, chq, wait, msg, avis, clot, envois, tvaCabinet, activites] = await Promise.all([
     sur(adminDb.collection("payments").get()),
     sur(adminDb.collection("echeances-sepa").get()),
     sur(adminDb.collection("encaissements").get()),
@@ -35,7 +35,11 @@ export async function calculerVeille(maintenant = new Date()): Promise<{ aujourd
     // Les mois déjà transmis au cabinet : un document par mois.
     sur(adminDb.collection("envois-comptable").select().get()),
     sur(adminDb.collection("tva-declarations-cabinet").get()),
+    // Minimum de participants des balades : réglé sur l'activité.
+    sur(adminDb.collection("activities").select("title", "minParticipants").get()),
   ]);
+  // Interrupteur de Paramètres ; illisible = allumé, sa valeur par défaut.
+  const petitGroupe = await adminDb.collection("settings").doc("balade-petit-groupe").get().catch(() => null);
   const points = analyserVeille({
     aujourdhui, maintenant,
     paiements: lire(pay), echeancesSepa: lire(sepa), encaissements: lire(enc), creneaux: lire(cr),
@@ -43,6 +47,9 @@ export async function calculerVeille(maintenant = new Date()): Promise<{ aujourd
     chequesDifferes: lire(chq), listeAttente: lire(wait), messagesContact: lire(msg), avis: lire(avis),
     cloturesJournalieres: lire(clot),
     declarationsTvaCabinet: lire(tvaCabinet),
+    // Catalogue illisible : la vérification des balades est sautée, pas faussée.
+    ...(activites ? { activites: lire(activites) } : {}),
+    petitGroupeActif: (petitGroupe?.data() as any)?.actif !== false,
     moisTransmis: envois ? envois.docs.map(d => d.id).filter(id => /^\d{4}-\d{2}$/.test(id)) : [],
   });
   return { aujourdhui, points };

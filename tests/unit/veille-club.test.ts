@@ -72,6 +72,22 @@ test("18 bis. factures numérotées absentes ou déplacées dans un FEC déjà t
   assert.equal(pointDe({ ...d, moisTransmis: [] }, "factures-hors-fec-transmis"), undefined, "sans mois transmis, rien");
 });
 
+test("21. balade de demain à une cavalière, activité sans minimum : en rouge ; rien sans le catalogue", () => {
+  const d = vide();
+  d.creneaux = [{ id: "b", activityType: "balade", activityId: "sd", activityTitle: "Promenade niveau sur demande — Confirmés", date: decalerJours(J, 1), startTime: "14:00", endTime: "16:00",
+    enrolled: [{ childId: "a", childName: "Amandine", familyId: "f", familyName: "BLONDEAU" }] }];
+  assert.equal(pointDe(d, "balade-sans-option-petit-comite"), undefined, "catalogue non lu : on ne conclut pas");
+  d.activites = [{ id: "sd", title: "Promenade niveau sur demande" }];
+  const p = pointDe(d, "balade-sans-option-petit-comite");
+  assert.equal(p?.niveau, "rouge");
+  assert.equal(p?.numero, 21);
+  assert.match(p!.lignes[0], /01\/10 14:00 : 1 cavalier \(BLONDEAU\), et aucun « Participants minimum » réglé/);
+  d.activites = [{ id: "sd", title: "Promenade niveau sur demande", minParticipants: 3 }];
+  assert.match(pointDe(d, "balade-sans-option-petit-comite")!.lignes[0], /1\/3 inscrits \(BLONDEAU\), option petit comité jamais envoyée \(elle devait partir le 29\/09 au soir\)/);
+  d.petitGroupeActif = false;
+  assert.match(pointDe(d, "balade-sans-option-petit-comite")!.lignes[0], /éteinte dans Paramètres/);
+});
+
 test("20. TVA : déclaration du cabinet en écart, tant que l'écart n'est pas expliqué", () => {
   const cabinet = { collectee: 5186, autresBiensServices: 475, netteDue: 4238 };
   const decl = { id: "2026-T3", libelle: "3e trimestre 2026", cabinet, application: { collectee: 5186, autresBiensServices: 943, netteDue: 3770 }, ecartsImportants: 2 };

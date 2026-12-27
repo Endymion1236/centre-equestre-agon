@@ -26,11 +26,12 @@ import { listerImpayes, duMaintenant } from "@/app/admin/paiements/impayes-utils
 import { statutPaiementCavalier } from "@/app/admin/planning/types";
 import { avecAvancementSepa } from "@/app/admin/planning/sepa-avancement";
 import { prixForfaitDepuisCommandes } from "@/lib/forfaits";
+import { baladesSansOption } from "./balade-option-manquante";
 
 export type NiveauVeille = "rouge" | "orange" | "jaune" | "bleu" | "gris";
 
 export interface PointVeille {
-  /** Numéro dans la liste validée par Nicolas (1 à 20). */
+  /** Numéro dans la liste validée par Nicolas (1 à 21). */
   numero: number;
   code: string;
   niveau: NiveauVeille;
@@ -65,6 +66,10 @@ export interface DonneesVeille {
   moisTransmis?: string[];
   /** CA3 déposées par le cabinet (lib/tva-declaree), facultatif. */
   declarationsTvaCabinet?: DeclarationCabinet[];
+  /** Catalogue des activités (minimum de participants des balades), facultatif. */
+  activites?: any[];
+  /** Interrupteur « Balades petit comité » de Paramètres (vrai par défaut). */
+  petitGroupeActif?: boolean;
 }
 
 export const LIBELLES_NIVEAU: Record<NiveauVeille, string> = {
@@ -394,6 +399,17 @@ export function analyserVeille(d: DonneesVeille): PointVeille[] {
     "TVA : la déclaration du cabinet s'écarte du calcul de l'application",
     declarationsEnEcart(d.declarationsTvaCabinet || []),
     "/admin/comptabilite"));
+
+  // ── 🔴 21. Balade trop peu remplie sans option « petit comité » ──
+  // 27/12/2026 : promenade du lendemain à une seule cavalière, aucun email
+  // « supplément / report / avoir » parti 48 h avant, et rien ne le disait.
+  // Sans le catalogue (activités illisibles), on ne conclut pas.
+  if (d.activites) {
+    points.push(point(21, "balade-sans-option-petit-comite", "rouge",
+      "Balades des 3 prochains jours trop peu remplies, sans option « petit comité »",
+      baladesSansOption({ aujourdhui: J, creneaux, activites: d.activites, actif: d.petitGroupeActif !== false }).map(b => b.ligne),
+      "/admin/planning"));
+  }
 
   return points.filter(p => p.nb > 0);
 }
