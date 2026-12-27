@@ -1,4 +1,3 @@
-import { refuserMutationMaintenancePendantPilote } from "@/lib/assistant-maintenance-pilote";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/api-auth";
 import { adminDb } from "@/lib/firebase-admin";
@@ -69,8 +68,12 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   const { semaine, confirm } = await req.json().catch(() => ({} as any));
-  const refusPilote = refuserMutationMaintenancePendantPilote();
-  if (refusPilote) return refusPilote;
+  // Pas de `refuserMutationMaintenancePendantPilote()` ici : décision de Nicolas
+  // du 27/12/2026. Posé d'abord par imitation des autres outils en masse, le gel
+  // du dossier pilote (ASSISTANT_BUREAU_MAINTENANCE_REEL) bloquait la remise des
+  // forfaits de la rentrée de janvier. Cet outil seul en est sorti ; les autres
+  // opérations de maintenance restent gelées. Conséquence acceptée : le cavalier
+  // du dossier pilote, s'il est au forfait, est remis sur ses cours comme les autres.
   if (typeof semaine !== "string" || !DATE.test(semaine)) {
     return NextResponse.json({ error: "Choisissez un jour de la semaine à compléter." }, { status: 400 });
   }
