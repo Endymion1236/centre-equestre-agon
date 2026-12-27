@@ -6,7 +6,8 @@ import { estPerimee } from "@/lib/waitlist-cleanup";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, where, serverTimestamp, arrayUnion } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAgentContext } from "@/hooks/useAgentContext";
-import { duplicateWeekCreneaux } from "@/lib/planning-services";
+import { duplicateWeekCreneaux, duplicateWeekCreneauxDecalages } from "@/lib/planning-services";
+import { lundiDe, semainesEntre } from "@/lib/forfaits-semaine-manquante";
 import { Card, Badge } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import {
@@ -128,7 +129,7 @@ export default function PlanningPage() {
   const [editApplyStage, setEditApplyStage] = useState(false);
   const [editStageDays, setEditStageDays] = useState<{ id: string; date: string }[]>([]);
   const [editSelectedDayIds, setEditSelectedDayIds] = useState<string[]>([]);
-  const [showDuplicate, setShowDuplicate] = useState(false); const [dupWeeks, setDupWeeks] = useState(1); const [duplicating, setDuplicating] = useState(false);
+  const [showDuplicate, setShowDuplicate] = useState(false); const [dupWeeks, setDupWeeks] = useState(1); const [dupCible, setDupCible] = useState(""); const [duplicating, setDuplicating] = useState(false);
   // ─── Menus déroulants barre d'actions (moderne) ───
   const [menuAddOpen, setMenuAddOpen] = useState(false);
   const [menuMoreOpen, setMenuMoreOpen] = useState(false);
@@ -555,10 +556,17 @@ export default function PlanningPage() {
   };
   const handleDuplicateWeek = async () => {
     if (creneaux.length === 0) return;
+    // Semaine précise choisie : une seule copie, sur cette semaine-là, sans
+    // toucher aux semaines entre les deux (vacances).
+    const ecart = dupCible ? semainesEntre(fmtDate(weekDates[0]), dupCible) : null;
+    if (ecart === 0) { toast("Choisissez une autre semaine que celle affichée.", "error"); return; }
     setDuplicating(true);
-    const { count, skipped } = await duplicateWeekCreneaux(creneaux, dupWeeks);
+    const { count, skipped } = ecart === null
+      ? await duplicateWeekCreneaux(creneaux, dupWeeks)
+      : await duplicateWeekCreneauxDecalages(creneaux, [ecart]);
     setDuplicating(false);
     setShowDuplicate(false);
+    setDupCible("");
     toast(`${count} créneau${count > 1 ? "x" : ""} créé${count > 1 ? "s" : ""}${skipped > 0 ? ` (${skipped} doublon${skipped > 1 ? "s" : ""})` : ""}`, "success");
     if (count > 0) await notifyPlanningChange({ action: "duplicated", count });
     fetchData();
@@ -1073,7 +1081,7 @@ export default function PlanningPage() {
 
       {showSimple && <SimpleCreneauForm activities={activities} onSave={handleCreate} onCancel={()=>setShowSimple(false)} defaultDate={selectedDate}/>}
       {showGenerator && <PeriodGenerator activities={activities} onGenerate={handleCreate} onCancel={()=>setShowGenerator(false)}/>}
-      {showDuplicate && <Card padding="md" className="mb-6 border-gold-400/20 bg-gold-50"><div className="flex justify-between items-center mb-3"><h3 className="font-body text-base font-semibold text-blue-800">📋 Dupliquer semaine</h3><button type="button" onClick={()=>setShowDuplicate(false)} className="text-slate-600 bg-transparent border-none cursor-pointer"><X size={18}/></button></div><div className="flex items-center gap-4 mb-3"><label className="font-body text-sm text-blue-800">Semaines:</label><input type="number" min={1} max={20} value={dupWeeks} onChange={e=>setDupWeeks(parseInt(e.target.value)||1)} className="w-20 px-3 py-2 rounded-lg border border-blue-500/8 font-body text-sm bg-white text-center"/></div><button type="button" onClick={handleDuplicateWeek} disabled={duplicating} className={`flex items-center gap-2 px-6 py-2.5 rounded-lg font-body text-sm font-semibold border-none cursor-pointer ${duplicating?"bg-gray-200 text-slate-600":"bg-gold-400 text-blue-800"}`}>{duplicating?<Loader2 size={16} className="animate-spin"/>:<Check size={16}/>} Dupliquer</button></Card>}
+      {showDuplicate && <Card padding="md" className="mb-6 border-gold-400/20 bg-gold-50"><div className="flex justify-between items-center mb-3"><h3 className="font-body text-base font-semibold text-blue-800">📋 Dupliquer semaine</h3><button type="button" onClick={()=>setShowDuplicate(false)} className="text-slate-600 bg-transparent border-none cursor-pointer"><X size={18}/></button></div><div className="flex items-center gap-4 mb-3"><label className="font-body text-sm text-blue-800">Sur les semaines suivantes :</label><input type="number" min={1} max={20} value={dupWeeks} disabled={!!dupCible} onChange={e=>setDupWeeks(parseInt(e.target.value)||1)} className="w-20 px-3 py-2 rounded-lg border border-blue-500/8 font-body text-sm bg-white text-center disabled:opacity-40"/></div><div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3"><label className="font-body text-sm text-blue-800">ou sur une semaine précise :</label><input type="date" value={dupCible} onChange={e=>setDupCible(e.target.value)} className="px-3 py-2 rounded-lg border border-blue-500/8 font-body text-sm bg-white"/>{dupCible && <button type="button" onClick={()=>setDupCible("")} className="font-body text-xs text-slate-600 bg-transparent border-none cursor-pointer underline">effacer</button>}</div><p className="font-body text-xs text-slate-600 mb-3">{dupCible ? `La semaine affichée sera copiée sur la seule semaine du ${new Date(lundiDe(dupCible) + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}. Les semaines entre les deux ne sont pas touchées.` : "Un jour suffit pour désigner une semaine précise : pratique pour sauter des vacances."} Les copies arrivent sans inscrits.</p><button type="button" onClick={handleDuplicateWeek} disabled={duplicating} className={`flex items-center gap-2 px-6 py-2.5 rounded-lg font-body text-sm font-semibold border-none cursor-pointer ${duplicating?"bg-gray-200 text-slate-600":"bg-gold-400 text-blue-800"}`}>{duplicating?<Loader2 size={16} className="animate-spin"/>:<Check size={16}/>} Dupliquer</button></Card>}
 
       {/* ── Panneau suggestions IA ── */}
       {showIaPanel && (

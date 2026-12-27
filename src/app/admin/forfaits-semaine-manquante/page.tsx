@@ -65,7 +65,7 @@ export default function ForfaitsSemaineManquantePage() {
       <h1 className="font-display text-2xl font-bold text-slate-800">Remettre les forfaits sur une semaine</h1>
       <p className="font-body text-sm text-slate-600 mt-1">
         Pour une semaine de cours ajoutée après coup. Créez d&apos;abord les cours de cette semaine
-        (Planning → afficher une semaine normale → « Dupliquer »). Cet écran y remet ensuite les
+        (Planning → afficher une semaine normale de cours → « Dupliquer » → « sur une semaine précise »). Cet écran y remet ensuite les
         cavaliers <strong>au forfait</strong>, d&apos;après leurs cours des semaines suivantes.
         Aucune commande ni facture n&apos;est créée, aucun email n&apos;est envoyé.
       </p>

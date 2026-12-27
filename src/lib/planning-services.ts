@@ -672,10 +672,25 @@ export async function createAvoir(
 
 /** Duplique les créneaux d'une semaine sur N semaines suivantes */
 export async function duplicateWeekCreneaux(creneaux: any[], nbWeeks: number) {
+  return duplicateWeekCreneauxDecalages(creneaux, Array.from({ length: nbWeeks }, (_, i) => i + 1));
+}
+
+/**
+ * Copie les créneaux d'une semaine vers d'autres semaines, chacune donnée par
+ * son écart en semaines (1 = la suivante, 3 = trois semaines plus tard, -1 = la
+ * précédente). Sert à « Dupliquer vers une semaine précise » (27/12/2026 :
+ * recopier la dernière semaine de cours d'avant les vacances sur la semaine de
+ * la rentrée, sans remplir les deux semaines de vacances entre les deux).
+ * Les copies arrivent sans inscrits ; un créneau déjà présent n'est pas doublé.
+ */
+export async function duplicateWeekCreneauxDecalages(creneaux: any[], decalages: number[]) {
   let count = 0, skipped = 0;
-  for (let w = 1; w <= nbWeeks; w++) {
+  for (const w of decalages) {
+    if (!Number.isInteger(w) || w === 0) continue;
     // Charger les créneaux existants de la semaine cible
-    const firstDate = new Date(creneaux[0].date);
+    // Depuis le créneau le plus tôt de la semaine, quel que soit l'ordre reçu.
+    const premier = creneaux.reduce((m: string, c: any) => (c.date < m ? c.date : m), creneaux[0].date);
+    const firstDate = new Date(premier);
     firstDate.setDate(firstDate.getDate() + 7 * w);
     const lastDate = new Date(firstDate);
     lastDate.setDate(lastDate.getDate() + 6);

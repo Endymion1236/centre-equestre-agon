@@ -123,6 +123,15 @@ export function lundiDe(date: string): string {
   return ajouterJours(date, -((d.getDay() + 6) % 7));
 }
 
+/**
+ * Écart en semaines entières entre la semaine d'une date et celle d'une autre,
+ * de lundi à lundi : 3 du 14/12/2026 au 04/01/2027, négatif vers le passé.
+ */
+export function semainesEntre(source: string, cible: string): number {
+  const jours = (aMidi(lundiDe(cible)).getTime() - aMidi(lundiDe(source)).getTime()) / 86400000;
+  return Math.round(jours / 7);
+}
+
 const estStage = (c: CreneauSemaine) => c.activityType === "stage" || c.activityType === "stage_journee";
 const estAnnule = (c: CreneauSemaine) => c.annule === true || c.cancelled === true || c.status === "cancelled";
 

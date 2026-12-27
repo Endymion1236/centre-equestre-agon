@@ -3,7 +3,7 @@
  *   npx tsx tests/unit/forfaits-semaine-manquante.test.ts
  */
 import assert from "node:assert/strict";
-import { lundiDe, memeCours, planRemiseForfaits, resumePlan, type CreneauSemaine, type ForfaitSemaine } from "../../src/lib/forfaits-semaine-manquante";
+import { lundiDe, memeCours, planRemiseForfaits, resumePlan, semainesEntre, type CreneauSemaine, type ForfaitSemaine } from "../../src/lib/forfaits-semaine-manquante";
 
 let passes = 0;
 function test(nom: string, fn: () => void) {
@@ -25,6 +25,14 @@ test("lundi de la semaine : mercredi, lundi et dimanche", () => {
   assert.equal(lundiDe("2027-01-06"), "2027-01-04");
   assert.equal(lundiDe("2027-01-04"), "2027-01-04");
   assert.equal(lundiDe("2027-01-10"), "2027-01-04");
+});
+
+test("écart en semaines : du 14 décembre à la rentrée du 4 janvier, par-dessus les vacances et l'année", () => {
+  assert.equal(semainesEntre("2026-12-14", "2027-01-04"), 3);
+  assert.equal(semainesEntre("2026-12-16", "2027-01-09"), 3, "n'importe quel jour des deux semaines");
+  assert.equal(semainesEntre("2027-01-11", "2027-01-04"), -1, "vers la semaine d'avant");
+  assert.equal(semainesEntre("2027-01-04", "2027-01-10"), 0, "même semaine");
+  assert.equal(semainesEntre("2027-03-22", "2027-03-29"), 1, "changement d'heure");
 });
 
 test("même cours : même jour, heure et activité ; titre aux accents près si l'identifiant manque", () => {
