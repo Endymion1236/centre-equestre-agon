@@ -29,6 +29,8 @@ export const CATEGORIES_COMPTABLES: CategorieComptable[] = [
   { id: "licence", label: "Licence / Cotisation FFE", compte: "70100000", tvaDefault: "0" },
   { id: "transport", label: "Transport", compte: "706500", tvaDefault: "10" },
   { id: "evenement", label: "Événement / Animation", compte: "706600", tvaDefault: "5.5" },
+  // Compte dédié du 26/12/2026 : loisir non équestre, TVA 20 %.
+  { id: "laser", label: "Laser tag (LaserBay)", compte: "70642000", tvaDefault: "20" },
   { id: "autre", label: "Autre", compte: "708000", tvaDefault: "20" },
 ];
 

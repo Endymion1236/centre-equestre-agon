@@ -53,4 +53,13 @@ test("le FEC applique la règle : plus de compte d'attente 47100000", () => {
   assert.match(avec.contenu, /70641000/);
 });
 
+
+test("laser tag : compte dédié 70642000 à 20 % (26/12/2026)", () => {
+  assert.deepEqual(compteDeLigne({ activityTitle: "Laser tag 2 h — groupe" } as any), { code: "70642000", source: "libellé" });
+  assert.equal(compteDeLigne({ activityTitle: "Session LaserBay" } as any).code, "70642000");
+  assert.equal(compteDeLigne({ activityTitle: "Animation", category: "laser" } as any).code, "70642000");
+  // Un stage d'équitation reste en stage.
+  assert.equal(compteDeLigne({ activityTitle: "Stage galop d'or" } as any).code, "70611400");
+});
+
 console.log(`\n${process.exitCode ? "❌" : "✅"} ${passes} tests passés`);

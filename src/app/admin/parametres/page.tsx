@@ -32,6 +32,7 @@ const defaultAccounts = [
   { code: "4386", label: "Formation professionnelle", tva: "0%", affectation: "BPJEPS, formations" },
   { code: "70613110", label: "Location poneys", tva: "20%", affectation: "Location poneys extérieurs" },
   { code: "70630110", label: "Pensions équidé", tva: "5.50%", affectation: "Pensions box, paddock" },
+  { code: "70642000", label: "Prestations laser tag (LaserBay)", tva: "20%", affectation: "Laser tag : groupes, anniversaires, associations" },
   { code: "70611500", label: "Randonnées / Promenades", tva: "5.50%", affectation: "Balades plage, randonnées" },
   { code: "70100000", label: "Refacturation FFE", tva: "0%", affectation: "Licences FFE refacturées" },
   { code: "70880000", label: "Refacturation soin", tva: "20%", affectation: "Soins vétérinaires refacturés" },

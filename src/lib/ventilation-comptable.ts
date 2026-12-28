@@ -35,6 +35,9 @@ export const PLAN_COMPTABLE: CompteComptable[] = [
   { code: "4386", label: "Formation professionnelle", tva: 0 },
   { code: "70613110", label: "Location poneys", tva: 20 },
   { code: "70630110", label: "Pensions équidé", tva: 5.5 },
+  // Compte dédié du 26/12/2026 (demande de Nicolas) : loisir non équestre,
+  // TVA 20 %, suivi à part de l'équitation. Numéro à faire confirmer par le cabinet.
+  { code: "70642000", label: "Prestations laser tag (LaserBay)", tva: 20 },
   { code: "70611500", label: "Randonnées / Promenades", tva: 5.5 },
   { code: "70100000", label: "Refacturation FFE", tva: 0 },
   { code: "70880000", label: "Refacturation soin", tva: 20 },
@@ -60,6 +63,7 @@ const PAR_CATEGORIE: Record<string, string> = {
   licence: "70100000",
   transport: "70622011",
   evenement: "70641000",
+  laser: "70642000",
   autre: "70605000",
   bon_cadeau: "70605000",
 };
@@ -79,6 +83,7 @@ const PAR_TYPE_ACTIVITE: Record<string, string> = {
 
 /** Mots-clés du libellé → plan Celeris. Ordre significatif : premier trouvé. */
 const PAR_LIBELLE: { motif: RegExp; code: string }[] = [
+  { motif: /laser|lasertag|laserbay/i, code: "70642000" },
   { motif: /licence/i, code: "70100000" },
   { motif: /adh[ée]sion|cotisation/i, code: "70611110" },
   { motif: /pension/i, code: "70630110" },
