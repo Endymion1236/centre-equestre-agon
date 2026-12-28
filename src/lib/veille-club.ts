@@ -20,6 +20,7 @@
 import { doublonsInscriptions } from "./conflit-horaire";
 import { declarationsEnEcart, type DeclarationCabinet } from "@/lib/tva-declaree";
 import { lignesEncaisseesPlusieursFois } from "./ligne-bancaire-unique";
+import { prevoirTresorerie, type ReleveTresorerie } from "./prevision-tresorerie";
 import { dateFactureSecondes, estFactureNumerotee, moisParisDeSecondes } from "./envoi-comptable-utils";
 import { analyserCoherence } from "@/lib/coherence";
 import { listerImpayes, duMaintenant } from "@/app/admin/paiements/impayes-utils";
@@ -31,7 +32,7 @@ import { baladesSansOption } from "./balade-option-manquante";
 export type NiveauVeille = "rouge" | "orange" | "jaune" | "bleu" | "gris";
 
 export interface PointVeille {
-  /** Numéro dans la liste validée par Nicolas (1 à 21). */
+  /** Numéro dans la liste validée par Nicolas (1 à 22). */
   numero: number;
   code: string;
   niveau: NiveauVeille;
@@ -70,6 +71,8 @@ export interface DonneesVeille {
   activites?: any[];
   /** Interrupteur « Balades petit comité » de Paramètres (vrai par défaut). */
   petitGroupeActif?: boolean;
+  /** Soldes de fin de mois saisis dans Trésorerie (lib/prevision-tresorerie), facultatif. */
+  tresorerie?: { releves: ReleveTresorerie[]; horsTotal?: string[]; seuil?: number };
 }
 
 export const LIBELLES_NIVEAU: Record<NiveauVeille, string> = {
@@ -409,6 +412,19 @@ export function analyserVeille(d: DonneesVeille): PointVeille[] {
       "Balades des 3 prochains jours trop peu remplies, sans option « petit comité »",
       baladesSansOption({ aujourdhui: J, creneaux, activites: d.activites, actif: d.petitGroupeActif !== false }).map(b => b.ligne),
       "/admin/planning"));
+  }
+
+  // ── 🔴/🟠 22. Trésorerie : passage difficile prévu dans les 3 mois ──
+  // Conseiller financier (28/12/2026) : solde prévu d'après les mêmes mois
+  // des années passées. Seules les alertes rouge (découvert) et orange (sous le
+  // seuil) arrivent ici ; le rappel « relevés à saisir » reste sur l'écran.
+  if (d.tresorerie) {
+    const prev = prevoirTresorerie({ ...d.tresorerie, moisCourant: J.slice(0, 7) });
+    const graves = prev.alertes.filter(a => a.niveau === "rouge" || a.niveau === "orange");
+    points.push(point(22, "tresorerie-prevue", graves.some(a => a.niveau === "rouge") ? "rouge" : "orange",
+      "Trésorerie : passage difficile prévu dans les trois mois",
+      graves.map(a => a.texte),
+      "/admin/comptabilite/conseiller"));
   }
 
   return points.filter(p => p.nb > 0);

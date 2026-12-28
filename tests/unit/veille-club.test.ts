@@ -228,4 +228,19 @@ test("email : sections par niveau, liens absolus, texte échappé, liste coupée
   assert.ok(html.includes("… et 2 autre(s)"));
 });
 
+
+test("22. trésorerie : découvert prévu → rouge ; trésorerie confortable → rien (28/12/2026)", () => {
+  const mois = (m: string) => `${Number(J.slice(0, 4)) + Math.floor((Number(J.slice(5, 7)) - 1 + Number(m)) / 12)}-${String(((Number(J.slice(5, 7)) - 1 + Number(m)) % 12 + 12) % 12 + 1).padStart(2, "0")}`;
+  // Chaque année, le mois en cours fait perdre 10 000 € au compte.
+  const releves: any[] = [];
+  for (let k = 1; k <= 3; k++) {
+    releves.push({ mois: mois(String(-12 * k - 1)), compte: "CA", montant: 20000 });
+    releves.push({ mois: mois(String(-12 * k)), compte: "CA", montant: 10000 });
+  }
+  const bas = pointDe({ ...vide(), tresorerie: { releves: [...releves, { mois: mois("-1"), compte: "CA", montant: 4000 }] } }, "tresorerie-prevue");
+  assert.equal(bas?.niveau, "rouge");
+  assert.match(bas!.lignes[0], /Découvert prévu/);
+  assert.equal(pointDe({ ...vide(), tresorerie: { releves: [...releves, { mois: mois("-1"), compte: "CA", montant: 90000 }] } }, "tresorerie-prevue"), undefined);
+});
+
 console.log(`\n✅ ${passes} tests passés\n`);

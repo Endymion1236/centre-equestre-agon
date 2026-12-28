@@ -6,6 +6,7 @@
  */
 import { adminDb } from "@/lib/firebase-admin";
 import { analyserVeille, decalerJours, type PointVeille } from "@/lib/veille-club";
+import { lireTresoreriePrevision } from "@/lib/prevision-tresorerie-serveur";
 
 export function aujourdhuiParis(maintenant = new Date()): string {
   return new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(maintenant);
@@ -40,6 +41,7 @@ export async function calculerVeille(maintenant = new Date()): Promise<{ aujourd
   ]);
   // Interrupteur de Paramètres ; illisible = allumé, sa valeur par défaut.
   const petitGroupe = await adminDb.collection("settings").doc("balade-petit-groupe").get().catch(() => null);
+  const tresorerie = await lireTresoreriePrevision().catch((e) => { console.warn("[veille] trésorerie", e?.message || e); return undefined; });
   const points = analyserVeille({
     aujourdhui, maintenant,
     paiements: lire(pay), echeancesSepa: lire(sepa), encaissements: lire(enc), creneaux: lire(cr),
@@ -50,6 +52,7 @@ export async function calculerVeille(maintenant = new Date()): Promise<{ aujourd
     // Catalogue illisible : la vérification des balades est sautée, pas faussée.
     ...(activites ? { activites: lire(activites) } : {}),
     petitGroupeActif: (petitGroupe?.data() as any)?.actif !== false,
+    tresorerie,
     moisTransmis: envois ? envois.docs.map(d => d.id).filter(id => /^\d{4}-\d{2}$/.test(id)) : [],
   });
   return { aujourdhui, points };
