@@ -359,6 +359,21 @@ export const CHAPITRE_QUESTIONS_COMPTABLES: ManualChapter = {
       ],
     },
     {
+      id: "changement-rib-sepa",
+      title: "Une famille en prélèvement SEPA change de RIB : que faire ?",
+      text: `
+        <p>Il ne suffit pas de corriger le RIB : un nouveau compte bancaire, c'est un <strong>nouveau mandat</strong>, signé par la famille.</p>
+        <ul>
+          <li>Faites remplir et signer un mandat avec le <strong>nouveau RIB</strong> (date de signature = celle du papier).</li>
+          <li>Dans <strong>SEPA → Mandats → Nouveau mandat</strong>, saisissez-le. Le logiciel demande s'il s'agit d'un changement de banque : répondez <strong>OK</strong>. L'ancien mandat est révoqué (jamais supprimé), et <strong>tous les prélèvements à venir de la famille passent automatiquement sur le nouveau RIB</strong>.</li>
+          <li>La famille reçoit la confirmation du mandat avec son échéancier.</li>
+        </ul>
+        <p>Une échéance <strong>déjà remise à la banque</strong> partira sur l'ancien compte : si la famille l'a fermé, elle sera rejetée (bouton « Rejeté », puis représentation sur le nouveau mandat).</p>
+        <p>Garde-fou : une remise qui contiendrait un prélèvement sur un mandat révoqué est refusée ; si la famille a déjà son nouveau mandat, le logiciel propose d'y passer ses prélèvements.</p>
+      `,
+      href: "/admin/sepa",
+    },
+    {
       id: "arret-forfait-en-cours-annee",
       title: "Un cavalier au forfait (prélèvement SEPA) arrête en cours d'année : que faire ?",
       text: `

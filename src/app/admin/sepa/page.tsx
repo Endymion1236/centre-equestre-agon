@@ -14,6 +14,7 @@ import { etatCommandeApresRemise } from "@/lib/sepa-remise";
 import { commandesSansPrelevementAVenir, planifierAnnulationEcheancier } from "./annulation-echeancier-utils";
 import type { SepaTransaction, SepaRemise } from "@/lib/sepa";
 import { validateIban, validateBic, formatIban } from "@/lib/sepa-validation";
+import { echeancesAReporter, echeancesSansMandatActif, mandatDeRemplacement } from "@/lib/sepa-changement-rib";
 import type { Family } from "@/types";
 import {
   Search, Plus, X, Save, Loader2, Download, Check, ChevronDown, ChevronUp,
@@ -266,8 +267,19 @@ export default function SepaPage() {
           revokedReason: `Remplacé par ${mandatId}`,
         });
       }
+      // Changement de RIB : les prélèvements à venir passent sur le nouveau
+      // mandat (29/12/2026). Sans cela ils gardaient l'ancien, révoqué, et la
+      // remise suivante prélevait l'ancien compte. Fait AVANT l'email de
+      // confirmation, qui annonce l'échéancier du nouveau mandat.
+      let reportees = 0;
       if (aRevoquer.length > 0) {
-        toast(`${aRevoquer.length} ancien(s) mandat(s) révoqué(s) — ${mandatId} est désormais le seul actif.`, "success");
+        const ids = echeancesAReporter(echeances, newMandat.familyId, aRevoquer.map(m => m.mandatId));
+        for (const id of ids) {
+          const ancien = echeances.find(e => e.id === id)?.mandatId || "";
+          await updateDoc(doc(db, "echeances-sepa", id), { mandatId, mandatRemplaceDe: ancien, updatedAt: serverTimestamp() });
+        }
+        reportees = ids.length;
+        toast(`${aRevoquer.length} ancien(s) mandat(s) révoqué(s) — ${mandatId} est désormais le seul actif.${reportees ? ` ${reportees} prélèvement(s) à venir passé(s) sur le nouveau RIB.` : ""}`, "success", 7000);
       }
 
       // Confirmation de mandat + prenotification de l'echeancier (obligation
@@ -370,6 +382,30 @@ export default function SepaPage() {
     try {
       const selected = echeances.filter(e => selectedEcheances.has(e.id) && e.status === "pending");
       if (selected.length === 0) { toast("Aucune échéance sélectionnée", "error"); setSaving(false); return; }
+      // Jamais de prélèvement sur un mandat révoqué ou introuvable : la banque
+      // le rejetterait (ancien RIB d'une famille qui a changé de compte).
+      const sansMandat = echeancesSansMandatActif(selected, mandats);
+      if (sansMandat.length > 0) {
+        // Réparation : la famille a déjà un (seul) nouveau mandat actif → on y
+        // reporte ses prélèvements, après confirmation, puis on recommence.
+        const reparables = sansMandat.map(e => ({ e, nouveau: mandatDeRemplacement(e, mandats) })).filter(x => x.nouveau);
+        if (reparables.length === sansMandat.length && confirm(
+          `${sansMandat.length} prélèvement(s) sont encore sur un ancien mandat révoqué (changement de RIB) :\n`
+          + [...new Set(reparables.map(x => `${x.e.familyName} → ${x.nouveau}`))].slice(0, 8).join("\n")
+          + `\n\nLes passer sur le mandat actif de la famille (nouveau RIB) ? Recliquez ensuite sur « Créer la remise ».`)) {
+          for (const { e, nouveau } of reparables) {
+            await updateDoc(doc(db, "echeances-sepa", e.id), { mandatId: nouveau, mandatRemplaceDe: e.mandatId, updatedAt: serverTimestamp() });
+          }
+          toast(`${reparables.length} prélèvement(s) passé(s) sur le nouveau RIB. Vérifiez puis recréez la remise.`, "success", 7000);
+          setSaving(false);
+          fetchAll();
+          return;
+        }
+        const noms = [...new Set(sansMandat.map(e => e.familyName))].slice(0, 5).join(", ");
+        toast(`Remise non créée : ${sansMandat.length} prélèvement(s) sur un mandat révoqué ou absent (${noms}). Créez le mandat du nouveau RIB de la famille : ses prélèvements à venir y passeront.`, "error", 10000);
+        setSaving(false);
+        return;
+      }
 
       const nextNum = remises.length + 1;
       const today = new Date();
