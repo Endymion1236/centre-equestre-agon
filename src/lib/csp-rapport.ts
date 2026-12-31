@@ -1,7 +1,7 @@
 /**
  * Lecture d'un rapport de violation CSP (formats « csp-report » et
  * « reports+json »), réduit à ce qui sert à corriger la liste autorisée :
- * directive, domaine bloqué (sans chemin), chemin de la page (sans paramètres).
+ * directive, domaine bloqué (sans chemin), libellé de route connu (aucun segment dynamique).
  * Pur, sans import (tests/unit/csp-rapport.test.ts).
  */
 export function resumeViolationCsp(brut: string): { directive: string; bloque: string; page: string } | null {
@@ -15,6 +15,11 @@ export function resumeViolationCsp(brut: string): { directive: string; bloque: s
   let bloque = brutBloque.slice(0, 60);
   try { if (/^[a-z]+:\/\//i.test(brutBloque)) bloque = new URL(brutBloque).origin; } catch { /* garder tel quel */ }
   let page = "";
-  try { page = new URL(String(r["document-uri"] ?? r.documentURL ?? "")).pathname.slice(0, 80); } catch { page = ""; }
+  try {
+    const chemin = new URL(String(r["document-uri"] ?? r.documentURL ?? "")).pathname;
+    // Ne jamais stocker de segment dynamique, même sans paramètres.
+    if (chemin === "/payer" || chemin.startsWith("/payer/")) page = "/payer";
+    else if (["/", "/contact", "/borne", "/planning"].includes(chemin)) page = chemin;
+  } catch { page = ""; }
   return { directive, bloque: bloque || "(inline)", page };
 }
