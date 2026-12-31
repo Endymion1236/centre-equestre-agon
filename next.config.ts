@@ -23,11 +23,13 @@ const nextConfig: NextConfig = {
   // mandats SEPA et une caisse soumise à l'inaltérabilité NF525, et n'envoyait
   // jusqu'ici AUCUN en-tête de sécurité (audit 29/08/2026).
   //
-  // La CSP est volontairement en `Report-Only` pour l'instant : la passer en
-  // mode bloquant sans observation casserait Firebase, le tunnel Sentry
-  // (/monitoring) ou les polices Google. Relever les violations dans la
-  // console du navigateur pendant quelques jours, ajuster, PUIS renommer
-  // l'en-tête en `Content-Security-Policy`.
+  // CSP BLOQUANTE depuis le 31/12/2026 (demande de Nicolas après la vague de
+  // cyberattaques ; restée en Report-Only depuis l'audit d'août). Avant de
+  // basculer, relevé de tous les services tiers des pages : carte Google de
+  // Contact (frame), voix temps réel de la borne (api.openai.com), fichier
+  // wasm de l'animation Rive de Câlin (unpkg / jsDelivr) ajoutés. Toute
+  // violation est rangée par /api/csp-report (collection csp-violations) :
+  // un service oublié se voit là, et se rajoute ici.
   async headers() {
     const csp = [
       "default-src 'self'",
@@ -39,14 +41,17 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com https://images.unsplash.com https://*.googleusercontent.com",
       "media-src 'self' data: blob: https://firebasestorage.googleapis.com https://storage.googleapis.com",
       // Firebase (Auth, Firestore, Storage, FCM) + CAWL + le tunnel Sentry.
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://securetoken.googleapis.com https://identitytoolkit.googleapis.com",
+      // + voix temps réel de la borne (OpenAI) et wasm de l'animation Rive.
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.cloudfunctions.net https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://api.openai.com https://unpkg.com https://cdn.jsdelivr.net",
       // Fenêtre de connexion Google/Facebook.
-      "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.facebook.com",
+      // + carte Google de la page Contact.
+      "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.facebook.com https://www.google.com https://maps.google.com",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'self'",
       "upgrade-insecure-requests",
+      "report-uri /api/csp-report",
     ].join("; ");
 
     return [
@@ -70,7 +75,7 @@ const nextConfig: NextConfig = {
           // et la borne affichait « Micro refusé » quoi qu'on règle sur la
           // tablette. Caméra et géoloc restent interdites : rien ne les utilise.
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()" },
-          { key: "Content-Security-Policy-Report-Only", value: csp },
+          { key: "Content-Security-Policy", value: csp },
         ],
       },
     ];
